@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {ActionTarget} from "../../src/ActionTarget.sol";
 import {LpExecutor} from "../../src/LpExecutor.sol";
 import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
 import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
-import {IActionTargetErrors} from "../../src/interfaces/IActionTarget.sol";
 import {ILpExecutorErrors, LpCreationParams} from "../../src/interfaces/ILpExecutor.sol";
 import {MockERC20} from "../mocks/LpExecutorMocks.sol";
 import {MockUniswapV2Factory, MockUniswapV2Pair, MockUniswapV2Router} from "../mocks/UniswapV2Mocks.sol";
@@ -14,13 +12,13 @@ import {MemberNFT} from "@core/MemberNFT.sol";
 import {Mint} from "@core/Mint.sol";
 import {ProposalRewardStatus} from "@core/interfaces/IMint.sol";
 import {Vote} from "@core/Vote.sol";
-import {Submit, ProposalBody} from "@core/Submit.sol";
+import {Submit} from "@core/Submit.sol";
 import {Stake} from "@core/Stake.sol";
 import {DexConfig} from "@core/interfaces/IStake.sol";
 import {Launch} from "@core/Launch.sol";
 import {LOVE20Token} from "@core/LOVE20Token.sol";
 import {LaunchInitParams} from "@core/interfaces/ILaunch.sol";
-import {TargetMode} from "@core/interfaces/ISubmit.sol";
+import {ExecutorMode, ProposalBody} from "@core/interfaces/ISubmit.sol";
 
 interface LpExecutorIntegrationVm {
     function prank(address sender) external;
@@ -56,7 +54,6 @@ contract LpExecutorRealIntegrationTest {
     Submit internal submit;
     Stake internal stake;
     Launch internal launch;
-    ActionTarget internal actionTarget;
     LpExecutor internal lpExecutor;
     MockUniswapV2Factory internal factory;
     MockUniswapV2Router internal router;
@@ -121,8 +118,7 @@ contract LpExecutorRealIntegrationTest {
         vote = new Vote(address(phase), address(stake), address(submit), address(memberNFT), predictedMint);
         mint = new Mint(address(phase), address(vote), address(submit), address(launch), address(memberNFT), 5e16, 1e17, 1e17);
 
-        actionTarget = new ActionTarget(address(mint));
-        lpExecutor = new LpExecutor(address(actionTarget));
+        lpExecutor = new LpExecutor(address(mint));
 
         otherToken = new MockERC20();
         lpPair = MockUniswapV2Pair(factory.createPair(address(token), address(otherToken)));
@@ -158,8 +154,8 @@ contract LpExecutorRealIntegrationTest {
         vm.stopPrank();
     }
 
-    function _lpTargetData(address pair, uint256 minGovRatio) internal view returns (bytes memory) {
-        return abi.encodePacked(address(lpExecutor), abi.encode(LpCreationParams(pair, GOV_RATIO_MULTIPLIER, minGovRatio)));
+    function _lpTargetData(address pair, uint256 minGovRatio) internal pure returns (bytes memory) {
+        return abi.encode(LpCreationParams(pair, GOV_RATIO_MULTIPLIER, minGovRatio));
     }
 
     function _createLpProposal(address proposer, uint256 memberId) internal returns (uint256 proposalId) {
@@ -170,8 +166,8 @@ contract LpExecutorRealIntegrationTest {
             ProposalBody({
                 title: "LP action",
                 details: "details",
-                target: address(actionTarget),
-                targetMode: TargetMode.Callback,
+                executor: address(lpExecutor),
+                executorMode: ExecutorMode.Callback,
                 creationData: _lpTargetData(address(lpPair), MIN_GOV_RATIO)
             }),
             ""
@@ -243,7 +239,10 @@ contract LpExecutorRealIntegrationTest {
         uint256 round,
         uint256 proposalId
     ) internal view {
-        require(actionTarget.isJoined(address(token), proposalId, 1), "action target joined");
+        require(
+            lpExecutor.joinedAmountByMemberId(address(token), round, proposalId, 1) == LP_JOIN_AMOUNT,
+            "member joined"
+        );
         require(lpExecutor.joinedAmountByActionId(address(token), round, proposalId) == LP_JOIN_AMOUNT, "join ledger");
         (uint256 deduction,,) = lpExecutor.deduction(address(token), round, proposalId, 1);
         require(deduction == 0, "joined at the phase start");
@@ -350,7 +349,10 @@ contract LpExecutorRealIntegrationTest {
         vm.prank(member1);
         lpExecutor.withdraw(address(token), proposalId, 1, LP_JOIN_AMOUNT / 4);
         require(lpPair.balanceOf(member1) - memberBefore == LP_JOIN_AMOUNT / 4, "partial withdraw returned");
-        require(actionTarget.isJoined(address(token), proposalId, 1), "partial withdraw keeps the join state");
+        require(
+            lpExecutor.joinedAmountByMemberId(address(token), round, proposalId, 1) == LP_JOIN_AMOUNT - LP_JOIN_AMOUNT / 4,
+            "partial withdraw keeps the join state"
+        );
         require(
             lpExecutor.joinedAmountByActionId(address(token), round, proposalId) == LP_JOIN_AMOUNT - LP_JOIN_AMOUNT / 4,
             "balance reduced"
@@ -358,14 +360,16 @@ contract LpExecutorRealIntegrationTest {
 
         vm.prank(member1);
         lpExecutor.withdraw(address(token), proposalId, 1, LP_JOIN_AMOUNT - LP_JOIN_AMOUNT / 4);
-        require(actionTarget.isJoined(address(token), proposalId, 1) == false, "full withdraw auto exits");
+        require(
+            lpExecutor.joinedAmountByMemberId(address(token), round, proposalId, 1) == 0,
+            "full withdraw auto exits"
+        );
         require(lpExecutor.joinedAmountByActionId(address(token), round, proposalId) == 0, "ledger cleared");
 
         vm.prank(member1);
         lpExecutor.join(address(token), proposalId, 1, LP_JOIN_AMOUNT / 2);
         vm.prank(member1);
         lpExecutor.exit(address(token), proposalId, 1);
-        require(actionTarget.isJoined(address(token), proposalId, 1) == false, "explicit exit");
         require(
             lpExecutor.joinedAmountByMemberId(address(token), round, proposalId, 1) == 0,
             "member ledger cleared"
@@ -380,7 +384,6 @@ contract LpExecutorRealIntegrationTest {
         lpExecutor.exit(address(token), proposalId, 1);
         vm.prank(member2);
         lpExecutor.exit(address(token), proposalId, 1);
-        require(actionTarget.isJoined(address(token), proposalId, 1) == false, "new holder exited");
     }
 
     function testRealIntegration_JoinBeforeWindowRollsBack() external {
@@ -394,7 +397,7 @@ contract LpExecutorRealIntegrationTest {
         vm.prank(member1);
         vm.expectRevert(
             abi.encodeWithSelector(
-                IActionTargetErrors.JoinNotOpen.selector, address(token), proposalId, round, round
+                IActionExecutorErrors.JoinNotOpen.selector, address(token), proposalId, round, round
             )
         );
         lpExecutor.join(address(token), proposalId, 1, LP_JOIN_AMOUNT);
@@ -440,8 +443,8 @@ contract LpExecutorRealIntegrationTest {
             ProposalBody({
                 title: "Strict LP action",
                 details: "details",
-                target: address(actionTarget),
-                targetMode: TargetMode.Callback,
+                executor: address(lpExecutor),
+                executorMode: ExecutorMode.Callback,
                 creationData: _lpTargetData(address(lpPair), PRECISION)
             }),
             ""
@@ -472,8 +475,8 @@ contract LpExecutorRealIntegrationTest {
             ProposalBody({
                 title: "LP action",
                 details: "details",
-                target: address(actionTarget),
-                targetMode: TargetMode.Callback,
+                executor: address(lpExecutor),
+                executorMode: ExecutorMode.Callback,
                 creationData: creationData
             }),
             ""

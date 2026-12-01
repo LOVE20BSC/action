@@ -2,7 +2,7 @@
 pragma solidity =0.8.37;
 
 import {Vm} from "@forge-std/Vm.sol";
-import {ActionTargetIntegrationFixture} from "./ActionTargetRealIntegration.t.sol";
+import {ExecutorCoreIntegrationFixture} from "./ExecutorCoreIntegration.t.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
@@ -17,7 +17,7 @@ import {
 } from "../../src/interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
 
-contract GroupServiceRewardReconciliationTest is ActionTargetIntegrationFixture, IGroupServiceExecutorEvents {
+contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture, IGroupServiceExecutorEvents {
     uint256 private constant OWNER_ID = 1;
     uint256 private constant PROVIDER_ID = 2;
     uint256 private constant PRECISION = 1e18;
@@ -46,7 +46,7 @@ contract GroupServiceRewardReconciliationTest is ActionTargetIntegrationFixture,
 
     function setUp() public {
         _setUpProtocol(1, 0);
-        group = new GroupActionExecutor(address(actionTarget));
+        group = new GroupActionExecutor(address(mint));
         service = new GroupServiceExecutor(address(group));
         round = phase.currentPhase();
 
@@ -127,7 +127,7 @@ contract GroupServiceRewardReconciliationTest is ActionTargetIntegrationFixture,
         service.mintRecipientRewards(
             address(token), round, serviceAction, PROVIDER_ID, batchSourceActionIds, batchGroupIds
         );
-        (, bool budgetMinted) = actionTarget.actionReward(address(token), round, serviceAction);
+        (, bool budgetMinted) = _proposalReward(address(token), round, serviceAction);
         require(!budgetMinted, "failed batch did not mint budget");
         _assertGroupShares(expected, false);
 
@@ -170,23 +170,20 @@ contract GroupServiceRewardReconciliationTest is ActionTargetIntegrationFixture,
     }
 
     function _createActions() private {
-        bytes memory groupData = abi.encodePacked(
-            address(group),
-            abi.encode(
-                GroupActionCreationParams({
-                    joinTokenAddress: address(token),
-                    activationStakeAmount: 0,
-                    maxJoinAmountRatio: PRECISION,
-                    activationMinGovRatio: 0,
-                    verifierStakeAmount: 0,
-                    verifierPunishmentRatio: 0.9e18,
-                    verificationKeys: new string[](0),
-                    verificationDescriptions: new string[](0)
-                })
-            )
+        bytes memory groupData = abi.encode(
+            GroupActionCreationParams({
+                joinTokenAddress: address(token),
+                activationStakeAmount: 0,
+                maxJoinAmountRatio: PRECISION,
+                activationMinGovRatio: 0,
+                verifierStakeAmount: 0,
+                verifierPunishmentRatio: 0.9e18,
+                verificationKeys: new string[](0),
+                verificationDescriptions: new string[](0)
+            })
         );
-        sourceA = _submitActionProposal(OWNER_ID, "Source A", groupData);
-        sourceB = _submitActionProposal(PROVIDER_ID, "Source B", groupData);
+        sourceA = _submitActionProposal(OWNER_ID, "Source A", address(group), groupData);
+        sourceB = _submitActionProposal(PROVIDER_ID, "Source B", address(group), groupData);
         vm.startPrank(member1);
         (actorId,) = memberNFT.mint("Carol");
         stake.stakeLiquidity(address(token), 100, 100, PROMISED_WAITING_PHASES, actorId, type(uint256).max);
@@ -196,8 +193,9 @@ contract GroupServiceRewardReconciliationTest is ActionTargetIntegrationFixture,
         token.approve(address(group), type(uint256).max);
 
         bytes memory serviceData =
-            abi.encodePacked(address(service), abi.encode(GroupServiceCreationParams(address(token), 0.5e18, 0.5e18, 0.6e18)));
-        serviceAction = _submitActionProposal(actorId, "Group Service", serviceData);
+            abi.encode(GroupServiceCreationParams(address(token), 0.5e18, 0.5e18, 0.6e18));
+        serviceAction =
+            _submitActionProposal(actorId, "Group Service", address(service), serviceData);
 
         vm.prank(member2);
         group.submitVerifierApplication(address(token), sourceA, PROVIDER_ID, "Verifier A");
@@ -271,9 +269,9 @@ contract GroupServiceRewardReconciliationTest is ActionTargetIntegrationFixture,
     }
 
     function _expectedAllocation() private view returns (Allocation memory expected) {
-        (uint256 rewardA,) = actionTarget.actionReward(address(token), round, sourceA);
-        (uint256 rewardB,) = actionTarget.actionReward(address(token), round, sourceB);
-        (expected.budget,) = actionTarget.actionReward(address(token), round, serviceAction);
+        (uint256 rewardA,) = _proposalReward(address(token), round, sourceA);
+        (uint256 rewardB,) = _proposalReward(address(token), round, sourceB);
+        (expected.budget,) = _proposalReward(address(token), round, serviceAction);
         uint256 weightA = rewardA * 3 / 5;
         uint256 ownerWeight = weightA + rewardB;
         uint256 denominator = rewardA + rewardB;
@@ -462,7 +460,7 @@ contract GroupServiceRewardReconciliationTest is ActionTargetIntegrationFixture,
         service.setRecipients(address(token), actionId, groupId, _single(recipientId), _single(ratio), new string[](1));
     }
 
-    function _advancePhase() private {
+    function _advancePhase() internal override {
         vm.roll(block.number + BLOCKS_PER_PHASE);
     }
 

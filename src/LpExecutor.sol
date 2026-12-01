@@ -3,7 +3,6 @@ pragma solidity =0.8.37;
 
 import {ILpExecutor, LpCreationParams} from "./interfaces/ILpExecutor.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
-import {IActionTarget} from "./interfaces/IActionTarget.sol";
 import {ExecutorBase} from "./ExecutorBase.sol";
 import {LpRoundAxis} from "./LpRoundAxis.sol";
 import {RoundHistoryUint256} from "@libs/RoundHistoryUint256.sol";
@@ -27,7 +26,7 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
     address public immutable PAIR_FACTORY_ADDRESS;
 
     // forge-lint: disable-next-item(missing-zero-check)
-    constructor(address actionTargetAddress) ExecutorBase(actionTargetAddress) {
+    constructor(address mintAddress) ExecutorBase(mintAddress) {
         PAIR_FACTORY_ADDRESS = IStake(STAKE_ADDRESS).PAIR_FACTORY_ADDRESS();
     }
 
@@ -93,7 +92,7 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         address tokenAddress,
         uint256 proposalId,
         bytes calldata creationData
-    ) external override onlyActionTarget {
+    ) external override onlySubmit {
         if (creationData.length != CREATION_DATA_BYTES) {
             revert InvalidCreationDataLength(creationData.length, CREATION_DATA_BYTES);
         }
@@ -134,7 +133,7 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         uint256 voterId,
         uint256 voteAmount,
         bytes calldata voteData
-    ) external virtual override onlyActionTarget {
+    ) external virtual override onlyVote {
         (tokenAddress, round, proposalId, voterId, voteAmount);
         if (voteData.length != 0) revert UnexpectedVoteData();
     }
@@ -149,21 +148,50 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         if (amount == 0) {
             revert ZeroParticipationAmount();
         }
-        if (_createdRoundByActionId[tokenAddress][actionId] == 0) {
+        uint256 joinRound = _checkJoinOpen(tokenAddress, actionId, memberId);
+        _recordJoin(tokenAddress, actionId, memberId, joinRound, amount);
+
+        IERC20(_joinTokenAddressByActionId[tokenAddress][actionId]).safeTransferFrom(msg.sender, address(this), amount);
+
+        emit LpJoined({
+            tokenAddress: tokenAddress,
+            actionId: actionId,
+            memberId: memberId,
+            round: joinRound,
+            amount: amount
+        });
+    }
+
+    function _checkJoinOpen(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 memberId
+    ) private view returns (uint256 joinRound) {
+        uint256 createdRound = _createdRoundByActionId[tokenAddress][actionId];
+        if (createdRound == 0) {
             revert ActionNotCreated(tokenAddress, actionId);
         }
-
-        uint256 joinRound = currentJoinRound();
-
-        bool isFirstJoin = !IActionTarget(ACTION_TARGET_ADDRESS).isJoined(tokenAddress, actionId, memberId);
-        if (isFirstJoin) {
+        uint256 currentPhase = IPhase(PHASE_ADDRESS).currentPhase();
+        if (currentPhase <= createdRound) {
+            revert JoinNotOpen(tokenAddress, actionId, currentPhase, createdRound);
+        }
+        if (_joinedAmountByMemberId[tokenAddress][actionId][memberId].latestValue() == 0) {
             uint256 minGovRatioValue = _minGovRatioByActionId[tokenAddress][actionId];
-            uint256 memberGovRatio = _calculateGovRatio(tokenAddress, IPhase(PHASE_ADDRESS).currentPhase(), memberId);
+            uint256 memberGovRatio = _calculateGovRatio(tokenAddress, currentPhase, memberId);
             if (memberGovRatio < minGovRatioValue) {
                 revert InsufficientGovRatio(minGovRatioValue, memberGovRatio);
             }
         }
+        return currentJoinRound();
+    }
 
+    function _recordJoin(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 memberId,
+        uint256 joinRound,
+        uint256 amount
+    ) private {
         (uint256 phaseStartBlock, uint256 phaseBlocks) = IPhase(PHASE_ADDRESS).phaseInfo(joinRound + 1);
         uint256 deductionAdded = Math.mulDiv(amount, block.number - phaseStartBlock, phaseBlocks);
         if (deductionAdded > amount) {
@@ -175,20 +203,6 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         _joinAmountsByMemberId[tokenAddress][actionId][joinRound][memberId].push(amount);
         _joinedAmountByMemberId[tokenAddress][actionId][memberId].increase(joinRound, amount);
         _joinedAmountByActionId[tokenAddress][actionId].increase(joinRound, amount);
-
-        if (isFirstJoin) {
-            IActionTarget(ACTION_TARGET_ADDRESS).registerJoinState(tokenAddress, actionId, memberId);
-        }
-
-        IERC20(_joinTokenAddressByActionId[tokenAddress][actionId]).safeTransferFrom(msg.sender, address(this), amount);
-
-        emit LpJoined({
-            tokenAddress: tokenAddress,
-            actionId: actionId,
-            memberId: memberId,
-            round: joinRound,
-            amount: amount
-        });
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
@@ -226,7 +240,6 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         _emitLpWithdrawn(tokenAddress, joinRound, actionId, memberId, amount);
 
         if (isFullExit) {
-            IActionTarget(ACTION_TARGET_ADDRESS).clearJoinState(tokenAddress, actionId, memberId);
             emit LpExited({
                 tokenAddress: tokenAddress,
                 actionId: actionId,
@@ -253,8 +266,6 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         IERC20(_joinTokenAddressByActionId[tokenAddress][actionId]).safeTransfer(msg.sender, memberJoinedAmount);
 
         _emitLpWithdrawn(tokenAddress, joinRound, actionId, memberId, memberJoinedAmount);
-
-        IActionTarget(ACTION_TARGET_ADDRESS).clearJoinState(tokenAddress, actionId, memberId);
 
         emit LpExited({
             tokenAddress: tokenAddress,
@@ -467,7 +478,7 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         if (totalEffectiveAmount == 0) {
             return (0, 0);
         }
-        (uint256 proposalReward, ) = IActionTarget(ACTION_TARGET_ADDRESS).actionReward(tokenAddress, round, actionId);
+        (uint256 proposalReward,) = _proposalReward(tokenAddress, round, actionId);
         (mintAmount, burnAmount) =
             _calculateReward(tokenAddress, round, actionId, memberId, totalEffectiveAmount, proposalReward);
     }
@@ -526,11 +537,11 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
             revert MemberRewardPoolEmpty(tokenAddress, round);
         }
 
-        (uint256 proposalReward, bool actionMinted) =
-            IActionTarget(ACTION_TARGET_ADDRESS).actionReward(tokenAddress, round, actionId);
-        if (!actionMinted && proposalReward != 0) {
+        (uint256 proposalReward, bool proposalRewardMinted) =
+            _proposalReward(tokenAddress, round, actionId);
+        if (!proposalRewardMinted && proposalReward != 0) {
             // forge-lint: disable-next-line(reentrancy-no-eth)
-            proposalReward = IActionTarget(ACTION_TARGET_ADDRESS).mintActionReward(tokenAddress, round, actionId);
+            proposalReward = _mintProposalReward(tokenAddress, round, actionId);
         }
         if (proposalReward == 0) {
             revert MemberRewardPoolEmpty(tokenAddress, round);

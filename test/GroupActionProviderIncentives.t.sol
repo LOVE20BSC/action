@@ -9,7 +9,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
     function testPositiveProviderScoreRegistersGroupAndActionIndexes() external {
         _prepareRound();
         _atPhase(4);
-        actionTarget.setActionReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD, false);
+        _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
 
         _submitScores(_ids(100));
         vm.prank(VERIFIER);
@@ -58,7 +58,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _join(MEMBER2_ID, PROVIDER_QUOTA, PROVIDER_ID);
 
         _atPhase(4);
-        actionTarget.setActionReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD, false);
+        _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
         _submitScores(_ids(100));
         vm.prank(VERIFIER);
         executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, PROVIDER_ID, 0, _ids(100));
@@ -84,7 +84,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _join(MEMBER1_ID, 10e18, PROVIDER_ID);
         _join(MEMBER2_ID, 15e18, PROVIDER_ID);
         _atPhase(4);
-        actionTarget.setActionReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD, false);
+        _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
 
         (, uint256 count) = executor.groupIdsWithProviderRewardByProviderId(address(token), 2, PROVIDER_ID, 0, 0, false);
         require(count == 0, "members must first be verified");
@@ -118,7 +118,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _fundJoinTokenFor(MEMBER2, 25e18);
         _join(MEMBER2_ID, 25e18, 0);
         _atPhase(4);
-        actionTarget.setActionReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD, false);
+        _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
         vm.prank(VERIFIER);
         executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, _ids(100));
         _assertProviderScores(0, 0, 0);

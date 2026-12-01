@@ -58,7 +58,7 @@ contract GroupActionEventsTest is
         string[] memory descriptions = _strings("Twitter handle", "GitHub handle");
         bytes memory data = _targetDataWithSchema(keys, descriptions);
 
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectEmit(true, true, true, true, address(executor));
         emit GroupActionCreated({
             tokenAddress: address(token),
@@ -149,7 +149,7 @@ contract GroupActionEventsTest is
         string[] memory keys = _strings("twitter", "github");
         string[] memory descriptions = _strings("Twitter handle", "GitHub handle");
         bytes memory data = _targetDataWithSchema(keys, descriptions);
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         executor.onProposalCreated(address(token), ACTION_ID, data);
         _openJoinPhase();
         _fundJoinTokenFor(MEMBER1, 100e18);
@@ -174,7 +174,7 @@ contract GroupActionEventsTest is
     function testGroupActionJoinedTopUpCarriesNoVerificationValues() external {
         string[] memory keys = _strings("twitter");
         string[] memory descriptions = _strings("Twitter handle");
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         executor.onProposalCreated(address(token), ACTION_ID, _targetDataWithSchema(keys, descriptions));
         _openJoinPhase();
         _fundJoinTokenFor(MEMBER1, 200e18);
@@ -343,33 +343,27 @@ contract GroupActionEventsTest is
         _quotaRemove(PROVIDER_ID, MEMBER2_ID);
     }
 
-    /// E4：`GroupActionWithdrawn` → `JoinStateCleared` → `GroupActionExited`，终态标记最后发。
-    function testExitOrdersWithdrawnThenRegistryClearThenExited() external {
+    /// E4：`GroupActionWithdrawn` → `GroupActionExited`，终态标记最后发。
+    function testExitOrdersWithdrawnThenExited() external {
         _openJoinPhase();
         _fundJoinTokenFor(MEMBER1, 100e18);
         _join(MEMBER1_ID, 100e18, 0);
-        actionTarget.setEmitClearEvent(true, 2);
 
         vm.recordLogs();
         _exit(MEMBER1_ID);
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
 
-        require(logs.length == 3, "withdrawn, registry clear, exited");
+        require(logs.length == 2, "withdrawn, exited");
         require(
             logs[0].topics[0]
                 == keccak256("GroupActionWithdrawn(address,uint256,uint256,uint256,uint256,uint256,uint256)"),
             "withdrawn first"
         );
-        require(logs[1].emitter == address(actionTarget), "clear emitted by ActionTarget");
         require(
-            logs[1].topics[0] == keccak256("JoinStateCleared(address,uint256,uint256,uint256,bool)"),
-            "registry clear second"
-        );
-        require(
-            logs[2].topics[0] == keccak256("GroupActionExited(address,uint256,uint256,uint256,uint256)"),
+            logs[1].topics[0] == keccak256("GroupActionExited(address,uint256,uint256,uint256,uint256)"),
             "exited last"
         );
-        (uint256 round, uint256 groupId) = abi.decode(logs[2].data, (uint256, uint256));
+        (uint256 round, uint256 groupId) = abi.decode(logs[1].data, (uint256, uint256));
         require(round == 2 && groupId == GROUP_ID, "exited payload");
     }
 
@@ -709,8 +703,8 @@ contract GroupActionEventsTest is
 
         _atPhase(5);
         _fundExecutor(PROPOSAL_REWARD);
-        actionTarget.setActionReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD, false);
-        actionTarget.setMintReturnAmount(PROPOSAL_REWARD);
+        _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
+        mint.setMintReturnAmount(PROPOSAL_REWARD);
 
         uint256 expected1 = Math.mulDiv(PROPOSAL_REWARD, 100e18 * 100, 100e18 * 100 + PROVIDER_QUOTA * 60);
         vm.expectEmit(true, true, true, true, address(executor));
@@ -756,7 +750,7 @@ contract GroupActionEventsTest is
         }
         bytes memory data = _targetDataWithSchema(keys, descriptions);
 
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectEmit(true, true, true, true, address(executor));
         emit GroupActionCreated({
             tokenAddress: address(token),
@@ -840,7 +834,7 @@ contract GroupActionEventsTest is
             values[i] = _letter(i);
         }
 
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         executor.onProposalCreated(address(token), ACTION_ID, _targetDataWithSchema(keys, descriptions));
         _openJoinPhase();
         _fundJoinTokenFor(MEMBER1, 100e18);
@@ -869,7 +863,7 @@ contract GroupActionEventsTest is
             descriptions[i] = "d";
         }
 
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         executor.onProposalCreated(address(token), ACTION_ID, _targetDataWithSchema(keys, descriptions));
         _openJoinPhase();
         _fundJoinTokenFor(MEMBER1, 100e18);

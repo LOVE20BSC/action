@@ -10,18 +10,12 @@ import {GroupServiceTestBase} from "./GroupServiceTestBase.sol";
 ///      parent/child token pairing, empty rewards, unlocked verifiers, batch
 ///      rollback and the pre-mint projections.
 contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
-    function testExitChecksTheRoundBeforeTheJoinState() external {
-        _atPhase(1);
-        vm.prank(GROUP_OWNER);
-        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, 1, 0));
-        executor.exit(address(token), SERVICE_ACTION_ID, GROUP_ID);
-    }
-
-    function testJoinRejectsUncreatedActionBeforeQualification() external {
-        _atPhase(JOIN_PHASE);
-        vm.prank(MEMBER1);
-        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.ActionNotCreated.selector, address(token), uint256(99)));
-        executor.join(address(token), 99, MEMBER1_ID);
+    function testServiceHasNoJoinOrExitRegistrationSurface() external {
+        (bool joinSucceeded,) =
+            address(executor).call(abi.encodeWithSelector(bytes4(keccak256("join(address,uint256,uint256)")), address(token), SERVICE_ACTION_ID, GROUP_ID));
+        (bool exitSucceeded,) =
+            address(executor).call(abi.encodeWithSelector(bytes4(keccak256("exit(address,uint256,uint256)")), address(token), SERVICE_ACTION_ID, GROUP_ID));
+        require(!joinSucceeded && !exitSucceeded, "service registration entrypoints removed");
     }
 
     function testRatioJustBelowFullStillPaysTheOwner() external {
@@ -30,8 +24,6 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
         _qualifyVerifier(VERIFIER_ID);
-        _joinService(GROUP_ID);
-        _joinService(VERIFIER_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(SERVICE_REWARD);
         _atPhase(MINT_PHASE);
@@ -46,28 +38,16 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
         require(token.balanceOf(address(executor)) == 0, "executor drained by the two roles");
     }
 
-    function testLateRegistrationLeavesEarlierEarnedRewardsAvailable() external {
+    function testLateQualificationStillPaysTheEarnedServiceRound() external {
         _atPhase(CREATION_PHASE);
         _createServiceAction(SERVICE_ACTION_ID, 0, PRECISION / 2);
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
-        _joinService(GROUP_ID);
         _atPhase(VERIFY_PHASE);
 
-        // A service proposal stays joinable after its creation round: the snapshot starts at the round
-        // joined and runs until exit, so this join covers SERVICE_ROUND + 1 onwards.
+        // GroupService has no registration state. The source GroupAction ledger is the
+        // membership source, including groups whose owner role becomes known later.
         _qualifyGroupOwner(GROUP_OWNER_B_ID);
-        vm.prank(GROUP_OWNER_B);
-        executor.join(address(token), SERVICE_ACTION_ID, GROUP_OWNER_B_ID);
-        require(
-            actionTarget.isJoinedByRound(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_OWNER_B_ID) == false,
-            "late join does not reach back to the creation round"
-        );
-        require(
-            actionTarget.isJoinedByRound(address(token), SERVICE_ROUND + 1, SERVICE_ACTION_ID, GROUP_OWNER_B_ID),
-            "late join holds from the joined round on"
-        );
-
         _setGroupLedger(
             GROUP_ACTION_ID, _ids(GROUP_ID, GROUP_OWNER_B_ID), _amounts(GROUP_REWARD, GROUP_REWARD), VERIFIER_ID
         );
@@ -85,30 +65,19 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
         require(amount == 225e18, "owner paid for earlier contribution");
     }
 
-    function testExitAfterJoinStillSettlesTheJoinedRound() external {
+    function testSourceLedgerAloneMakesTheServiceRoundSettleable() external {
         _atPhase(CREATION_PHASE);
         _createServiceAction(SERVICE_ACTION_ID, 0, PRECISION / 2);
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
-        _joinService(GROUP_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(SERVICE_REWARD);
         _atPhase(VERIFY_PHASE);
-        _exitService(GROUP_ID);
         _atPhase(MINT_PHASE);
 
-        require(
-            actionTarget.isJoinedByRound(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID),
-            "the joined round stays joined after the exit"
-        );
-        require(
-            !actionTarget.isJoinedByRound(address(token), SERVICE_ROUND + 1, SERVICE_ACTION_ID, GROUP_ID),
-            "the exit clears the later rounds"
-        );
-
         (uint256 mintAmount, uint256 burnAmount) = _settleService(GROUP_ID);
-        require(mintAmount == SERVICE_REWARD / 2 && burnAmount == 0, "exited member settles the joined round");
-        require(token.balanceOf(GROUP_OWNER) == SERVICE_REWARD / 2, "reward paid despite the exit");
+        require(mintAmount == SERVICE_REWARD / 2 && burnAmount == 0, "source group owner settles");
+        require(token.balanceOf(GROUP_OWNER) == SERVICE_REWARD / 2, "role payout needs no local registration");
     }
 
     function testSetRecipientsBeforeTheVerifyRoundReverts() external {
@@ -136,8 +105,6 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
         _atPhase(JOIN_PHASE);
         groupAction.setHasActiveGroups(address(childToken), GROUP_ID, true);
         groupAction.setVerifierApplication(address(childToken), VERIFIER_ID, CREATION_PHASE);
-        _joinService(GROUP_ID);
-        _joinService(VERIFIER_ID);
         groupAction.setGroupLedger(
             address(childToken), SERVICE_ROUND, GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID
         );
@@ -175,7 +142,6 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
         _createServiceAction(SERVICE_ACTION_ID, 0, PRECISION / 2);
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
-        _joinService(GROUP_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(0);
         _atPhase(MINT_PHASE);
@@ -189,7 +155,7 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
             )
         );
         executor.mintMemberReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID);
-        require(actionTarget.mintRewardCalls() == 0, "no mint attempted without a reward");
+        require(mint.mintRewardCalls() == 0, "no mint attempted without a reward");
 
 
         // The failed attempt is not a one-way door.
@@ -240,9 +206,6 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
         _qualifyGroupOwner(GROUP_ID);
         _qualifyGroupOwner(GROUP_OWNER_B_ID);
         _qualifyVerifier(VERIFIER_ID);
-        _joinService(GROUP_ID);
-        _joinService(GROUP_OWNER_B_ID);
-        _joinService(VERIFIER_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(60e18), VERIFIER_ID);
         _setGroupLedger(GROUP_ACTION_ID_B, _ids(GROUP_ID, GROUP_OWNER_B_ID), _amounts(40e18, 0), MEMBER2_ID);
         _armServiceReward(SERVICE_REWARD);
@@ -278,17 +241,14 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
         _createServiceAction(SERVICE_ACTION_ID + 1, 0, PRECISION / 2);
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
-        _joinService(GROUP_ID);
-        vm.prank(GROUP_OWNER);
-        executor.join(address(token), SERVICE_ACTION_ID + 1, GROUP_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(SERVICE_REWARD);
-        actionTarget.setActionReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID + 1, SERVICE_REWARD, false);
+        _setProposalReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID + 1, SERVICE_REWARD);
         token.mint(address(executor), SERVICE_REWARD);
         _atPhase(MINT_PHASE);
 
         _settleService(GROUP_ID);
-        uint256 callsAfterFirst = actionTarget.mintRewardCalls();
+        uint256 callsAfterFirst = mint.mintRewardCalls();
 
         // The already-minted action poisons the whole batch.
         uint256[] memory actionIds = _ids(SERVICE_ACTION_ID, SERVICE_ACTION_ID + 1);
@@ -304,7 +264,7 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
             )
         );
         executor.mintMemberRewards(address(token), rounds, actionIds, GROUP_ID);
-        require(actionTarget.mintRewardCalls() == callsAfterFirst, "no mint from the failed batch");
+        require(mint.mintRewardCalls() == callsAfterFirst, "no mint from the failed batch");
 
         // The untouched action still settles on its own afterwards.
         vm.prank(GROUP_OWNER);

@@ -15,7 +15,7 @@ library GroupServiceStorage {
     struct Protocol {
         address memberNFTAddress;
         address groupActionExecutorAddress;
-        address actionTargetAddress;
+        address mintAddress;
         address stakeAddress;
     }
 

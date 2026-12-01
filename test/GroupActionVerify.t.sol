@@ -4,6 +4,7 @@ pragma solidity =0.8.37;
 import {GroupActionStorage} from "../src/GroupActionStorage.sol";
 import {GroupActionVerify} from "../src/GroupActionVerify.sol";
 import {IGroupActionVerifyErrors, IGroupActionVerifyEvents} from "../src/interfaces/IGroupActionVerify.sol";
+import {ProposalRewardStatus} from "@core/interfaces/IMint.sol";
 import {RoundHistoryUint256} from "@libs/RoundHistoryUint256.sol";
 import {RoundHistoryUint256Set} from "@libs/RoundHistoryUint256Set.sol";
 import {MockGroupActionMemberNFT, MockGroupActionPhase} from "./mocks/GroupActionMocks.sol";
@@ -45,7 +46,7 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
         phase.setCurrentPhase(3);
         memberNFT = new MockGroupActionMemberNFT();
 
-        _protocol.actionTargetAddress = address(this);
+        _protocol.mintAddress = address(this);
         _protocol.memberNFTAddress = address(memberNFT);
         _protocol.phaseAddress = address(phase);
         _layout.electedApplicationId[TOKEN][ACTION_ID][ROUND] = VERIFIER_ID;
@@ -59,8 +60,12 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
         _layout.groupIdsByRound[TOKEN][ACTION_ID].add(ROUND, GROUP_B);
     }
 
-    function actionReward(address, uint256, uint256) external pure returns (uint256, bool) {
-        return (ACTION_REWARD, false);
+    function proposalRewardSettlement(address, uint256, uint256)
+        external
+        pure
+        returns (uint256, ProposalRewardStatus)
+    {
+        return (ACTION_REWARD, ProposalRewardStatus.Unsettled);
     }
 
     function test_RevertIfOriginScoreAboveMax() external {

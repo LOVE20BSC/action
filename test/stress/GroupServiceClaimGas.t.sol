@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {ActionTargetIntegrationFixture} from "../integration/ActionTargetRealIntegration.t.sol";
+import {ExecutorCoreIntegrationFixture} from "../integration/ExecutorCoreIntegration.t.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
@@ -10,9 +10,9 @@ import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
 import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
 import {DistributorMode} from "@core/interfaces/ILaunch.sol";
 import {LOVE20Token} from "@core/LOVE20Token.sol";
-import {ProposalBody, TargetMode} from "@core/interfaces/ISubmit.sol";
+import {ExecutorMode, ProposalBody} from "@core/interfaces/ISubmit.sol";
 
-contract GroupServiceClaimGasTest is ActionTargetIntegrationFixture {
+contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
     uint256 private constant MEMBER_ID = 1;
     uint256 private constant PROVIDER_ID = 2;
     uint256 private constant SUBMIT_ROUND_LIMIT = 1_000;
@@ -33,7 +33,7 @@ contract GroupServiceClaimGasTest is ActionTargetIntegrationFixture {
     function setUp() public {
         // A one-vote submit threshold and zero reward threshold let all 1,000 actions earn a share.
         _setUpProtocol(1, 0);
-        group = new GroupActionExecutor(address(actionTarget));
+        group = new GroupActionExecutor(address(mint));
         service = new GroupServiceExecutor(address(group));
         vm.prank(address(mint));
         launch.addLaunchCount(address(token), MEMBER_ID, 1);
@@ -189,7 +189,7 @@ contract GroupServiceClaimGasTest is ActionTargetIntegrationFixture {
         private
         returns (uint256[] memory actionIds)
     {
-        bytes memory creationData = abi.encodePacked(address(group), abi.encode(GroupActionCreationParams({
+        bytes memory creationData = abi.encode(GroupActionCreationParams({
             joinTokenAddress: address(sourceToken),
             activationStakeAmount: 0,
             maxJoinAmountRatio: 1e18,
@@ -198,7 +198,7 @@ contract GroupServiceClaimGasTest is ActionTargetIntegrationFixture {
             verifierPunishmentRatio: 9e17,
             verificationKeys: new string[](0),
             verificationDescriptions: new string[](0)
-        })));
+        }));
 
         bytes[] memory voteData = new bytes[](1);
         if (electVerifier) {
@@ -217,8 +217,8 @@ contract GroupServiceClaimGasTest is ActionTargetIntegrationFixture {
                 ProposalBody({
                     title: "Chain group action",
                     details: "",
-                    target: address(actionTarget),
-                    targetMode: TargetMode.Callback,
+                    executor: address(group),
+                    executorMode: ExecutorMode.Callback,
                     creationData: creationData
                 }),
                 ""
@@ -247,12 +247,12 @@ contract GroupServiceClaimGasTest is ActionTargetIntegrationFixture {
         returns (uint256[] memory serviceActionIds)
     {
         serviceActionIds = new uint256[](count);
-        bytes memory serviceData = abi.encodePacked(
-            address(service), abi.encode(GroupServiceCreationParams(address(sourceToken), 0, 5e17, providerIncentiveRatio))
-        );
+        bytes memory serviceData =
+            abi.encode(GroupServiceCreationParams(address(sourceToken), 0, 5e17, providerIncentiveRatio));
         for (uint256 i; i < count; ++i) {
             uint256 proposerId = i + 1;
-            uint256 serviceActionId = _submitActionProposal(proposerId, "Group service", serviceData);
+            uint256 serviceActionId =
+                _submitActionProposal(proposerId, "Group service", address(service), serviceData);
             _voteOne(proposerId, serviceActionId, 1, "");
             serviceActionIds[i] = serviceActionId;
         }
@@ -260,19 +260,13 @@ contract GroupServiceClaimGasTest is ActionTargetIntegrationFixture {
 
     function _finishServiceRound(
         uint256[] memory sourceActionIds,
-        uint256[] memory serviceActionIds,
+        uint256[] memory,
         uint256[] memory recipientCandidates,
         bool withProvider
     ) private {
         _advancePhase();
         _joinActions(sourceActionIds, MEMBER_ID, member1);
         if (withProvider) _joinProviderActors(sourceActionIds);
-        vm.startPrank(member1);
-        for (uint256 i; i < serviceActionIds.length; ++i) {
-            service.join(address(token), serviceActionIds[i], MEMBER_ID);
-        }
-        vm.stopPrank();
-
         _advancePhase();
         if (recipientCandidates.length != 0) _setFullRecipientLists(sourceActionIds, recipientCandidates);
         _verifyActions(sourceActionIds, MEMBER_ID, withProvider);
@@ -399,7 +393,6 @@ contract GroupServiceClaimGasTest is ActionTargetIntegrationFixture {
     function _coolClaimContracts() private {
         vm.cool(address(service));
         vm.cool(address(group));
-        vm.cool(address(actionTarget));
         vm.cool(address(mint));
         vm.cool(address(vote));
         vm.cool(address(submit));
@@ -409,7 +402,7 @@ contract GroupServiceClaimGasTest is ActionTargetIntegrationFixture {
         vm.cool(address(token));
     }
 
-    function _advancePhase() private {
+    function _advancePhase() internal override {
         vm.roll(block.number + BLOCKS_PER_PHASE);
     }
 }

@@ -7,8 +7,8 @@ import {GroupActionManager} from "./GroupActionManager.sol";
 import {IGroupActionExecutorErrors} from "./interfaces/IGroupActionExecutor.sol";
 import {IGroupActionJoinEvents, IGroupActionJoinErrors, JoinInfo} from "./interfaces/IGroupActionJoin.sol";
 import {IGroupActionManagerErrors} from "./interfaces/IGroupActionManager.sol";
-import {IActionTarget} from "./interfaces/IActionTarget.sol";
 import {IMemberNFT} from "@core/interfaces/IMemberNFT.sol";
+import {IPhase} from "@core/interfaces/IPhase.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IActionExecutorErrors} from "./interfaces/IActionExecutor.sol";
@@ -69,6 +69,14 @@ library GroupActionJoin {
         if (groupId == 0) {
             revert IGroupActionJoinErrors.ZeroGroupId();
         }
+        uint256 createdRound = self.createdRoundByActionId[tokenAddress][actionId];
+        if (createdRound == 0) {
+            revert IActionExecutorErrors.ActionNotCreated(tokenAddress, actionId);
+        }
+        uint256 currentPhase = IPhase(protocol.phaseAddress).currentPhase();
+        if (currentPhase <= createdRound) {
+            revert IActionExecutorErrors.JoinNotOpen(tokenAddress, actionId, currentPhase, createdRound);
+        }
         GroupActionManager.groupOwnerOrRevert(protocol, groupId);
 
         uint256 joinedGroupId = self.groupHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
@@ -82,9 +90,6 @@ library GroupActionJoin {
 
         if (joinedGroupId == 0) {
             _registerMembership(self, tokenAddress, round, actionId, groupId, memberId);
-        }
-        if (!IActionTarget(protocol.actionTargetAddress).isJoined(tokenAddress, actionId, memberId)) {
-            IActionTarget(protocol.actionTargetAddress).registerJoinState(tokenAddress, actionId, memberId);
         }
         _applyVerificationInfos(self, tokenAddress, round, actionId, memberId, verificationValues, joinedGroupId == 0);
         _increaseAmount(self, tokenAddress, round, actionId, groupId, memberId, amount, providerId);
@@ -184,7 +189,7 @@ library GroupActionJoin {
         });
 
         if (ownAmount - amount == 0 && self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() == 0) {
-            _finalizeExit(self, protocol, tokenAddress, round, actionId, groupId, memberId);
+            _finalizeExit(self, tokenAddress, round, actionId, groupId, memberId);
         }
     }
 
@@ -240,7 +245,7 @@ library GroupActionJoin {
 
         _restoreProviders(self, tokenAddress, round, actionId, groupId, memberId);
 
-        _finalizeExit(self, protocol, tokenAddress, round, actionId, groupId, memberId);
+        _finalizeExit(self, tokenAddress, round, actionId, groupId, memberId);
     }
 
     function _restoreProviders(
@@ -430,7 +435,8 @@ library GroupActionJoin {
         uint256 round = ActionRoundAxis.currentJoinRound(protocol.phaseAddress);
         uint256 totalRefund = 0;
         for (uint256 i = 0; i < memberIds.length; i++) {
-            totalRefund += _revokeQuota(self, protocol, tokenAddress, round, actionId, groupId, providerId, memberIds[i]);
+            totalRefund +=
+                _revokeQuota(self, tokenAddress, round, actionId, groupId, providerId, memberIds[i]);
         }
 
         _pushJoinToken(self, tokenAddress, actionId, totalRefund);
@@ -438,7 +444,6 @@ library GroupActionJoin {
 
     function _revokeQuota(
         GroupActionStorage.Layout storage self,
-        GroupActionStorage.Protocol memory protocol,
         address tokenAddress,
         uint256 round,
         uint256 actionId,
@@ -475,7 +480,7 @@ library GroupActionJoin {
             used != 0 && self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() == 0
                 && self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() == 0
         ) {
-            _finalizeExit(self, protocol, tokenAddress, round, actionId, groupId, memberId);
+            _finalizeExit(self, tokenAddress, round, actionId, groupId, memberId);
         }
     }
 
@@ -846,7 +851,6 @@ library GroupActionJoin {
 
     function _finalizeExit(
         GroupActionStorage.Layout storage self,
-        GroupActionStorage.Protocol memory protocol,
         address tokenAddress,
         uint256 round,
         uint256 actionId,
@@ -876,8 +880,6 @@ library GroupActionJoin {
         if (tokenCount == 0) {
             self.joinedTokenAddressesByGroupIdByMemberId[groupId][memberId].remove(tokenAddress);
         }
-
-        IActionTarget(protocol.actionTargetAddress).clearJoinState(tokenAddress, actionId, memberId);
 
         emit IGroupActionJoinEvents.GroupActionExited({
             tokenAddress: tokenAddress,

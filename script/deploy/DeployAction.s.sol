@@ -3,11 +3,9 @@ pragma solidity =0.8.37;
 
 import {Script} from "@forge-std/Script.sol";
 import {console2} from "@forge-std/console2.sol";
-import {ActionTarget} from "../../src/ActionTarget.sol";
 import {LpExecutor} from "../../src/LpExecutor.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
-import {IActionTarget} from "../../src/interfaces/IActionTarget.sol";
 import {ILaunch} from "@core/interfaces/ILaunch.sol";
 import {IMint} from "@core/interfaces/IMint.sol";
 import {IStake} from "@core/interfaces/IStake.sol";
@@ -16,7 +14,6 @@ import {IVote} from "@core/interfaces/IVote.sol";
 
 contract DeployAction is Script {
     struct DeploymentAddresses {
-        address actionTarget;
         address lpExecutor;
         address groupActionExecutor;
         address groupServiceExecutor;
@@ -60,9 +57,8 @@ contract DeployAction is Script {
         // Runs before startBroadcast(), so a wrong Mint/Stake address fails simulation instead of
         // broadcasting: code-length checks reject EOAs and undeployed contracts, the getter calls
         // revert for contracts that do not implement the interface, and every derived address is
-        // code-checked before use. ActionTarget derives vote/submit/memberNFT/phase from Mint, the
-        // three Executors only take ActionTarget, and Stake is resolved through
-        // ActionTarget.VOTE_ADDRESS() before its remaining addresses are derived.
+        // code-checked before use. The executors derive submit/vote/stake/memberNFT/phase from
+        // Mint, and GroupService derives the same Mint binding from GroupAction.
         require(config.mint.code.length != 0, "Mint must be a deployed contract");
         require(config.stake.code.length != 0, "Stake must be a deployed contract");
 
@@ -120,13 +116,10 @@ contract DeployAction is Script {
         internal
         returns (DeploymentAddresses memory addrs)
     {
-        addrs.actionTarget = address(new ActionTarget(mint));
-        console2.log("ActionTarget deployed at:", addrs.actionTarget);
-
-        addrs.lpExecutor = address(new LpExecutor(addrs.actionTarget));
+        addrs.lpExecutor = address(new LpExecutor(mint));
         console2.log("LpExecutor deployed at:", addrs.lpExecutor);
 
-        addrs.groupActionExecutor = address(new GroupActionExecutor(addrs.actionTarget));
+        addrs.groupActionExecutor = address(new GroupActionExecutor(mint));
         console2.log("GroupActionExecutor deployed at:", addrs.groupActionExecutor);
 
         addrs.groupServiceExecutor = address(new GroupServiceExecutor(addrs.groupActionExecutor));
@@ -139,28 +132,18 @@ contract DeployAction is Script {
         DeploymentAddresses memory addrs
     ) internal view {
         IMint mint = IMint(mintAddress);
-        IActionTarget actionTarget = IActionTarget(addrs.actionTarget);
-        // The five bindings below are every write entry's auth root: SUBMIT/VOTE gate the three
-        // core callbacks, MEMBER_NFT is the member-owner predicate, PHASE drives the join/settle
-        // rounds and MINT is the only mint outlet. Together they prove the constructor derived
-        // the four bindings from the expected Mint; a mismatched Mint shows up here.
-        require(actionTarget.MINT_ADDRESS() == mintAddress, "ActionTarget mint mismatch");
-        require(actionTarget.VOTE_ADDRESS() == mint.VOTE_ADDRESS(), "ActionTarget vote mismatch");
-        require(actionTarget.SUBMIT_ADDRESS() == mint.SUBMIT_ADDRESS(), "ActionTarget submit mismatch");
-        require(actionTarget.MEMBER_NFT_ADDRESS() == mint.MEMBER_NFT_ADDRESS(), "ActionTarget member NFT mismatch");
-        require(actionTarget.PHASE_ADDRESS() == mint.PHASE_ADDRESS(), "ActionTarget phase mismatch");
-
         LpExecutor lpExecutor = LpExecutor(addrs.lpExecutor);
-        require(lpExecutor.ACTION_TARGET_ADDRESS() == addrs.actionTarget, "LpExecutor action target mismatch");
+        require(lpExecutor.MINT_ADDRESS() == mintAddress, "LpExecutor mint mismatch");
+        require(lpExecutor.SUBMIT_ADDRESS() == mint.SUBMIT_ADDRESS(), "LpExecutor submit mismatch");
+        require(lpExecutor.VOTE_ADDRESS() == mint.VOTE_ADDRESS(), "LpExecutor vote mismatch");
         require(lpExecutor.STAKE_ADDRESS() == stakeAddress, "LpExecutor stake mismatch");
         require(lpExecutor.MEMBER_NFT_ADDRESS() == mint.MEMBER_NFT_ADDRESS(), "LpExecutor member NFT mismatch");
         require(lpExecutor.PHASE_ADDRESS() == mint.PHASE_ADDRESS(), "LpExecutor phase mismatch");
 
         GroupActionExecutor groupActionExecutor = GroupActionExecutor(addrs.groupActionExecutor);
-        require(
-            groupActionExecutor.ACTION_TARGET_ADDRESS() == addrs.actionTarget,
-            "GroupActionExecutor action target mismatch"
-        );
+        require(groupActionExecutor.MINT_ADDRESS() == mintAddress, "GroupActionExecutor mint mismatch");
+        require(groupActionExecutor.SUBMIT_ADDRESS() == mint.SUBMIT_ADDRESS(), "GroupActionExecutor submit mismatch");
+        require(groupActionExecutor.VOTE_ADDRESS() == mint.VOTE_ADDRESS(), "GroupActionExecutor vote mismatch");
         require(groupActionExecutor.STAKE_ADDRESS() == stakeAddress, "GroupActionExecutor stake mismatch");
         require(
             groupActionExecutor.MEMBER_NFT_ADDRESS() == mint.MEMBER_NFT_ADDRESS(),
@@ -168,10 +151,9 @@ contract DeployAction is Script {
         );
         require(groupActionExecutor.PHASE_ADDRESS() == mint.PHASE_ADDRESS(), "GroupActionExecutor phase mismatch");
         GroupServiceExecutor groupServiceExecutor = GroupServiceExecutor(addrs.groupServiceExecutor);
-        require(
-            groupServiceExecutor.ACTION_TARGET_ADDRESS() == addrs.actionTarget,
-            "GroupServiceExecutor action target mismatch"
-        );
+        require(groupServiceExecutor.MINT_ADDRESS() == mintAddress, "GroupServiceExecutor mint mismatch");
+        require(groupServiceExecutor.SUBMIT_ADDRESS() == mint.SUBMIT_ADDRESS(), "GroupServiceExecutor submit mismatch");
+        require(groupServiceExecutor.VOTE_ADDRESS() == mint.VOTE_ADDRESS(), "GroupServiceExecutor vote mismatch");
         require(groupServiceExecutor.STAKE_ADDRESS() == stakeAddress, "GroupServiceExecutor stake mismatch");
         require(
             groupServiceExecutor.MEMBER_NFT_ADDRESS() == mint.MEMBER_NFT_ADDRESS(),
@@ -186,7 +168,6 @@ contract DeployAction is Script {
 
     function _logDeploymentSummary(DeploymentAddresses memory addrs) private pure {
         console2.log("\n=== Deployment Summary ===");
-        console2.log("ACTION_TARGET_ADDRESS=", addrs.actionTarget);
         console2.log("LP_EXECUTOR_ADDRESS=", addrs.lpExecutor);
         console2.log("GROUP_ACTION_EXECUTOR_ADDRESS=", addrs.groupActionExecutor);
         console2.log("GROUP_SERVICE_EXECUTOR_ADDRESS=", addrs.groupServiceExecutor);

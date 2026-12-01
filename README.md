@@ -1,6 +1,6 @@
 # LOVE20BSC Action
 
-Action 负责 `ActionTarget`、LP、GroupAction 和 GroupService 四类行动执行合约，依赖 `core`。
+Action 维护 LP、GroupAction 和 GroupService 三类 Executor，依赖 `core`。Proposal 直接绑定一个 Executor，不经过统一 ActionTarget。
 
 面向普通读者的说明见 [Action 白皮书](docs/DESIGN_WHITEPAPER.md)，涵盖行动运作、链群行动、链群服务和 LP 行动。
 
@@ -20,7 +20,7 @@ Core 的接口以 `core` 代码库为准：生产代码通过 `@core/` 别名（
 ## 当前状态
 
 - 仓库骨架与工具链已建立，编译基线为 Solidity `0.8.37`、Foundry `1.8.1`、`evm_version = "osaka"`，不使用 `via_ir`。
-- ActionTarget 与 LP 迁移完成：旧代码基线、改名、BSC 实现与测试均已提交（第 2-4 步）；LP 含真实 core 栈集成测试（`test/integration/LpExecutorRealIntegration.t.sol`）。覆盖率不在 CI 门禁内，需要时用 `forge coverage --ir-minimum` 本地复核（`--ir-minimum` 用于规避默认设置下的 stack too deep）。
+- 提案执行路由和结算接口由 Core Proposal Executor 提供。LP 与 GroupAction 在自己的 Executor 中维护参与和退出状态，GroupService 按来源 GroupAction 的结果结算角色激励。行动级奖励状态由 Core Mint 独占，各 Executor 首次有效领取时铸出整笔奖励并执行本地分配。
 - acceptance.md 的 LP 全周期集成场景（`love20-anvil/scenarios/lp-action-full-cycle.yml`）依赖 BSC 版 `love20-anvil` 仓库，该仓库尚在规划中未创建，属仓库级阻塞项，不影响 LP 四步迁移收口；仓库创建后补跑该场景。
 - GroupAction 已完成旧代码基线、改名、BSC 实现与单元测试（第 1-4 步），测试含事件、边界、fuzz 与 invariant 覆盖；GroupService 已完成旧代码基线、改名、BSC 实现与单元测试，`test/GroupService*.t.sol` 覆盖构造、加入、结算、二次分配、事件与边界。
 - 自有接口以本仓 `src/interfaces/` 为唯一来源：`matt-gov` 的 `interfaces/` 自迁移后只保留说明（`interfaces/action/` 已迁出），不再存副本；Core 的接口不走暂存副本，直接使用 `lib/core/src/interfaces/`。

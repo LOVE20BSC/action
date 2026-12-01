@@ -6,13 +6,14 @@ import {IMemberRewardExecutor} from "../src/interfaces/IMemberRewardExecutor.sol
 import {GroupActionCreationParams} from "../src/interfaces/IGroupActionExecutor.sol";
 import {GroupConfig} from "../src/interfaces/IGroupActionManager.sol";
 import {
-    MockGroupActionExecutorActionTarget,
     MockGroupActionExecutorStake,
     MockGroupActionToken,
     MockGroupActionVote
 } from "./mocks/GroupActionExecutorMocks.sol";
 import {MockGroupActionMemberNFT, MockGroupActionPhase} from "./mocks/GroupActionMocks.sol";
+import {MockMint} from "./mocks/MockMint.sol";
 import {MockStakeLocator} from "./mocks/StakeLocator.sol";
+import {ProposalRewardStatus} from "@core/interfaces/IMint.sol";
 
 interface GroupActionExecutorVm {
     struct Log {
@@ -34,7 +35,7 @@ interface GroupActionExecutorVm {
 }
 
 /// @dev Executor-level suite: deploys the real Executor with thin mocks for the
-///      Stake/Vote/ActionTarget periphery, drives the full round chain
+///      Stake/Vote/Mint periphery, drives the full round chain
 ///      (create -> apply/vote -> activate -> join -> verify -> settle) through
 ///      the real entry points and asserts the settle split against finalScore.
 abstract contract GroupActionExecutorTestBase {
@@ -69,13 +70,14 @@ abstract contract GroupActionExecutorTestBase {
     MockGroupActionExecutorStake internal stake;
     MockGroupActionMemberNFT internal memberNFT;
     MockGroupActionVote internal vote;
-    MockGroupActionExecutorActionTarget internal actionTarget;
+    MockMint internal mint;
+    MockStakeLocator internal submit;
     MockGroupActionToken internal token;
     MockGroupActionToken internal joinToken;
 
     function setUp() public virtual {
         _deployMocks();
-        executor = new GroupActionExecutor(address(actionTarget));
+        executor = new GroupActionExecutor(address(mint));
         _configurePhase();
         _createAction(ACTION_ID);
         _fundTokenFor(VERIFIER, VERIFIER_STAKE);
@@ -86,7 +88,8 @@ abstract contract GroupActionExecutorTestBase {
         stake = new MockGroupActionExecutorStake();
         memberNFT = new MockGroupActionMemberNFT();
         vote = new MockGroupActionVote();
-        actionTarget = new MockGroupActionExecutorActionTarget();
+        mint = new MockMint();
+        submit = new MockStakeLocator(address(stake));
         token = new MockGroupActionToken();
         joinToken = new MockGroupActionToken();
 
@@ -99,7 +102,11 @@ abstract contract GroupActionExecutorTestBase {
         stake.setMemberNFTAddress(address(memberNFT));
         stake.setPhaseAddress(address(phase));
         stake.setVoteAddress(address(vote));
-        actionTarget.setVoteAddress(address(new MockStakeLocator(address(stake))));
+        vote.setStakeAddress(address(stake));
+        mint.setMemberNFTAddress(address(memberNFT));
+        mint.setPhaseAddress(address(phase));
+        mint.setSubmitAddress(address(submit));
+        mint.setVoteAddress(address(vote));
         stake.setTotalGovPower(address(token), 1000e18);
         stake.setGovPower(address(token), MEMBER1_ID, 100e18);
         stake.setGovPower(address(token), VERIFIER_ID, 100e18);
@@ -158,7 +165,7 @@ abstract contract GroupActionExecutorTestBase {
     }
 
     function _createAction(uint256 actionId) internal {
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         executor.onProposalCreated(address(token), actionId, _targetData());
     }
 
@@ -177,7 +184,7 @@ abstract contract GroupActionExecutorTestBase {
     }
 
     function _createActionOn(address tokenAddress, uint256 actionId, bytes memory targetData) internal {
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         executor.onProposalCreated(tokenAddress, actionId, targetData);
     }
 
@@ -203,7 +210,7 @@ abstract contract GroupActionExecutorTestBase {
     }
 
     function _castVotesFromAt(uint256 voterId, uint256 verifierId, uint256 votes, uint256 round) internal {
-        vm.prank(address(actionTarget));
+        vm.prank(address(vote));
         executor.onProposalVoted(address(token), round, ACTION_ID, voterId, votes, abi.encode(verifierId));
     }
 
@@ -214,7 +221,7 @@ abstract contract GroupActionExecutorTestBase {
         uint256 votes,
         uint256 round
     ) internal {
-        vm.prank(address(actionTarget));
+        vm.prank(address(vote));
         executor.onProposalVoted(address(token), round, actionId, voterId, votes, abi.encode(verifierId));
     }
 
@@ -321,6 +328,16 @@ abstract contract GroupActionExecutorTestBase {
         token.mint(address(executor), amount);
     }
 
+    function _setProposalReward(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 amount
+    ) internal {
+        mint.setProposalReward(
+            tokenAddress, round, actionId, amount, ProposalRewardStatus.Unsettled
+        );
+    }
 
     /// @dev Drives creation-phase voting plus the join phase up to two members
     ///      (one own-amount join, one provider-quota join); ends at phase 3.

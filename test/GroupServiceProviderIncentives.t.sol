@@ -184,7 +184,7 @@ contract GroupServiceProviderIncentivesTest is GroupServiceTestBase {
         _createServiceAction(SERVICE_ACTION_ID, 0, 0.5e18, 0.5e18);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(100), VERIFIER_ID);
         _armServiceReward(200);
-        actionTarget.setActionReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 20, false);
+        _setProposalReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 20);
         groupAction.setMarketScores(address(token), SERVICE_ROUND, GROUP_ACTION_ID, GROUP_ID, 100, MEMBER1_ID, 100);
         _atPhase(VERIFY_PHASE);
         _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.1e18));
@@ -382,7 +382,7 @@ contract GroupServiceProviderIncentivesTest is GroupServiceTestBase {
         _createServiceAction(secondServiceActionId, 0, 0.5e18, 0.2e18);
         _armServiceReward(2000);
         _armServiceRewardOn(secondServiceActionId, 2000);
-        actionTarget.setActionReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 1000, false);
+        _setProposalReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 1000);
 
         for (uint256 i = 0; i < 65; ++i) {
             uint256 sourceActionId = GROUP_ACTION_ID + i;
@@ -399,7 +399,7 @@ contract GroupServiceProviderIncentivesTest is GroupServiceTestBase {
             pending == 375 && minted == 0 && status == MemberRewardStatus.Pending,
             "owner market share uses the whole quoted budget"
         );
-        require(actionTarget.mintRewardCalls() == 0, "quoting leaves the budget unminted");
+        require(mint.mintRewardCalls() == 0, "quoting leaves the budget unminted");
 
         vm.prank(GROUP_OWNER);
         uint256 first = executor.mintMemberReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID);
@@ -408,7 +408,7 @@ contract GroupServiceProviderIncentivesTest is GroupServiceTestBase {
         uint256 second = executor.mintGroupOwnerReward(address(token), SERVICE_ROUND, secondServiceActionId, GROUP_ID);
         require(second == 900, "second service uses its own ratio");
         require(token.balanceOf(GROUP_OWNER) == first + second, "both owner rewards paid");
-        require(actionTarget.mintRewardCalls() == 2, "each service budget minted once");
+        require(mint.mintRewardCalls() == 2, "each service budget minted once");
     }
 
     function testOwnerAsSoleProviderUsesRoundedPartnershipBudgets() external {

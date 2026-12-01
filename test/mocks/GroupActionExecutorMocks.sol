@@ -62,10 +62,20 @@ contract MockGroupActionExecutorStake {
 }
 
 contract MockGroupActionVote {
+    address public stakeAddress;
+
     // tokenAddress => round => totalVoteAmount
     mapping(address => mapping(uint256 => uint256)) internal _totalVoteAmountByRound;
     // tokenAddress => round => proposalId => voteAmount
     mapping(address => mapping(uint256 => mapping(uint256 => uint256))) internal _voteAmountByProposalId;
+
+    function setStakeAddress(address stakeAddress_) external {
+        stakeAddress = stakeAddress_;
+    }
+
+    function STAKE_ADDRESS() external view returns (address) {
+        return stakeAddress;
+    }
 
     function setVotesNum(address tokenAddress, uint256 round, uint256 votes) external {
         _totalVoteAmountByRound[tokenAddress][round] = votes;
@@ -81,117 +91,6 @@ contract MockGroupActionVote {
 
     function voteAmountByProposalId(address tokenAddress, uint256 round, uint256 proposalId) external view returns (uint256) {
         return _voteAmountByProposalId[tokenAddress][round][proposalId];
-    }
-}
-
-contract MockGroupActionExecutorActionTarget {
-    event JoinStateCleared(
-        address indexed tokenAddress,
-        uint256 indexed actionId,
-        uint256 indexed memberId,
-        uint256 round,
-        bool forced
-    );
-
-    // tokenAddress => actionId => memberId => joined
-    mapping(address => mapping(uint256 => mapping(uint256 => bool))) internal _joined;
-    // tokenAddress => actionId => round => reward amount
-    mapping(address => mapping(uint256 => mapping(uint256 => uint256))) internal _actionRewardAmount;
-    // tokenAddress => actionId => round => reward minted
-    mapping(address => mapping(uint256 => mapping(uint256 => bool))) internal _actionRewardMinted;
-
-    uint256 public mintReturnAmount;
-    uint256 public registerCalls;
-    uint256 public clearCalls;
-    bool public emitClearEvent;
-    uint256 public clearRound;
-    uint256 public mintRewardCalls;
-    address public voteAddress;
-
-    function setVoteAddress(address voteAddress_) external {
-        voteAddress = voteAddress_;
-    }
-
-    function VOTE_ADDRESS() external view returns (address) {
-        return voteAddress;
-    }
-    address public lastRegisterTokenAddress;
-    uint256 public lastRegisterActionId;
-    uint256 public lastRegisterMemberId;
-    address public lastMintTokenAddress;
-    uint256 public lastMintActionId;
-    uint256 public lastMintRound;
-
-    function setJoined(address tokenAddress, uint256 actionId, uint256 memberId, bool joined) external {
-        _joined[tokenAddress][actionId][memberId] = joined;
-    }
-
-    function setActionReward(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 amount,
-        bool minted
-    ) external {
-        _actionRewardAmount[tokenAddress][actionId][round] = amount;
-        _actionRewardMinted[tokenAddress][actionId][round] = minted;
-    }
-
-    function setMintReturnAmount(uint256 mintReturnAmount_) external {
-        mintReturnAmount = mintReturnAmount_;
-    }
-
-    function setEmitClearEvent(bool enabled, uint256 round) external {
-        emitClearEvent = enabled;
-        clearRound = round;
-    }
-
-    function isJoined(address tokenAddress, uint256 actionId, uint256 memberId) external view returns (bool) {
-        return _joined[tokenAddress][actionId][memberId];
-    }
-
-    function registerJoinState(address tokenAddress, uint256 actionId, uint256 memberId) external {
-        registerCalls++;
-        lastRegisterTokenAddress = tokenAddress;
-        lastRegisterActionId = actionId;
-        lastRegisterMemberId = memberId;
-        _joined[tokenAddress][actionId][memberId] = true;
-    }
-
-    function clearJoinState(address tokenAddress, uint256 actionId, uint256 memberId) external {
-        clearCalls++;
-        _joined[tokenAddress][actionId][memberId] = false;
-        if (emitClearEvent) {
-            emit JoinStateCleared({
-                tokenAddress: tokenAddress,
-                actionId: actionId,
-                memberId: memberId,
-                round: clearRound,
-                forced: false
-            });
-        }
-    }
-
-    function actionReward(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId
-    ) external view returns (uint256 amount, bool minted) {
-        return (_actionRewardAmount[tokenAddress][actionId][round], _actionRewardMinted[tokenAddress][actionId][round]);
-    }
-
-    function mintActionReward(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId
-    ) external returns (uint256) {
-        mintRewardCalls++;
-        lastMintTokenAddress = tokenAddress;
-        lastMintActionId = actionId;
-        lastMintRound = round;
-        _actionRewardAmount[tokenAddress][actionId][round] = mintReturnAmount;
-        _actionRewardMinted[tokenAddress][actionId][round] = true;
-        return mintReturnAmount;
     }
 }
 

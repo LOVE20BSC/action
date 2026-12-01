@@ -29,7 +29,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
             address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID
         );
         require(paid == 100 && settled, "provider query records actual payment");
-        require(actionTarget.mintRewardCalls() == 1, "service budget minted once");
+        require(mint.mintRewardCalls() == 1, "service budget minted once");
     }
 
     function testRecipientClaimRepricesZeroPreviewUsingActualBudget() external {
@@ -53,7 +53,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
             address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID
         );
         require(paid == 50 && settled, "recipient query records actual payment");
-        require(actionTarget.mintRewardCalls() == 1, "service budget minted once");
+        require(mint.mintRewardCalls() == 1, "service budget minted once");
     }
 
     function testProviderBatchRepricesFirstZeroPreviewFromActualBudget() external {
@@ -61,7 +61,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(1), VERIFIER_ID);
         _setGroupLedger(GROUP_ACTION_ID_B, _ids(GROUP_ID), _amounts(1), VERIFIER_ID);
         _armServiceReward(200);
-        actionTarget.setActionReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 1, false);
+        _setProposalReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 1);
         groupAction.setMarketScores(
             address(token), SERVICE_ROUND, GROUP_ACTION_ID, GROUP_ID, 1, MEMBER1_ID, 1
         );
@@ -82,7 +82,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
             executor.mintProviderRewards(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID, sourceActionIds, groupIds);
         require(amounts.length == 2 && amounts[0] == 50 && amounts[1] == 50, "batch reprices every key");
         require(token.balanceOf(MEMBER1) == 100, "batch pays both actual shares");
-        require(actionTarget.mintRewardCalls() == 1, "batch mints one service budget");
+        require(mint.mintRewardCalls() == 1, "batch mints one service budget");
     }
 
     function testProviderBatchUsesEachGroupsBudgetWhenGroupsInterleave() external {
@@ -141,7 +141,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         );
         require(firstAmount == 0 && !firstMinted, "failed batch restores first share");
         require(token.balanceOf(MEMBER1) == 0, "failed batch restores first transfer");
-        require(actionTarget.mintRewardCalls() == 0, "failed batch restores service budget mint");
+        require(mint.mintRewardCalls() == 0, "failed batch restores service budget mint");
     }
 
     function testProviderFirstClaimCachesSourceAcrossProposals() external {
@@ -160,9 +160,9 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         );
         groupAction.setMarketScores(address(token), SERVICE_ROUND, GROUP_ACTION_ID, GROUP_ID, 100, MEMBER1_ID, 100);
         _armServiceReward(400);
-        actionTarget.setActionReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID_B, 400, false);
-        actionTarget.setActionReward(address(token), SERVICE_ROUND, childServiceActionId, 400, false);
-        actionTarget.setActionReward(address(token), SERVICE_ROUND + 1, SERVICE_ACTION_ID_B, 400, false);
+        _setProposalReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID_B, 400);
+        _setProposalReward(address(token), SERVICE_ROUND, childServiceActionId, 400);
+        _setProposalReward(address(token), SERVICE_ROUND + 1, SERVICE_ACTION_ID_B, 400);
         _atPhase(MINT_PHASE);
 
         vm.prank(MEMBER1);
@@ -194,7 +194,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         stake.setTotalGovPower(address(token), VERIFY_PHASE, 100);
         stake.setGovPower(address(token), VERIFY_PHASE, GROUP_ID, 25);
         _armServiceReward(400);
-        actionTarget.setActionReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 1, false);
+        _setProposalReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 1);
         _atPhase(VERIFY_PHASE);
         _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
         _atPhase(MINT_PHASE);
@@ -203,7 +203,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         vm.prank(MEMBER1);
         uint256 paid = executor.mintMemberReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
         require(paid == 60, "combined claim pays 40 recipient and 20 Provider from actual budget");
-        require(actionTarget.mintRewardCalls() == 1, "combined claim mints one service budget");
+        require(mint.mintRewardCalls() == 1, "combined claim mints one service budget");
         require(token.burnedTotal() == 0, "owner still settles the overflow");
     }
 
@@ -220,7 +220,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         vm.expectRevert(expected);
         vm.prank(VERIFIER);
         executor.mintVerifierReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, VERIFIER_ID);
-        require(actionTarget.mintRewardCalls() == 0, "verification phase cannot mint service rewards");
+        require(mint.mintRewardCalls() == 0, "verification phase cannot mint service rewards");
     }
 
     function testGroupOwnerClaimRepricesZeroPreviewUsingActualBudget() external {
@@ -234,7 +234,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
             executor.mintGroupOwnerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID) == 1,
             "owner claim uses the actual budget"
         );
-        require(actionTarget.mintRewardCalls() == 1, "owner claim mints one service budget");
+        require(mint.mintRewardCalls() == 1, "owner claim mints one service budget");
     }
 
     function testVerifierClaimRepricesZeroPreviewUsingActualBudget() external {
@@ -248,7 +248,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
             executor.mintVerifierReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, VERIFIER_ID) == 1,
             "verifier claim uses the actual budget"
         );
-        require(actionTarget.mintRewardCalls() == 1, "verifier claim mints one service budget");
+        require(mint.mintRewardCalls() == 1, "verifier claim mints one service budget");
     }
 
     function testCombinedPrimaryClaimRepricesZeroPreviewUsingActualBudget() external {
@@ -259,7 +259,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
             executor.mintMemberReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID) == 2,
             "combined owner and verifier claim uses the actual budget"
         );
-        require(actionTarget.mintRewardCalls() == 1, "combined claim mints one service budget");
+        require(mint.mintRewardCalls() == 1, "combined claim mints one service budget");
     }
 
     function testPrimaryClaimRollsBackWhenActualBudgetStillRoundsToZero() external {
@@ -275,7 +275,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         );
         vm.prank(GROUP_OWNER);
         executor.mintMemberReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID);
-        require(actionTarget.mintRewardCalls() == 0, "zero result rolls back budget mint");
+        require(mint.mintRewardCalls() == 0, "zero result rolls back budget mint");
     }
 
     function testAlreadyMintedZeroProviderShareStillReverts() external {
@@ -299,7 +299,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         executor.mintProviderRewardBySourceActionIdByGroupId(
             address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID
         );
-        require(actionTarget.mintRewardCalls() == 1, "already-minted budget is not retried");
+        require(mint.mintRewardCalls() == 1, "already-minted budget is not retried");
     }
 
     function testRoundClaimsCheckMintWindowBeforeEmptyPool() external {
@@ -319,7 +319,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         _expectRoundClaimsToRevert(abi.encodeWithSelector(
             IActionExecutorErrors.MemberRewardPoolEmpty.selector, address(token), SERVICE_ROUND
         ));
-        require(actionTarget.mintRewardCalls() == 0, "empty source pool cannot mint");
+        require(mint.mintRewardCalls() == 0, "empty source pool cannot mint");
     }
 
     function testRoundClaimsRejectEmptyServicePoolBeforeCheckingMemberWeight() external {
@@ -330,7 +330,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         _expectRoundClaimsToRevert(abi.encodeWithSelector(
             IActionExecutorErrors.MemberRewardPoolEmpty.selector, address(token), SERVICE_ROUND
         ));
-        require(actionTarget.mintRewardCalls() == 0, "empty service pool cannot mint");
+        require(mint.mintRewardCalls() == 0, "empty service pool cannot mint");
     }
 
     function testRoundClaimsRollBackWhenActualServiceBudgetIsZero() external {
@@ -341,7 +341,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         _expectRoundClaimsToRevert(abi.encodeWithSelector(
             IActionExecutorErrors.MemberRewardPoolEmpty.selector, address(token), SERVICE_ROUND
         ));
-        require(actionTarget.mintRewardCalls() == 0 && token.balanceOf(MEMBER1) == 0, "empty budget mint rolls back");
+        require(mint.mintRewardCalls() == 0 && token.balanceOf(MEMBER1) == 0, "empty budget mint rolls back");
     }
 
     function testRoundProviderClaimRepricesZeroPreviewUsingActualBudget() external {
@@ -352,7 +352,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         require(pending == 0, "provider preview rounds to zero");
         vm.prank(MEMBER1);
         require(executor.mintProviderReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID) == 25);
-        require(actionTarget.mintRewardCalls() == 1, "provider uses the actual budget");
+        require(mint.mintRewardCalls() == 1, "provider uses the actual budget");
     }
 
     function testRoundRecipientClaimRepricesZeroPreviewUsingActualBudget() external {
@@ -364,7 +364,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         require(pending == 0, "recipient preview rounds to zero");
         vm.prank(MEMBER1);
         require(executor.mintRecipientReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID) == 37);
-        require(actionTarget.mintRewardCalls() == 1, "recipient uses the actual budget");
+        require(mint.mintRewardCalls() == 1, "recipient uses the actual budget");
     }
 
     function testUnrewardedSourcesHaveNoMemberWeight() external {
@@ -377,7 +377,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         _expectRoundClaimsToRevert(abi.encodeWithSelector(
             IActionExecutorErrors.ZeroRewardWeight.selector, address(token), SERVICE_ACTION_ID, MEMBER1_ID
         ));
-        require(actionTarget.mintRewardCalls() == 0, "unrewarded sources cannot mint");
+        require(mint.mintRewardCalls() == 0, "unrewarded sources cannot mint");
     }
 
     function testProviderClaimsRollBackBudgetWhenAllSharesRoundToZero() external {
@@ -393,7 +393,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         vm.expectRevert(expected);
         vm.prank(MEMBER1);
         executor.mintMemberReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
-        require(actionTarget.mintRewardCalls() == 0 && token.balanceOf(MEMBER1) == 0, "zero provider reward rolls back");
+        require(mint.mintRewardCalls() == 0 && token.balanceOf(MEMBER1) == 0, "zero provider reward rolls back");
     }
 
     function testRecipientClaimsRollBackBudgetWhenAllSharesRoundToZero() external {
@@ -410,7 +410,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         vm.expectRevert(expected);
         vm.prank(MEMBER1);
         executor.mintMemberReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
-        require(actionTarget.mintRewardCalls() == 0 && token.balanceOf(MEMBER1) == 0, "zero recipient reward rolls back");
+        require(mint.mintRewardCalls() == 0 && token.balanceOf(MEMBER1) == 0, "zero recipient reward rolls back");
     }
 
     function _expectRoundClaimsToRevert(bytes memory expected) private {
@@ -436,7 +436,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         _createServiceAction(SERVICE_ACTION_ID, 0, 0.5e18, providerRatio);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(groupScore), VERIFIER_ID);
         _armServiceReward(actualBudget);
-        actionTarget.setActionReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, previewBudget, false);
+        _setProposalReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, previewBudget);
         if (providerRatio != 0) {
             groupAction.setMarketScores(
                 address(token),
@@ -455,7 +455,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         _createServiceAction(SERVICE_ACTION_ID, 0, 0.5e18);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(1), verifierId);
         _armServiceReward(actualBudget);
-        actionTarget.setActionReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, previewBudget, false);
+        _setProposalReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, previewBudget);
         _atPhase(MINT_PHASE);
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {ActionTargetIntegrationFixture} from "./ActionTargetRealIntegration.t.sol";
+import {ExecutorCoreIntegrationFixture} from "./ExecutorCoreIntegration.t.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
@@ -10,7 +10,7 @@ import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
 import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
 import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
 
-contract GroupServiceOwnerSettlementTest is ActionTargetIntegrationFixture {
+contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
     error RecipientTransferFailed();
 
     uint256 private constant OWNER_ID = 1;
@@ -34,7 +34,7 @@ contract GroupServiceOwnerSettlementTest is ActionTargetIntegrationFixture {
 
     function setUp() public {
         _setUpProtocol(1, 0);
-        group = new GroupActionExecutor(address(actionTarget));
+        group = new GroupActionExecutor(address(mint));
         service = new GroupServiceExecutor(address(group));
         round = phase.currentPhase();
 
@@ -50,11 +50,6 @@ contract GroupServiceOwnerSettlementTest is ActionTargetIntegrationFixture {
         _joinGroup(actionB, VERIFIER_ID, member2);
         _joinGroup(actionC, OWNER_ID, member1);
         _joinGroup(actionC, VERIFIER_ID, member2);
-        vm.startPrank(member1);
-        service.join(address(token), serviceActionId, OWNER_ID);
-        service.join(address(token), secondServiceActionId, OWNER_ID);
-        vm.stopPrank();
-
         _advancePhase();
         _setRecipient();
         _score(actionC, OWNER_ID, OWNER_SCORE_C);
@@ -88,7 +83,7 @@ contract GroupServiceOwnerSettlementTest is ActionTargetIntegrationFixture {
         uint256 ownerBalance = token.balanceOf(member1);
         uint256 recipientBalance = token.balanceOf(member2);
         uint256 supply = token.totalSupply();
-        (uint256 serviceBudget,) = actionTarget.actionReward(address(token), round, serviceActionId);
+        (uint256 serviceBudget,) = _proposalReward(address(token), round, serviceActionId);
         _assertRecipientReward(serviceActionId, recipientReward, false);
 
         vm.prank(member2);
@@ -121,7 +116,7 @@ contract GroupServiceOwnerSettlementTest is ActionTargetIntegrationFixture {
         _claimRecipient(serviceActionId);
         vm.clearMockedCalls();
 
-        (, bool actionMinted) = actionTarget.actionReward(address(token), round, serviceActionId);
+        (, bool actionMinted) = _proposalReward(address(token), round, serviceActionId);
         require(!actionMinted && token.totalSupply() == supply, "proposal mint rolled back");
         require(token.balanceOf(member1) == ownerBalance, "owner balance rolled back");
         require(token.balanceOf(member2) == recipientBalance, "recipient transfer rolled back");
@@ -157,7 +152,7 @@ contract GroupServiceOwnerSettlementTest is ActionTargetIntegrationFixture {
     }
 
     function _createActions() private {
-        bytes memory groupData = abi.encodePacked(address(group), abi.encode(GroupActionCreationParams({
+        bytes memory groupData = abi.encode(GroupActionCreationParams({
             joinTokenAddress: address(token),
             activationStakeAmount: 0,
             maxJoinAmountRatio: 1e18,
@@ -166,17 +161,19 @@ contract GroupServiceOwnerSettlementTest is ActionTargetIntegrationFixture {
             verifierPunishmentRatio: 9e17,
             verificationKeys: new string[](0),
             verificationDescriptions: new string[](0)
-        })));
-        actionA = _submitActionProposal(OWNER_ID, "Source A", groupData);
-        actionB = _submitActionProposal(VERIFIER_ID, "Source B", groupData);
-        actionC = _submitActionProposal(_newProposer("Carol"), "Source C", groupData);
+        }));
+        actionA = _submitActionProposal(OWNER_ID, "Source A", address(group), groupData);
+        actionB = _submitActionProposal(VERIFIER_ID, "Source B", address(group), groupData);
+        actionC = _submitActionProposal(_newProposer("Carol"), "Source C", address(group), groupData);
 
         GroupServiceCreationParams memory params = GroupServiceCreationParams(address(token), 0, 5e17, 0);
-        bytes memory serviceData = abi.encodePacked(address(service), abi.encode(params));
-        serviceActionId = _submitActionProposal(_newProposer("David"), "Service A", serviceData);
+        bytes memory serviceData = abi.encode(params);
+        serviceActionId =
+            _submitActionProposal(_newProposer("David"), "Service A", address(service), serviceData);
         params.publicVerifierRatio = 75e16;
-        serviceData = abi.encodePacked(address(service), abi.encode(params));
-        secondServiceActionId = _submitActionProposal(_newProposer("Eve"), "Service B", serviceData);
+        serviceData = abi.encode(params);
+        secondServiceActionId =
+            _submitActionProposal(_newProposer("Eve"), "Service B", address(service), serviceData);
 
         _voteForSource(actionA, 19);
         _voteForSource(actionB, 23);
@@ -192,7 +189,7 @@ contract GroupServiceOwnerSettlementTest is ActionTargetIntegrationFixture {
         vm.stopPrank();
     }
 
-    function _advancePhase() private {
+    function _advancePhase() internal override {
         vm.roll(block.number + BLOCKS_PER_PHASE);
     }
 
@@ -229,11 +226,11 @@ contract GroupServiceOwnerSettlementTest is ActionTargetIntegrationFixture {
     }
 
     function _calculateExpectedRewards() private {
-        (uint256 rewardA,) = actionTarget.actionReward(address(token), round, actionA);
-        (uint256 rewardB,) = actionTarget.actionReward(address(token), round, actionB);
-        (uint256 rewardC,) = actionTarget.actionReward(address(token), round, actionC);
-        (uint256 firstBudget,) = actionTarget.actionReward(address(token), round, serviceActionId);
-        (uint256 secondBudget,) = actionTarget.actionReward(address(token), round, secondServiceActionId);
+        (uint256 rewardA,) = _proposalReward(address(token), round, actionA);
+        (uint256 rewardB,) = _proposalReward(address(token), round, actionB);
+        (uint256 rewardC,) = _proposalReward(address(token), round, actionC);
+        (uint256 firstBudget,) = _proposalReward(address(token), round, serviceActionId);
+        (uint256 secondBudget,) = _proposalReward(address(token), round, secondServiceActionId);
         uint256 sliceA = rewardA * OWNER_SCORE_A / 100;
         expectedWeight = sliceA + rewardC * OWNER_SCORE_C / 100;
         require(

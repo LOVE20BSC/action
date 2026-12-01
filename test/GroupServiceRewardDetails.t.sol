@@ -103,7 +103,7 @@ contract GroupServiceRewardDetailsTest is GroupServiceTestBase {
         _createServiceAction(SERVICE_ACTION_ID, 1e18, 0.5e18);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(100), VERIFIER_ID);
         _armServiceReward(1000);
-        actionTarget.setActionReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 800, false);
+        _setProposalReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 800);
         stake.setTotalGovPower(address(token), SERVICE_ROUND, 100);
         stake.setGovPower(address(token), SERVICE_ROUND, GROUP_ID, 20);
         _atPhase(VERIFY_PHASE);

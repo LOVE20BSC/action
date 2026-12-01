@@ -1,9 +1,5 @@
 # Event -> family map, enforced by script/check-events.py.
 # Families and slot rules: matt-gov/docs/event-standards.md §6.1.
-ActionRegistered action.registry
-ActionRewardMinted action.round
-JoinStateRegistered action.participation
-JoinStateCleared action.participation
 MemberRewardMinted action.participation
 GroupActionCreated action.config
 ServiceActionCreated action.config
@@ -17,8 +13,6 @@ GroupActionExited action.participation
 LpJoined action.participation
 LpWithdrawn action.participation
 LpExited action.participation
-ServiceJoined action.participation
-ServiceExited action.participation
 ProviderQuotaAdded action.quota
 ProviderQuotaRemoved action.quota
 ProviderQuotaRestored action.quota

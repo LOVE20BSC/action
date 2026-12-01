@@ -129,14 +129,14 @@ contract GroupServiceEventsTest is GroupServiceTestBase, IGroupServiceExecutorEv
         executor.mintGroupOwnerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID);
         forgeVm.clearMockedCalls();
 
-        require(actionTarget.mintRewardCalls() == 0, "budget mint rolled back");
+        require(mint.mintRewardCalls() == 0, "budget mint rolled back");
         require(token.burnedTotal() == 0, "owner burn rolled back");
         _assertOwnerReward(54e18, 360e18, false);
 
         vm.prank(GROUP_OWNER);
         uint256 paid = executor.mintGroupOwnerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID);
         require(paid == 54e18 && token.balanceOf(GROUP_OWNER) == paid, "retry paid the owner");
-        require(actionTarget.mintRewardCalls() == 1 && token.burnedTotal() == 360e18, "budget and burn settled once");
+        require(mint.mintRewardCalls() == 1 && token.burnedTotal() == 360e18, "budget and burn settled once");
         _assertOwnerReward(54e18, 360e18, true);
     }
 
@@ -168,22 +168,26 @@ contract GroupServiceEventsTest is GroupServiceTestBase, IGroupServiceExecutorEv
         _assertOwnerReward(0, 450e18, true);
     }
 
-    function testExitEvent() external {
-        _atPhase(CREATION_PHASE);
-        _createServiceAction(SERVICE_ACTION_ID, 0, PRECISION / 2);
-        _atPhase(JOIN_PHASE);
-        _qualifyGroupOwner(GROUP_ID);
-        _joinService(GROUP_ID);
-        _atPhase(VERIFY_PHASE);
-
-        vm.expectEmit(true, true, true, true, address(executor));
-        emit ServiceExited({
-            serviceTokenAddress: address(token),
-            serviceActionId: SERVICE_ACTION_ID,
-            memberId: GROUP_ID,
-            round: VERIFY_PHASE - 1
-        });
-        _exitService(GROUP_ID);
+    function testRemovedServiceRegistrationCallsEmitNoEvents() external {
+        vm.recordLogs();
+        (bool joined,) = address(executor).call(
+            abi.encodeWithSelector(
+                bytes4(keccak256("join(address,uint256,uint256)")),
+                address(token),
+                SERVICE_ACTION_ID,
+                GROUP_ID
+            )
+        );
+        (bool exited,) = address(executor).call(
+            abi.encodeWithSelector(
+                bytes4(keccak256("exit(address,uint256,uint256)")),
+                address(token),
+                SERVICE_ACTION_ID,
+                GROUP_ID
+            )
+        );
+        GroupServiceVm.Log[] memory logs = vm.getRecordedLogs();
+        require(!joined && !exited && logs.length == 0, "registration surface and events removed");
     }
 
     function testServiceActionCreatedEmitsFromTheExecutor() external {
@@ -214,8 +218,6 @@ contract GroupServiceEventsTest is GroupServiceTestBase, IGroupServiceExecutorEv
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
         _qualifyVerifier(VERIFIER_ID);
-        _joinService(GROUP_ID);
-        _joinService(VERIFIER_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(60e18), VERIFIER_ID);
         _setGroupLedger(GROUP_ACTION_ID_B, _ids(GROUP_ID), _amounts(40e18), VERIFIER_ID);
         stake.setTotalGovPower(address(token), SERVICE_ROUND, 100e18);

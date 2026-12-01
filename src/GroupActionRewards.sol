@@ -3,7 +3,7 @@ pragma solidity =0.8.37;
 
 import {GroupActionStorage} from "./GroupActionStorage.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
-import {IActionTarget} from "./interfaces/IActionTarget.sol";
+import {ProposalReward} from "./ProposalReward.sol";
 import {IActionExecutorErrors, IActionExecutorEvents} from "./interfaces/IActionExecutor.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -64,7 +64,7 @@ library GroupActionRewards {
 
     function memberReward(
         GroupActionStorage.Layout storage self,
-        address actionTargetAddress,
+        address mintAddress,
         address phaseAddress,
         MemberRewardKey memory key
     ) external view returns (uint256 pendingAmount, uint256 mintedAmount, MemberRewardStatus status) {
@@ -84,7 +84,8 @@ library GroupActionRewards {
         (uint256 score, ) = self.finalScoreAt(key.tokenAddress, key.round, key.actionId, key.memberId);
         if (score == 0) return (0, 0, MemberRewardStatus.Unavailable);
 
-        (uint256 proposalReward, ) = IActionTarget(actionTargetAddress).actionReward(key.tokenAddress, key.round, key.actionId);
+        (uint256 proposalReward,) =
+            ProposalReward.settlement(mintAddress, key.tokenAddress, key.round, key.actionId);
         pendingAmount = Math.mulDiv(proposalReward, score, totalScore);
         status = pendingAmount == 0 ? MemberRewardStatus.Unavailable : MemberRewardStatus.Pending;
     }
@@ -92,18 +93,18 @@ library GroupActionRewards {
     // forge-lint: disable-next-item(missing-events-access-control)
     function mintMemberReward(
         GroupActionStorage.Layout storage self,
-        address actionTargetAddress,
+        address mintAddress,
         address phaseAddress,
         MemberRewardKey memory key
     ) external returns (uint256 mintAmount) {
         _checkMemberMintWindow(self, key.tokenAddress, key.round, key.actionId, key.memberId, phaseAddress);
-        return _mintMemberReward(self, actionTargetAddress, key);
+        return _mintMemberReward(self, mintAddress, key);
     }
 
     // forge-lint: disable-next-item(require-revert-in-loop)
     function mintMemberRewards(
         GroupActionStorage.Layout storage self,
-        address actionTargetAddress,
+        address mintAddress,
         address phaseAddress,
         MemberRewardBatch memory batch
     ) external returns (uint256[] memory mintAmounts) {
@@ -117,7 +118,7 @@ library GroupActionRewards {
             );
             mintAmounts[i] = _mintMemberReward(
                 self,
-                actionTargetAddress,
+                mintAddress,
                 MemberRewardKey(batch.tokenAddress, round, actionId, batch.memberId)
             );
         }
@@ -145,7 +146,7 @@ library GroupActionRewards {
 
     function _mintMemberReward(
         GroupActionStorage.Layout storage self,
-        address actionTargetAddress,
+        address mintAddress,
         MemberRewardKey memory key
     ) private returns (uint256 mintAmount) {
         uint256 totalScore = self.totalActionFinalScore[key.tokenAddress][key.actionId][key.round];
@@ -155,12 +156,8 @@ library GroupActionRewards {
         (uint256 score, ) = self.finalScoreAt(key.tokenAddress, key.round, key.actionId, key.memberId);
         if (score == 0) revert IActionExecutorErrors.ZeroFinalScore(key.tokenAddress, key.actionId, key.memberId);
 
-        IActionTarget actionTarget = IActionTarget(actionTargetAddress);
-        (uint256 proposalReward, bool actionMinted) = actionTarget.actionReward(key.tokenAddress, key.round, key.actionId);
-        if (proposalReward != 0 && !actionMinted) {
-            // forge-lint: disable-next-line(reentrancy-no-eth)
-            proposalReward = actionTarget.mintActionReward(key.tokenAddress, key.round, key.actionId);
-        }
+        uint256 proposalReward =
+            ProposalReward.mintIfNeeded(mintAddress, key.tokenAddress, key.round, key.actionId);
         if (proposalReward == 0) revert IActionExecutorErrors.MemberRewardPoolEmpty(key.tokenAddress, key.round);
 
         mintAmount = Math.mulDiv(proposalReward, score, totalScore);

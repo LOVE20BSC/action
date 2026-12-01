@@ -11,7 +11,6 @@ import {
     IGroupServiceExecutor, GroupServiceCreationParams, MemberRewardSummary
 } from "./interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
-import {IActionTarget} from "./interfaces/IActionTarget.sol";
 import {IGroupActionExecutor} from "./interfaces/IGroupActionExecutor.sol";
 import {ILaunch} from "@core/interfaces/ILaunch.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
@@ -28,7 +27,6 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
 
     address public immutable GROUP_ACTION_EXECUTOR_ADDRESS;
     address public immutable override LAUNCH_ADDRESS;
-    address public immutable override MINT_ADDRESS;
 
     modifier onlyGroupOwner(uint256 groupId) {
         address owner = MemberOwner.ownerOrZero(MEMBER_NFT_ADDRESS, groupId);
@@ -43,17 +41,16 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
 
     // forge-lint: disable-next-item(missing-zero-check)
     constructor(address groupActionExecutorAddress)
-        ExecutorBase(IGroupActionExecutor(groupActionExecutorAddress).ACTION_TARGET_ADDRESS())
+        ExecutorBase(IGroupActionExecutor(groupActionExecutorAddress).MINT_ADDRESS())
     {
         GROUP_ACTION_EXECUTOR_ADDRESS = groupActionExecutorAddress;
         LAUNCH_ADDRESS = IStake(STAKE_ADDRESS).LAUNCH_ADDRESS();
-        MINT_ADDRESS = IActionTarget(ACTION_TARGET_ADDRESS).MINT_ADDRESS();
     }
 
     function _protocol() internal view returns (GroupServiceStorage.Protocol memory protocol) {
         protocol.memberNFTAddress = MEMBER_NFT_ADDRESS;
         protocol.groupActionExecutorAddress = GROUP_ACTION_EXECUTOR_ADDRESS;
-        protocol.actionTargetAddress = ACTION_TARGET_ADDRESS;
+        protocol.mintAddress = MINT_ADDRESS;
         protocol.stakeAddress = STAKE_ADDRESS;
     }
 
@@ -91,31 +88,6 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         uint256 serviceActionId
     ) external view returns (uint256) {
         return _layout.providerIncentiveRatioByActionId[serviceTokenAddress][serviceActionId];
-    }
-
-    // forge-lint: disable-next-item(missing-events-access-control)
-    function join(
-        address serviceTokenAddress,
-        uint256 serviceActionId,
-        uint256 memberId
-    ) external nonReentrant onlyMemberOwner(memberId) {
-        uint256 round = currentJoinRound();
-
-        if (_layout.createdRoundByActionId[serviceTokenAddress][serviceActionId] == 0) {
-            revert ActionNotCreated(serviceTokenAddress, serviceActionId);
-        }
-        if (IActionTarget(ACTION_TARGET_ADDRESS).isJoined(serviceTokenAddress, serviceActionId, memberId)) {
-            revert AlreadyJoined(serviceTokenAddress, serviceActionId, memberId);
-        }
-
-        IActionTarget(ACTION_TARGET_ADDRESS).registerJoinState(serviceTokenAddress, serviceActionId, memberId);
-
-        emit ServiceJoined({
-            serviceTokenAddress: serviceTokenAddress,
-            serviceActionId: serviceActionId,
-            memberId: memberId,
-            round: round
-        });
     }
 
     function recipientRewardBySourceActionIdByGroupId(
@@ -598,32 +570,11 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function exit(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 memberId
-    ) external nonReentrant onlyMemberOwner(memberId) {
-        uint256 round = currentJoinRound();
-        if (!IActionTarget(ACTION_TARGET_ADDRESS).isJoined(tokenAddress, actionId, memberId)) {
-            revert NotJoined(tokenAddress, actionId, memberId);
-        }
-
-        IActionTarget(ACTION_TARGET_ADDRESS).clearJoinState(tokenAddress, actionId, memberId);
-
-        emit ServiceExited({
-            serviceTokenAddress: tokenAddress,
-            serviceActionId: actionId,
-            memberId: memberId,
-            round: round
-        });
-    }
-
-    // forge-lint: disable-next-item(missing-events-access-control)
     function onProposalCreated(
         address tokenAddress,
         uint256 proposalId,
         bytes calldata creationData
-    ) external override onlyActionTarget {
+    ) external override onlySubmit {
         if (creationData.length != CREATION_DATA_BYTES) {
             revert InvalidCreationDataLength(creationData.length, CREATION_DATA_BYTES);
         }
@@ -672,7 +623,7 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         uint256 voterId,
         uint256 voteAmount,
         bytes calldata voteData
-    ) external virtual override onlyActionTarget {
+    ) external virtual override onlyVote {
         (tokenAddress, round, proposalId, voterId, voteAmount);
         if (voteData.length != 0) revert UnexpectedVoteData();
     }

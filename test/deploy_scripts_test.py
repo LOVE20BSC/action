@@ -125,9 +125,8 @@ PARAMS_SH_SHA256 = "b3a8f64dc87d9e823a364de92e3bc79144d246f1c1a861cdcf95616042b8
 
 
 CONSTRUCTOR_SLOTS = {
-    "ActionTarget": ["MINT_ADDRESS"],
-    "LpExecutor": ["ACTION_TARGET_ADDRESS"],
-    "GroupActionExecutor": ["ACTION_TARGET_ADDRESS"],
+    "LpExecutor": ["MINT_ADDRESS"],
+    "GroupActionExecutor": ["MINT_ADDRESS"],
     "GroupServiceExecutor": ["GROUP_ACTION_EXECUTOR_ADDRESS"],
 }
 
@@ -336,7 +335,7 @@ def main():
             stub.write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) + " "
                             + shlex.quote(str(Path(__file__).resolve())) + " --fake " + tool + ' "$@"\n')
             stub.chmod(0o755)
-        names = ["ACTION_TARGET", "LP_EXECUTOR", "GROUP_ACTION_EXECUTOR", "GROUP_SERVICE_EXECUTOR"]
+        names = ["LP_EXECUTOR", "GROUP_ACTION_EXECUTOR", "GROUP_SERVICE_EXECUTOR"]
         env = {name + "_ADDRESS": f"0x{index + 10:040x}" for index, name in enumerate(names)}
         contracts = list(env)
         libraries = [
@@ -367,19 +366,16 @@ def main():
             for signature, value in fields.items():
                 calls[env[contract + "_ADDRESS"].lower() + "/" + signature] = env.get(value, value)
 
-        getters("ACTION_TARGET", {"MINT_ADDRESS()(address)": "MINT_ADDRESS",
-                "VOTE_ADDRESS()(address)": "VOTE_ADDRESS", "SUBMIT_ADDRESS()(address)": "SUBMIT_ADDRESS",
-                "MEMBER_NFT_ADDRESS()(address)": "MEMBER_NFT_ADDRESS", "PHASE_ADDRESS()(address)": "PHASE_ADDRESS"})
         for name in ("LP_EXECUTOR", "GROUP_ACTION_EXECUTOR", "GROUP_SERVICE_EXECUTOR"):
-            getters(name, {"ACTION_TARGET_ADDRESS()(address)": "ACTION_TARGET_ADDRESS",
+            getters(name, {"MINT_ADDRESS()(address)": "MINT_ADDRESS",
+                           "SUBMIT_ADDRESS()(address)": "SUBMIT_ADDRESS",
+                           "VOTE_ADDRESS()(address)": "VOTE_ADDRESS",
                            "STAKE_ADDRESS()(address)": "STAKE_ADDRESS",
                            "MEMBER_NFT_ADDRESS()(address)": "MEMBER_NFT_ADDRESS",
                            "PHASE_ADDRESS()(address)": "PHASE_ADDRESS"})
         getters("LP_EXECUTOR", {"PAIR_FACTORY_ADDRESS()(address)": "PAIR_FACTORY_ADDRESS"})
-        getters("GROUP_ACTION_EXECUTOR", {"VOTE_ADDRESS()(address)": "VOTE_ADDRESS"})
         getters("GROUP_SERVICE_EXECUTOR", {
             "LAUNCH_ADDRESS()(address)": "LAUNCH_ADDRESS",
-            "MINT_ADDRESS()(address)": "MINT_ADDRESS",
             "GROUP_ACTION_EXECUTOR_ADDRESS()(address)": "GROUP_ACTION_EXECUTOR_ADDRESS"
         })
         getters("STAKE", {"MEMBER_NFT_ADDRESS()(address)": "MEMBER_NFT_ADDRESS",
@@ -411,10 +407,6 @@ def main():
             code[address] = "0x" + with_immutable(body, "11")
             inspect[contract] = "0x" + with_immutable(body, "00")
             immutables[contract] = {"0": [{"start": 100, "length": 32}]}
-        # ActionTarget 不链接库、无 immutable，产物与链上应直接一致。
-        address = env["ACTION_TARGET_ADDRESS"].lower()
-        code[address] = "0x" + "aa" * 200
-        inspect["ActionTarget"] = code[address]
         # LpExecutor 无链接库，但有 immutable。
         lp_body = "bb" * 200
         code[env["LP_EXECUTOR_ADDRESS"].lower()] = "0x" + with_immutable(lp_body, "11")
@@ -529,7 +521,7 @@ def main():
         def assert_verify_plan(log):
             assert len(verify_calls(log)) == len(all_fields), log
             by_source = verifies_by_source(log)
-            expected_sources = ["src/ActionTarget.sol:ActionTarget", "src/LpExecutor.sol:LpExecutor",
+            expected_sources = ["src/LpExecutor.sol:LpExecutor",
                                 "src/GroupActionExecutor.sol:GroupActionExecutor",
                                 "src/GroupServiceExecutor.sol:GroupServiceExecutor",
                                 *[fqn(lib) for lib in libraries]]
@@ -538,8 +530,7 @@ def main():
             assert library_args(group_action) == expected_library_args("GROUP_ACTION_EXECUTOR")
             group_service = by_source["src/GroupServiceExecutor.sol:GroupServiceExecutor"]
             assert library_args(group_service) == expected_library_args("GROUP_SERVICE_EXECUTOR")
-            for source in ("src/ActionTarget.sol:ActionTarget", "src/LpExecutor.sol:LpExecutor",
-                           *[fqn(lib) for lib in libraries]):
+            for source in ("src/LpExecutor.sol:LpExecutor", *[fqn(lib) for lib in libraries]):
                 assert library_args(by_source[source]) == []
 
         write_account()
@@ -589,21 +580,19 @@ def main():
                         MUTATE=f"{env['GROUP_ACTION_EXECUTOR_ADDRESS']}:150")
         assert "GroupActionExecutor runtime does not match" in result.stdout + result.stderr, \
             result.stdout + result.stderr
-        for contract, signature in [("ACTION_TARGET", "MINT_ADDRESS()(address)"), ("ACTION_TARGET", "VOTE_ADDRESS()(address)"),
-                ("ACTION_TARGET", "SUBMIT_ADDRESS()(address)"), ("ACTION_TARGET", "MEMBER_NFT_ADDRESS()(address)"),
-                ("ACTION_TARGET", "PHASE_ADDRESS()(address)"), ("LP_EXECUTOR", "ACTION_TARGET_ADDRESS()(address)"),
+        for contract, signature in [("LP_EXECUTOR", "MINT_ADDRESS()(address)"),
+                ("LP_EXECUTOR", "SUBMIT_ADDRESS()(address)"), ("LP_EXECUTOR", "VOTE_ADDRESS()(address)"),
                 ("LP_EXECUTOR", "STAKE_ADDRESS()(address)"), ("LP_EXECUTOR", "PAIR_FACTORY_ADDRESS()(address)"),
-                ("GROUP_ACTION_EXECUTOR", "VOTE_ADDRESS()(address)"),
+                ("GROUP_SERVICE_EXECUTOR", "PHASE_ADDRESS()(address)"),
                 ("GROUP_SERVICE_EXECUTOR", "LAUNCH_ADDRESS()(address)"),
-                ("GROUP_SERVICE_EXECUTOR", "MINT_ADDRESS()(address)"),
                 ("STAKE", "MEMBER_NFT_ADDRESS()(address)"),
                 ("LAUNCH", "PAIR_FACTORY_ADDRESS()(address)")]:
             wrong_value = "0x" + "98" * 20 if signature.endswith("(address)") else "false" if signature.endswith("(bool)") else "[999]"
             run("21_check.sh", False, ("test",), BAD_CALL=env[contract + "_ADDRESS"].lower() + "/" + signature, BAD_VALUE=wrong_value)
-        # 地址无代码时每个对象只计一次失败（4 合约 + 6 库 + Stake 派生源 3 = 13），
+        # 地址无代码时每个对象只计一次失败（3 合约 + 6 库 + Stake 派生源 3 = 12），
         # 不因 runtime 比对重复计数。
         result, _ = run("21_check.sh", False, ("test",), RPC_CODE_ERROR="1")
-        assert "13 verification(s) failed" in result.stdout, result.stdout
+        assert "12 verification(s) failed" in result.stdout, result.stdout
         run("21_check.sh", False, ("test",), INSPECT_FAIL="1")
         run("21_check.sh", False, ("test",), RPC_CHAIN="56")
         # 地址比较大小写不敏感：配置写大写、链上读到小写，仍应通过（配置值由步骤自行载入）。
@@ -613,15 +602,15 @@ def main():
         run("21_check.sh", args=("test",))
         core_path.write_text(core_text)
         saved.write_text("# previous deployment\n")
-        for extra in ({"RPC_CHAIN": "56"}, {"DEPLOY_FAIL": "1"}, {"OMIT_ADDRESS": "ACTION_TARGET_ADDRESS"},
+        for extra in ({"RPC_CHAIN": "56"}, {"DEPLOY_FAIL": "1"}, {"OMIT_ADDRESS": "LP_EXECUTOR_ADDRESS"},
                       {"STALE_BROADCAST": "1"},
-                      {"BAD_CALL": env["ACTION_TARGET_ADDRESS"] + "/MINT_ADDRESS()(address)"}):
+                      {"BAD_CALL": env["LP_EXECUTOR_ADDRESS"] + "/MINT_ADDRESS()(address)"}):
             result, _ = run("one_click_deploy.sh", False, ("test",), **extra)
             assert saved.read_text() == "# previous deployment\n"
             output = result.stdout + result.stderr
             if "BAD_CALL" in extra:
                 assert "New deployment addresses" in output, output
-                assert "ACTION_TARGET_ADDRESS=" in output, output
+                assert "LP_EXECUTOR_ADDRESS=" in output, output
                 assert "Broadcast artifact:" in output, output
                 assert "The previously saved addresses were restored." in output, output
             if "Deployment log:" in output:
@@ -754,7 +743,7 @@ def main():
         assert "GROUP_ACTION_JOIN_LIBRARY_ADDRESS" in result.stdout + result.stderr, result.stdout + result.stderr
         assert not any(call[0] == "forge" for call in log)
         saved.write_text(address_file_text())
-        result, _ = run("31_verify.sh", False, ("test",), VERIFY_FAIL="src/ActionTarget.sol:ActionTarget")
+        result, _ = run("31_verify.sh", False, ("test",), VERIFY_FAIL="src/LpExecutor.sol:LpExecutor")
         assert "Source verification succeeded" not in result.stdout
         result, log = run("31_verify.sh", False, ("test",), VERIFY_FAIL="src/GroupServiceExecutor.sol:GroupServiceExecutor")
         assert source_of(verify_calls(log)[-1]) == "src/GroupServiceExecutor.sol:GroupServiceExecutor", log
@@ -763,23 +752,22 @@ def main():
         assert "Source verification succeeded" not in result.stdout
         _, log = run("31_verify.sh", args=("test",))
         assert_verify_plan(log)
-        # ActionTarget 与三个 Executor 的构造参数必须回填，且逐槽与 CONSTRUCTOR_SLOTS 对齐；
+        # 三个 Executor 的构造参数必须回填，且逐槽与 CONSTRUCTOR_SLOTS 对齐；
         encoder_calls = [call for call in log if call[:2] == ["cast", "abi-encode"]]
-        assert len(encoder_calls) == 4, encoder_calls
+        assert len(encoder_calls) == 3, encoder_calls
         for contract in CONSTRUCTOR_SLOTS:
             verify_constructor_arguments(action, contract, log, env)
         by_source = verifies_by_source(log)
-        for source in ("src/ActionTarget.sol:ActionTarget", "src/LpExecutor.sol:LpExecutor",
-                       "src/GroupActionExecutor.sol:GroupActionExecutor",
+        for source in ("src/LpExecutor.sol:LpExecutor", "src/GroupActionExecutor.sol:GroupActionExecutor",
                        "src/GroupServiceExecutor.sol:GroupServiceExecutor"):
             assert by_source[source][by_source[source].index("--constructor-args") + 1] == "0x1234", by_source[source]
-        # 四个合约都使用 constructor(address)；同签名失败在首次编码处中止。
+        # 三个合约都使用 constructor(address)；同签名失败在首次编码处中止。
         ctor_address_calls = [call for call in encoder_calls if call[2] == "constructor(address)"]
-        assert len(ctor_address_calls) == 4, ctor_address_calls
+        assert len(ctor_address_calls) == 3, ctor_address_calls
         result, log = run("31_verify.sh", False, ("test",), ABI_ENCODE_FAIL="constructor(address)")
-        assert "Failed to encode ActionTarget constructor arguments" in result.stdout, result.stdout
+        assert "Failed to encode LpExecutor constructor arguments" in result.stdout, result.stdout
         assert not any(call[0] == "forge" for call in log)
-        for arg_key, label in [("MINT_ADDRESS", "ActionTarget"), ("ACTION_TARGET_ADDRESS", "LpExecutor"),
+        for arg_key, label in [("MINT_ADDRESS", "LpExecutor"),
                                ("GROUP_ACTION_EXECUTOR_ADDRESS", "GroupServiceExecutor")]:
             result, log = run("31_verify.sh", False, ("test",), ABI_ENCODE_FAIL_ARG=env[arg_key])
             assert f"Failed to encode {label} constructor arguments" in result.stdout, result.stdout

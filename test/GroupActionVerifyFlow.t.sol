@@ -234,7 +234,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         vm.prank(VERIFIER);
         executor.submitVerifierApplication(address(token), ACTION_2, VERIFIER_ID, "rounding");
         bytes memory voteData = abi.encode(VERIFIER_ID);
-        vm.prank(address(actionTarget));
+        vm.prank(address(vote));
         executor.onProposalVoted(address(token), 2, ACTION_2, MEMBER1_ID, 1, voteData);
         _atPhase(3);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
@@ -247,7 +247,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         VerifierApplication memory application = executor.verifierApplication(address(token), 2, ACTION_2, VERIFIER_ID);
         uint256 expected = collateral * ratio / (3 * PRECISION);
         require(application.punishmentAmount == expected && application.failedRounds.length == 1, "single final rounding");
-        vm.prank(address(actionTarget));
+        vm.prank(address(vote));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ApplicationOverdue.selector, 1, 2));
         executor.onProposalVoted(address(token), 5, ACTION_2, MEMBER1_ID, 1, voteData);
         uint256 before = token.balanceOf(VERIFIER);
@@ -338,7 +338,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
 
         uint256[] memory secondBatch = new uint256[](1);
         secondBatch[0] = 90;
-        actionTarget.setActionReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD, false);
+        _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
         vm.prank(VERIFIER);
         executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, secondBatch);
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "round verified");
@@ -426,12 +426,12 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
     function testCallbackGuards() external {
         bytes memory votedData = abi.encode(VERIFIER_ID);
 
-        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotActionTarget.selector, address(this)));
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotVote.selector, address(this)));
         executor.onProposalVoted(address(token), 2, ACTION_ID, MEMBER2_ID, 1, votedData);
-        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotActionTarget.selector, address(this)));
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotSubmit.selector, address(this)));
         executor.onProposalSubmitted(address(token), 2, ACTION_ID, 0, votedData);
 
-        vm.prank(address(actionTarget));
+        vm.prank(address(vote));
         vm.expectRevert(
             abi.encodeWithSelector(IGroupActionVerifyErrors.NoActiveApplication.selector, VERIFIER_ID)
         );
@@ -442,14 +442,14 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         // round is accepted; a vote for a round before it existed is not reachable in practice, and the
         // missing-verifier guard above already covers the only real rejection.
         bytes memory zeroVerifier = abi.encode(uint256(0));
-        vm.prank(address(actionTarget));
+        vm.prank(address(vote));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.NoActiveApplication.selector, uint256(0)));
         executor.onProposalVoted(address(token), 2, ACTION_ID, MEMBER2_ID, 1, zeroVerifier);
 
-        vm.prank(address(actionTarget));
+        vm.prank(address(vote));
         executor.onProposalVoted(address(token), 2, ACTION_ID, MEMBER2_ID, 1, "");
 
-        vm.prank(address(actionTarget));
+        vm.prank(address(vote));
         executor.onProposalVoted(address(token), 2, ACTION_ID, MEMBER2_ID, 0, votedData);
         (uint256 verifierId,,) = executor.verifier(address(token), 2, ACTION_ID);
         require(verifierId == 0, "zero votes elect nobody");
@@ -463,21 +463,21 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
 
     function testVerifierVoteDataLength31Reverts() external {
         bytes memory votedData = new bytes(31);
-        vm.prank(address(actionTarget));
+        vm.prank(address(vote));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidVoteDataLength.selector, 31, 32));
         executor.onProposalVoted(address(token), 2, ACTION_ID, MEMBER2_ID, 1, votedData);
     }
 
     function testVerifierVoteDataLength33Reverts() external {
         bytes memory votedData = new bytes(33);
-        vm.prank(address(actionTarget));
+        vm.prank(address(vote));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidVoteDataLength.selector, 33, 32));
         executor.onProposalVoted(address(token), 2, ACTION_ID, MEMBER2_ID, 1, votedData);
     }
 
     function testVerifierVoteDataLength64Reverts() external {
         bytes memory votedData = new bytes(64);
-        vm.prank(address(actionTarget));
+        vm.prank(address(vote));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidVoteDataLength.selector, 64, 32));
         executor.onProposalVoted(address(token), 2, ACTION_ID, MEMBER2_ID, 1, votedData);
     }

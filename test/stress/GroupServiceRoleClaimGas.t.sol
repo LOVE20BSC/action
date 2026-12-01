@@ -116,7 +116,7 @@ contract GroupServiceRoleClaimGasTest is GroupServiceTestBase {
     ) private returns (uint256 gasUsed) {
         uint256 balance = token.balanceOf(MEMBER1);
         forgeVm.cool(address(executor));
-        forgeVm.cool(address(actionTarget));
+        forgeVm.cool(address(mint));
         forgeVm.cool(address(groupAction));
         forgeVm.cool(address(token));
         forgeVm.cool(address(phase));
@@ -127,6 +127,6 @@ contract GroupServiceRoleClaimGasTest is GroupServiceTestBase {
         gasUsed = gasBefore - gasleft();
         emit log_named_uint(label, gasUsed);
         require(paid == expected && token.balanceOf(MEMBER1) - balance == paid, "claim pays the quoted shares");
-        require(actionTarget.mintRewardCalls() == 1, "service budget minted once");
+        require(mint.mintRewardCalls() == 1, "service budget minted once");
     }
 }

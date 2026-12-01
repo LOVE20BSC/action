@@ -10,7 +10,9 @@ import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 
 contract GroupActionExecutorTest is GroupActionExecutorTestBase {
     function testConstructorDerivesDependenciesAndValidates() external {
-        require(executor.ACTION_TARGET_ADDRESS() == address(actionTarget), "action target");
+        require(executor.MINT_ADDRESS() == address(mint), "mint");
+        require(executor.SUBMIT_ADDRESS() == address(submit), "submit");
+        require(executor.VOTE_ADDRESS() == address(vote), "vote");
         require(executor.joinTokenAddress(address(token), ACTION_ID) == address(joinToken), "join token stored");
         require(executor.requiredActivationStake(address(token), ACTION_ID) == ACTIVATION_STAKE, "stake stored");
         require(executor.maxJoinAmountRatio(address(token), ACTION_ID) == PRECISION, "ratio stored");
@@ -26,7 +28,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         _prepareRound();
 
         _atPhase(4);
-        actionTarget.setActionReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD, false);
+        _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
         _submitScores(_scores(100, 60));
 
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "round verified");
@@ -45,7 +47,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
 
         _atPhase(5);
         _fundExecutor(PROPOSAL_REWARD);
-        actionTarget.setMintReturnAmount(PROPOSAL_REWARD);
+        mint.setMintReturnAmount(PROPOSAL_REWARD);
 
         uint256 expected1 = Math.mulDiv(PROPOSAL_REWARD, memberFinal1, totalFinal);
         uint256 expected2 = Math.mulDiv(PROPOSAL_REWARD, memberFinal2, totalFinal);
@@ -71,8 +73,8 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         require(mint2 == expected2, "member 2 minted");
         require(token.balanceOf(MEMBER2) - balanceBefore == expected2, "member 2 paid");
 
-        require(actionTarget.mintRewardCalls() == 1, "single reward pull");
-        require(actionTarget.registerCalls() == 2, "join state registered");
+        require(mint.mintRewardCalls() == 1, "single reward pull");
+        require(executor.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER2_ID) == PROVIDER_QUOTA, "second member joined");
         (pending, minted, status) = rewards.memberReward(address(token), 2, ACTION_ID, MEMBER1_ID);
         require(pending == 0 && minted == expected1 && status == MemberRewardStatus.Settled, "settlement recorded");
     }
@@ -136,8 +138,8 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         _submitScores(_scores(100, 60));
         _atPhase(5);
         _fundExecutor(PROPOSAL_REWARD);
-        actionTarget.setActionReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD, false);
-        actionTarget.setMintReturnAmount(PROPOSAL_REWARD);
+        _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
+        mint.setMintReturnAmount(PROPOSAL_REWARD);
 
         uint256 expected1 = Math.mulDiv(PROPOSAL_REWARD, 100e18 * 100, 100e18 * 100 + PROVIDER_QUOTA * 60);
 
@@ -177,8 +179,8 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         _submitScores(_scores(100, 60));
         _atPhase(5);
         _fundExecutor(PROPOSAL_REWARD);
-        actionTarget.setActionReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD, false);
-        actionTarget.setMintReturnAmount(PROPOSAL_REWARD);
+        _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
+        mint.setMintReturnAmount(PROPOSAL_REWARD);
 
         uint256[] memory actionIds = new uint256[](2);
         actionIds[0] = ACTION_ID;
@@ -196,7 +198,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         (,, MemberRewardStatus status) =
             IMemberRewardExecutor(address(executor)).memberReward(address(token), 2, ACTION_ID, MEMBER1_ID);
         require(status == MemberRewardStatus.Pending, "earlier element rolled back");
-        require(actionTarget.mintRewardCalls() == 0, "no action reward pulled");
+        require(mint.mintRewardCalls() == 0, "no action reward pulled");
     }
 
     function testBatchSettlementPaysTwoVerifiedActionsAtomically() external {
@@ -219,9 +221,9 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         executor.submitOriginScores(address(token), secondActionId, VERIFIER_ID, GROUP_ID, 0, _scores(100));
         _atPhase(5);
         _fundExecutor(PROPOSAL_REWARD * 2);
-        actionTarget.setActionReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD, false);
-        actionTarget.setActionReward(address(token), 2, secondActionId, PROPOSAL_REWARD, false);
-        actionTarget.setMintReturnAmount(PROPOSAL_REWARD);
+        _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
+        _setProposalReward(address(token), 2, secondActionId, PROPOSAL_REWARD);
+        mint.setMintReturnAmount(PROPOSAL_REWARD);
 
         uint256[] memory actionIds = new uint256[](2);
         actionIds[0] = ACTION_ID;
@@ -239,7 +241,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         require(amounts.length == 2, "one result per action");
         require(amounts[0] == expectedFirst && amounts[1] == expectedSecond, "results follow input order");
         require(token.balanceOf(MEMBER1) == expectedFirst + expectedSecond, "both rewards are paid");
-        require(actionTarget.mintRewardCalls() == 2, "each action budget is minted once");
+        require(mint.mintRewardCalls() == 2, "each action budget is minted once");
     }
 
     function testJoinedAmountQueryGuards() external {
@@ -309,7 +311,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
 
         GroupActionExecutor fresh;
         {
-            fresh = new GroupActionExecutor(address(actionTarget));
+            fresh = new GroupActionExecutor(address(mint));
         }
 
         phase.setCurrentPhase(0);
@@ -432,8 +434,8 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
 
         _atPhase(8);
         _fundExecutor(PROPOSAL_REWARD);
-        actionTarget.setActionReward(address(token), 5, ACTION_ID, PROPOSAL_REWARD, false);
-        actionTarget.setMintReturnAmount(PROPOSAL_REWARD);
+        _setProposalReward(address(token), 5, ACTION_ID, PROPOSAL_REWARD);
+        mint.setMintReturnAmount(PROPOSAL_REWARD);
         uint256 mintAmount = _settle(5, MEMBER1_ID);
         require(mintAmount == PROPOSAL_REWARD, "round 5 settles on its own weights");
     }

@@ -4,6 +4,7 @@ pragma solidity =0.8.37;
 import {GroupServiceExecutor} from "../src/GroupServiceExecutor.sol";
 import {MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {GroupServiceCreationParams, MemberRewardSummary} from "../src/interfaces/IGroupServiceExecutor.sol";
+import {ProposalRewardStatus} from "@core/interfaces/IMint.sol";
 
 struct TestServiceRewardDetails {
     MemberRewardSummary owner;
@@ -18,10 +19,10 @@ import {
     MockGroupServiceMemberNFT,
     MockGroupServiceStake,
     MockGroupServiceLaunch,
-    MockGroupServiceActionTarget,
     MockGroupServiceGroupActionExecutor,
     MockGroupServiceToken
 } from "./mocks/GroupServiceMocks.sol";
+import {MockMint} from "./mocks/MockMint.sol";
 import {MockStakeLocator} from "./mocks/StakeLocator.sol";
 
 interface GroupServiceVm {
@@ -45,7 +46,7 @@ interface GroupServiceVm {
 }
 
 /// @dev Executor-level suite: deploys the real GroupServiceExecutor with thin
-///      mocks for the ActionTarget / Stake / GroupActionExecutor / Launch
+///      mocks for the Mint / Stake / GroupActionExecutor / Launch
 ///      periphery. The phase model follows the spec: the service action is
 ///      created at vote round R (SERVICE_ROUND), joins at R+1, configures
 ///      recipients at R+2 (verify round) and settles at R+3 (mint round), while
@@ -89,7 +90,8 @@ abstract contract GroupServiceTestBase {
     MockGroupServiceMemberNFT internal memberNFT;
     MockGroupServiceStake internal stake;
     MockGroupServiceLaunch internal launch;
-    MockGroupServiceActionTarget internal actionTarget;
+    MockMint internal mint;
+    MockStakeLocator internal submit;
     MockGroupServiceGroupActionExecutor internal groupAction;
     MockGroupServiceToken internal token;
     MockGroupServiceToken internal childToken;
@@ -100,9 +102,10 @@ abstract contract GroupServiceTestBase {
         memberNFT = new MockGroupServiceMemberNFT();
         stake = new MockGroupServiceStake();
         launch = new MockGroupServiceLaunch();
-        actionTarget = new MockGroupServiceActionTarget();
+        mint = new MockMint();
+        submit = new MockStakeLocator(address(stake));
         groupAction = new MockGroupServiceGroupActionExecutor();
-        groupAction.setActionTargetAddress(address(actionTarget));
+        groupAction.setMintAddress(address(mint));
         token = new MockGroupServiceToken();
         childToken = new MockGroupServiceToken();
         grandChildToken = new MockGroupServiceToken();
@@ -116,8 +119,10 @@ abstract contract GroupServiceTestBase {
         stake.setMemberNFTAddress(address(memberNFT));
         stake.setPhaseAddress(address(phase));
         stake.setLaunchAddress(address(launch));
-        actionTarget.setPhaseAddress(address(phase));
-        actionTarget.setVoteAddress(address(new MockStakeLocator(address(stake))));
+        mint.setMemberNFTAddress(address(memberNFT));
+        mint.setPhaseAddress(address(phase));
+        mint.setSubmitAddress(address(submit));
+        mint.setVoteAddress(address(new MockStakeLocator(address(stake))));
 
         launch.setParentToken(address(childToken), address(token));
         launch.setParentToken(address(grandChildToken), address(childToken));
@@ -217,10 +222,7 @@ abstract contract GroupServiceTestBase {
         );
     }
 
-    /// @dev Creates the service proposal through the ActionTarget callback. The
-    ///      executor itself records `createdRound = currentPhase`, matching the
-    ///      real creation flow; the mock additionally keeps the creation round
-    ///      for its `JoinNotOpen` replication.
+    /// @dev Creates the service proposal through the Submit creation callback.
     function _createServiceActionOn(
         address serviceTokenAddress,
         address actionTokenAddress,
@@ -241,13 +243,12 @@ abstract contract GroupServiceTestBase {
         uint256 publicVerifierRatio,
         uint256 providerIncentiveRatio
     ) internal {
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         executor.onProposalCreated(
             serviceTokenAddress,
             actionId,
             _serviceTargetData(actionTokenAddress, govRatioMultiplier, publicVerifierRatio, providerIncentiveRatio)
         );
-        actionTarget.setCreatedRound(serviceTokenAddress, actionId, _currentPhase);
     }
 
     function _createServiceAction(uint256 actionId, uint256 govRatioMultiplier, uint256 publicVerifierRatio)
@@ -267,20 +268,6 @@ abstract contract GroupServiceTestBase {
         );
     }
 
-    function _joinService(uint256 memberId) internal {
-        _joinServiceOn(SERVICE_ACTION_ID, memberId);
-    }
-
-    function _joinServiceOn(uint256 actionId, uint256 memberId) internal {
-        vm.prank(_memberAddress(memberId));
-        executor.join(address(token), actionId, memberId);
-    }
-
-    function _exitService(uint256 memberId) internal {
-        vm.prank(_memberAddress(memberId));
-        executor.exit(address(token), SERVICE_ACTION_ID, memberId);
-    }
-
     function _qualifyGroupOwner(uint256 memberId) internal {
         groupAction.setHasActiveGroups(address(token), memberId, true);
     }
@@ -295,16 +282,37 @@ abstract contract GroupServiceTestBase {
         groupAction.setGroupLedger(address(token), SERVICE_ROUND, actionId, groupIds, rewards, verifierId);
     }
 
-    /// @dev Funds the executor with the service reward the way ActionTarget's
-    ///      mint transfer does, and programs the mock to pay it out once.
+    /// @dev Programs the service reward and funds the executor the way a
+    ///      successful Mint proposal settlement does.
     function _armServiceReward(uint256 amount) internal {
         _armServiceRewardOn(SERVICE_ACTION_ID, amount);
     }
 
     function _armServiceRewardOn(uint256 actionId, uint256 amount) internal {
-        actionTarget.setActionReward(address(token), SERVICE_ROUND, actionId, amount, false);
-        actionTarget.setMintReturnAmount(amount);
+        _setProposalReward(SERVICE_ROUND, actionId, amount);
+        mint.setMintReturnAmount(amount);
         token.mint(address(executor), amount);
+    }
+
+    function _setProposalReward(
+        uint256 round,
+        uint256 actionId,
+        uint256 amount
+    ) internal {
+        mint.setProposalReward(
+            address(token), round, actionId, amount, ProposalRewardStatus.Unsettled
+        );
+    }
+
+    function _setProposalReward(
+        address serviceTokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 amount
+    ) internal {
+        mint.setProposalReward(
+            serviceTokenAddress, round, actionId, amount, ProposalRewardStatus.Unsettled
+        );
     }
 
     function _settleService(uint256 memberId) internal returns (uint256 mintAmount, uint256 burnAmount) {
@@ -405,8 +413,6 @@ abstract contract GroupServiceTestBase {
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
         _qualifyVerifier(VERIFIER_ID);
-        _joinService(GROUP_ID);
-        _joinService(VERIFIER_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(SERVICE_REWARD);
         _atPhase(MINT_PHASE);

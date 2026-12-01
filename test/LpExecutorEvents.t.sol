@@ -133,64 +133,12 @@ contract LpExecutorEventsTest is LpExecutorTestBase, ILpExecutorEvents, IActionE
         require(round == 2, "exit round");
     }
 
-    function testFullWithdrawClearsRegistryAfterRefund() external {
-        _atPhaseBlock(3, 3300);
-        _join(1, 100e18);
-        actionTarget.setEmitClearEvent(true);
-
-        vm.recordLogs();
-        _withdraw(1, 100e18);
-        LpExecutorVm.Log[] memory logs = vm.getRecordedLogs();
-
-        require(logs.length == 3, "withdrawn, registry clear, exited");
-        require(
-            logs[0].topics[0] == keccak256("LpWithdrawn(address,uint256,uint256,uint256,uint256)"),
-            "withdrawn first"
-        );
-        require(logs[1].emitter == address(actionTarget), "clear event from ActionTarget");
-        require(logs[1].topics.length == 4, "clear has three indexed fields");
-        require(
-            logs[1].topics[0] == keccak256("JoinStateCleared(address,uint256,uint256,uint256,bool)"),
-            "clear after withdrawn"
-        );
-        require(
-            logs[2].topics[0] == keccak256("LpExited(address,uint256,uint256,uint256)"),
-            "exited last"
-        );
-    }
-
-    function testExitClearsRegistryAfterRefund() external {
-        _atPhaseBlock(3, 3300);
-        _join(1, 100e18);
-        actionTarget.setEmitClearEvent(true);
-
-        vm.recordLogs();
-        _exit(1);
-        LpExecutorVm.Log[] memory logs = vm.getRecordedLogs();
-
-        require(logs.length == 3, "withdrawn, registry clear, exited");
-        require(
-            logs[0].topics[0] == keccak256("LpWithdrawn(address,uint256,uint256,uint256,uint256)"),
-            "withdrawn first"
-        );
-        require(logs[1].emitter == address(actionTarget), "clear event from ActionTarget");
-        require(logs[1].topics.length == 4, "clear has three indexed fields");
-        require(
-            logs[1].topics[0] == keccak256("JoinStateCleared(address,uint256,uint256,uint256,bool)"),
-            "clear after withdrawn"
-        );
-        require(
-            logs[2].topics[0] == keccak256("LpExited(address,uint256,uint256,uint256)"),
-            "exited last"
-        );
-    }
-
     function testMemberRewardMintedEventWithBurn() external {
         _atPhaseBlock(3, 3000);
         _join(1, 100e18);
         _atPhase(4);
         _setActionReward(2, PROPOSAL_REWARD, false);
-        actionTarget.setMintReturnAmount(PROPOSAL_REWARD);
+        mint.setMintReturnAmount(PROPOSAL_REWARD);
         _fundExecutor(PROPOSAL_REWARD);
 
         vm.expectEmit(true, true, true, true, address(lpExecutor));
@@ -254,13 +202,13 @@ contract LpExecutorEventsTest is LpExecutorTestBase, ILpExecutorEvents, IActionE
         );
     }
 
-    /// E2：`mintActionReward` 的返回值与预计算不同，事件必须报告实际返回值。
+    /// E2：Mint 的实际返回值与预计算不同，事件必须报告实际返回值。
     function testMemberRewardReportsTheMintedReturnNotThePrecomputedAmount() external {
         _atPhaseBlock(3, 3000);
         _join(1, 100e18);
         _atPhase(4);
         _setActionReward(2, PROPOSAL_REWARD, false);
-        actionTarget.setMintReturnAmount(PROPOSAL_REWARD / 2);
+        mint.setMintReturnAmount(PROPOSAL_REWARD / 2);
         _fundExecutor(PROPOSAL_REWARD);
 
         vm.recordLogs();

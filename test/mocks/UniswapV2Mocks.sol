@@ -21,6 +21,7 @@ contract MockUniswapV2Pair {
     mapping(address => uint256) private _balanceOf;
     mapping(address => mapping(address => uint256)) private _allowance;
     bool public failTransferFrom;
+    bool public failTransfer;
 
     constructor(address token0_, address token1_) {
         token0 = token0_;
@@ -29,6 +30,10 @@ contract MockUniswapV2Pair {
 
     function setFailTransferFrom(bool failTransferFrom_) external {
         failTransferFrom = failTransferFrom_;
+    }
+
+    function setFailTransfer(bool failTransfer_) external {
+        failTransfer = failTransfer_;
     }
 
     function getReserves() external view returns (uint112, uint112, uint32) {
@@ -59,6 +64,9 @@ contract MockUniswapV2Pair {
     }
 
     function transfer(address to, uint256 amount) external returns (bool) {
+        if (failTransfer) {
+            return false;
+        }
         _balanceOf[msg.sender] -= amount;
         _balanceOf[to] += amount;
         return true;

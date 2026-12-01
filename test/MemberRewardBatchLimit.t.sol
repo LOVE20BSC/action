@@ -79,7 +79,6 @@ contract GroupServiceMemberRewardBatchLimitTest is GroupServiceTestBase {
         _qualifyGroupOwner(GROUP_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(100), VERIFIER_ID);
         for (uint256 i; i < EXPECTED_MAX_MEMBER_REWARD_BATCH_SIZE; ++i) {
-            _joinServiceOn(actionIds[i], GROUP_ID);
             _armServiceRewardOn(actionIds[i], SERVICE_REWARD);
         }
         _atPhase(MINT_PHASE);

@@ -4,7 +4,7 @@ pragma solidity =0.8.37;
 import {GroupActionStorage} from "./GroupActionStorage.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
 import {IGroupActionExecutorErrors} from "./interfaces/IGroupActionExecutor.sol";
-import {IActionTarget} from "./interfaces/IActionTarget.sol";
+import {ProposalReward} from "./ProposalReward.sol";
 import {
     VerifierApplication,
     IGroupActionVerifyEvents,
@@ -835,7 +835,7 @@ library GroupActionVerify {
         }
 
         if (groupVerified && self.roundVerified[submission.tokenAddress][submission.actionId][round]) {
-            _recordGeneratedActionReward(self, protocol.actionTargetAddress, submission, round);
+            _recordGeneratedActionReward(self, protocol.mintAddress, submission, round);
         }
 
         emit IGroupActionVerifyEvents.OriginScoresSubmitted({
@@ -855,7 +855,7 @@ library GroupActionVerify {
 
     function _recordGeneratedActionReward(
         GroupActionStorage.Layout storage self,
-        address actionTargetAddress,
+        address mintAddress,
         OriginSubmission memory submission,
         uint256 round
     ) private {
@@ -863,8 +863,9 @@ library GroupActionVerify {
         uint256 actionId = submission.actionId;
         if (self.totalActionFinalScore[tokenAddress][actionId][round] == 0) return;
 
-        // Load-bearing: Vote totals must be frozen and the proposal pool reserved before this reward is recorded.
-        (uint256 reward, ) = IActionTarget(actionTargetAddress).actionReward(tokenAddress, round, actionId);
+        // Load-bearing: Vote totals are frozen and the proposal pool reserved before verification.
+        // Verification records the qualified amount and ownership remains lazy until the first claim.
+        (uint256 reward,) = ProposalReward.settlement(mintAddress, tokenAddress, round, actionId);
         if (reward == 0) return;
 
         self.generatedActionReward[tokenAddress][actionId][round] = reward;

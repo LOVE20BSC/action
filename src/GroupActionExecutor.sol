@@ -15,7 +15,6 @@ import {GroupConfig} from "./interfaces/IGroupActionManager.sol";
 import {VerifierApplication} from "./interfaces/IGroupActionVerify.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
 import {JoinInfo} from "./interfaces/IGroupActionJoin.sol";
-import {IStake} from "@core/interfaces/IStake.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
 import {LowLevelCall} from "@openzeppelin/contracts/utils/LowLevelCall.sol";
 
@@ -25,15 +24,11 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
 
     GroupActionStorage.Layout internal _layout;
 
-    address public immutable override VOTE_ADDRESS;
-
     // forge-lint: disable-next-item(missing-zero-check)
-    constructor(address actionTargetAddress) ExecutorBase(actionTargetAddress) {
-        VOTE_ADDRESS = IStake(STAKE_ADDRESS).VOTE_ADDRESS();
-    }
+    constructor(address mintAddress) ExecutorBase(mintAddress) {}
 
     function _protocol() internal view returns (GroupActionStorage.Protocol memory protocol) {
-        protocol.actionTargetAddress = ACTION_TARGET_ADDRESS;
+        protocol.mintAddress = MINT_ADDRESS;
         protocol.stakeAddress = STAKE_ADDRESS;
         protocol.memberNFTAddress = MEMBER_NFT_ADDRESS;
         protocol.phaseAddress = PHASE_ADDRESS;
@@ -249,7 +244,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         address tokenAddress,
         uint256 proposalId,
         bytes calldata creationData
-    ) external override onlyActionTarget {
+    ) external override onlySubmit {
         try GroupActionManager.onProposalCreated(_layout, _protocol(), tokenAddress, proposalId, creationData) {}
         catch (bytes memory reason) {
             try GroupActionManager.checkCreationEncoding(creationData) {} catch {
@@ -266,7 +261,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 voterId,
         uint256 voteAmount,
         bytes calldata voteData
-    ) external override onlyActionTarget {
+    ) external override onlyVote {
         GroupActionVerify.onProposalVoted(_layout, tokenAddress, round, proposalId, voterId, voteAmount, voteData);
     }
 
@@ -870,7 +865,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     ) external view returns (uint256 pendingAmount, uint256 mintedAmount, MemberRewardStatus status) {
         return GroupActionRewards.memberReward(
             _layout,
-            ACTION_TARGET_ADDRESS,
+            MINT_ADDRESS,
             PHASE_ADDRESS,
             GroupActionRewards.MemberRewardKey({tokenAddress: tokenAddress, round: round, actionId: actionId, memberId: memberId})
         );
@@ -889,7 +884,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         GroupActionRewards.MemberRewardBatch memory batch = GroupActionRewards.MemberRewardBatch({
             tokenAddress: tokenAddress, memberId: memberId, rounds: rounds, actionIds: actionIds
         });
-        return GroupActionRewards.mintMemberRewards(_layout, ACTION_TARGET_ADDRESS, PHASE_ADDRESS, batch);
+        return GroupActionRewards.mintMemberRewards(_layout, MINT_ADDRESS, PHASE_ADDRESS, batch);
     }
 
     function _mintMemberReward(
@@ -900,7 +895,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     ) internal override returns (uint256 mintAmount, uint256 burnAmount) {
         mintAmount = GroupActionRewards.mintMemberReward(
             _layout,
-            ACTION_TARGET_ADDRESS,
+            MINT_ADDRESS,
             PHASE_ADDRESS,
             GroupActionRewards.MemberRewardKey({tokenAddress: tokenAddress, round: round, actionId: actionId, memberId: memberId})
         );

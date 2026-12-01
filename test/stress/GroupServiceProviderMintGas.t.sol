@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {ActionTargetIntegrationFixture} from "../integration/ActionTargetRealIntegration.t.sol";
+import {ExecutorCoreIntegrationFixture} from "../integration/ExecutorCoreIntegration.t.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {GroupServiceCreationParams} from "../../src/interfaces/IGroupServiceExecutor.sol";
 import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
 
-contract GroupServiceProviderMintGasTest is ActionTargetIntegrationFixture {
+contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
     uint256 private constant OWNER_ID = 1;
     uint256 private constant TARGET_PROVIDER_ID = 2;
     uint256 private constant EXTRA_COUNT = 16;
@@ -32,7 +32,7 @@ contract GroupServiceProviderMintGasTest is ActionTargetIntegrationFixture {
 
     function setUp() public {
         _setUpProtocol(1, 0);
-        group = new GroupActionExecutor(address(actionTarget));
+        group = new GroupActionExecutor(address(mint));
         service = new GroupServiceExecutor(address(group));
         round = phase.currentPhase();
 
@@ -68,16 +68,16 @@ contract GroupServiceProviderMintGasTest is ActionTargetIntegrationFixture {
     }
 
     function _createActions() private {
-        bytes memory groupData = abi.encodePacked(
-            address(group),
-            abi.encode(
-                GroupActionCreationParams(address(token), 0, 1e18, 0, 0, 0.9e18, new string[](0), new string[](0))
-            )
+        bytes memory groupData = abi.encode(
+            GroupActionCreationParams(address(token), 0, 1e18, 0, 0, 0.9e18, new string[](0), new string[](0))
         );
-        sourceAction = _submitActionProposal(OWNER_ID, "One source", groupData);
+        sourceAction =
+            _submitActionProposal(OWNER_ID, "One source", address(group), groupData);
         bytes memory serviceData =
-            abi.encodePacked(address(service), abi.encode(GroupServiceCreationParams(address(token), 0, 0.5e18, 0.5e18)));
-        serviceAction = _submitActionProposal(TARGET_PROVIDER_ID, "One service", serviceData);
+            abi.encode(GroupServiceCreationParams(address(token), 0, 0.5e18, 0.5e18));
+        serviceAction = _submitActionProposal(
+            TARGET_PROVIDER_ID, "One service", address(service), serviceData
+        );
 
         vm.prank(member2);
         group.submitVerifierApplication(address(token), sourceAction, TARGET_PROVIDER_ID, "Verifier");
@@ -107,7 +107,7 @@ contract GroupServiceProviderMintGasTest is ActionTargetIntegrationFixture {
                 require(score == 2_000, "each extra Provider has a score");
             }
         }
-        (uint256 budget,) = actionTarget.actionReward(address(token), round, serviceAction);
+        (uint256 budget,) = _proposalReward(address(token), round, serviceAction);
         (uint256 expected, bool minted) =
             service.providerRewardBySourceActionIdByGroupId(address(token), round, serviceAction, sourceAction, OWNER_ID, TARGET_PROVIDER_ID);
         require(expected == budget / 20 && expected > 0 && !minted, "quote matches manual share");
@@ -170,7 +170,6 @@ contract GroupServiceProviderMintGasTest is ActionTargetIntegrationFixture {
     function _coolContracts() private {
         vm.cool(address(service));
         vm.cool(address(group));
-        vm.cool(address(actionTarget));
         vm.cool(address(mint));
         vm.cool(address(vote));
         vm.cool(address(submit));

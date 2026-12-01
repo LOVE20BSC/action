@@ -3,7 +3,6 @@ pragma solidity =0.8.37;
 
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupServiceExecutorErrors, IGroupServiceExecutorEvents} from "../src/interfaces/IGroupServiceExecutor.sol";
-import {IActionTargetEvents} from "../src/interfaces/IActionTarget.sol";
 import {MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {GroupServiceTestBase, GroupServiceVm} from "./GroupServiceTestBase.sol";
 
@@ -17,7 +16,7 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         require(ownerMint == 450e18, "owner half of the service reward");
         require(ownerBurn == 0, "cap off, nothing burned");
         require(token.balanceOf(GROUP_OWNER) - ownerBefore == 450e18, "owner paid out");
-        require(actionTarget.mintRewardCalls() == 1, "reward minted once");
+        require(mint.mintRewardCalls() == 1, "reward minted once");
         require(
             groupAction.totalGeneratedActionReward(address(token), SERVICE_ROUND) == 100e18,
             "denominator uses the source round total"
@@ -28,7 +27,7 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         require(verifierMint == 450e18, "verifier half of the service reward");
         require(verifierBurn == 0, "verifier side never burns");
         require(token.balanceOf(VERIFIER) == 450e18, "verifier paid out");
-        require(actionTarget.mintRewardCalls() == 1, "no second mint");
+        require(mint.mintRewardCalls() == 1, "no second mint");
 
         // Conservation: everything minted plus burned never exceeds the reward.
         require(
@@ -44,7 +43,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _createServiceAction(SERVICE_ACTION_ID, 0, PRECISION / 2);
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
-        _joinService(GROUP_ID);
         // The same member owns the only group and is its locked verifier.
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), GROUP_ID);
         _armServiceReward(SERVICE_REWARD);
@@ -63,11 +61,9 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
         _qualifyVerifier(VERIFIER_ID);
-        _joinService(GROUP_ID);
-        _joinService(VERIFIER_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(200);
-        actionTarget.setActionReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 20, false);
+        _setProposalReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 20);
         _atPhase(MINT_PHASE);
 
         (uint256 pending, uint256 minted, MemberRewardStatus status) =
@@ -89,7 +85,7 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
             executor.mintVerifierReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, VERIFIER_ID) == 100,
             "verifier receives the actual budget share"
         );
-        require(actionTarget.mintRewardCalls() == 1, "actual service budget is minted once");
+        require(mint.mintRewardCalls() == 1, "actual service budget is minted once");
     }
 
     function testCombinedPrimaryMintUsesTheActualServiceBudget() external {
@@ -97,10 +93,9 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _createServiceAction(SERVICE_ACTION_ID, 0, PRECISION / 2);
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
-        _joinService(GROUP_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), GROUP_ID);
         _armServiceReward(200);
-        actionTarget.setActionReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 20, false);
+        _setProposalReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 20);
         _atPhase(MINT_PHASE);
 
         vm.prank(GROUP_OWNER);
@@ -109,7 +104,7 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
             "combined claim pays both shares from the actual budget"
         );
         require(token.balanceOf(GROUP_OWNER) == 200, "combined actual payout reaches the identity owner");
-        require(actionTarget.mintRewardCalls() == 1, "combined claim mints one service budget");
+        require(mint.mintRewardCalls() == 1, "combined claim mints one service budget");
     }
 
     function testSettlementBurnsOwnerOverflowUnderGovCap() external {
@@ -118,8 +113,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
         _qualifyVerifier(VERIFIER_ID);
-        _joinService(GROUP_ID);
-        _joinService(VERIFIER_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(SERVICE_REWARD);
         stake.setTotalGovPower(address(token), SERVICE_ROUND, 100e18);
@@ -154,7 +147,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _createServiceAction(SERVICE_ACTION_ID, 1e18, PRECISION / 2);
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
-        _joinService(GROUP_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(SERVICE_REWARD);
         // govRatio = 0.5e18, cap = 0.5e18, cap * D = 50e36 == W = 50e36: the
@@ -174,8 +166,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
         _qualifyGroupOwner(GROUP_OWNER_B_ID);
-        _joinService(GROUP_ID);
-        _joinService(GROUP_OWNER_B_ID);
         // Two groups earn different rewards in the same action, so the owners'
         // weights differ while the divisor stays shared.
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID, GROUP_OWNER_B_ID), _amounts(60e18, 40e18), VERIFIER_ID);
@@ -207,7 +197,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _createServiceAction(SERVICE_ACTION_ID, 1e18, PRECISION / 2);
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
-        _joinService(GROUP_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(SERVICE_REWARD);
         // cap = 1e18, cap * D = 100e36 >= W = 50e36 -> the cap never binds.
@@ -226,7 +215,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _createServiceAction(SERVICE_ACTION_ID, 1e18, PRECISION / 2);
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
-        _joinService(GROUP_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(SERVICE_REWARD);
         stake.setTotalGovPower(address(token), SERVICE_ROUND, 100e18);
@@ -260,8 +248,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
         _qualifyVerifier(VERIFIER_ID);
-        _joinService(GROUP_ID);
-        _joinService(VERIFIER_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(60e18), VERIFIER_ID);
         _setGroupLedger(GROUP_ACTION_ID_B, _ids(GROUP_ID), _amounts(40e18), VERIFIER_ID);
         _armServiceReward(SERVICE_REWARD);
@@ -300,8 +286,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _atPhase(JOIN_PHASE);
         groupAction.setHasActiveGroups(actionTokenAddress, GROUP_ID, true);
         groupAction.setVerifierApplication(actionTokenAddress, VERIFIER_ID, CREATION_PHASE);
-        _joinService(GROUP_ID);
-        _joinService(VERIFIER_ID);
         groupAction.setGroupLedger(
             actionTokenAddress, SERVICE_ROUND, GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID
         );
@@ -344,8 +328,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
         _qualifyGroupOwner(GROUP_OWNER_B_ID);
-        _joinService(GROUP_ID);
-        _joinService(GROUP_OWNER_B_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID, GROUP_OWNER_B_ID), _amounts(1, 1), VERIFIER_ID);
         // Divisor 3, two slices of floor(3 * 1 / 2) = 1 each: one wei of the action reward is
         // unallocated at the group level, so the owner weights cover 2/3 of the divisor.
@@ -368,8 +350,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
         _qualifyVerifier(VERIFIER_ID);
-        _joinService(GROUP_ID);
-        _joinService(VERIFIER_ID);
 
         uint256 groupCount = 101;
         uint256[] memory groupIds = new uint256[](groupCount);
@@ -403,7 +383,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _createServiceAction(SERVICE_ACTION_ID, 0, PRECISION / 2);
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
-        _joinService(GROUP_ID);
         _armServiceReward(SERVICE_REWARD);
         _atPhase(MINT_PHASE);
 
@@ -439,8 +418,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         // Joined through the verifier branch but is neither the group owner nor the locked verifier.
         _atPhase(JOIN_PHASE);
         _qualifyVerifier(MEMBER1_ID);
-        vm.prank(MEMBER1);
-        executor.join(address(token), SERVICE_ACTION_ID, MEMBER1_ID);
         _atPhase(MINT_PHASE);
 
         (uint256 verifierReward, uint256 ownerReward,, uint256 ownerDistributed, uint256 ownerRemaining, bool claimed) =
@@ -484,7 +461,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _createServiceAction(SERVICE_ACTION_ID, 0, PRECISION / 2);
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
-        _joinService(GROUP_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(SERVICE_REWARD);
 
@@ -509,12 +485,9 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _createServiceAction(SERVICE_ACTION_ID + 1, 0, PRECISION / 2);
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
-        _joinService(GROUP_ID);
-        vm.prank(GROUP_OWNER);
-        executor.join(address(token), SERVICE_ACTION_ID + 1, GROUP_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(SERVICE_REWARD);
-        actionTarget.setActionReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID + 1, SERVICE_REWARD, false);
+        _setProposalReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID + 1, SERVICE_REWARD);
         token.mint(address(executor), SERVICE_REWARD);
         _atPhase(MINT_PHASE);
 
@@ -538,7 +511,7 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
             )
         );
         executor.mintMemberRewards(address(token), rounds, actionIds, GROUP_ID);
-        require(actionTarget.mintRewardCalls() == 0, "no action settled from the failed batch");
+        require(mint.mintRewardCalls() == 0, "no action settled from the failed batch");
 
         // Owner check precedes action existence on the single-settlement entry.
         vm.prank(MEMBER2);
@@ -598,8 +571,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
         _qualifyVerifier(VERIFIER_ID);
-        _joinService(GROUP_ID);
-        _joinService(VERIFIER_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(SERVICE_REWARD);
         stake.setTotalGovPower(address(token), SERVICE_ROUND, 100e18);
@@ -645,8 +616,6 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
         _qualifyVerifier(VERIFIER_ID);
-        _joinService(GROUP_ID);
-        _joinService(VERIFIER_ID);
         // Two groups in the action: this group earns 2 of the 3 total.
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID, GROUP_OWNER_B_ID), _amounts(2, 1), VERIFIER_ID);
         _armServiceReward(3);

@@ -119,22 +119,25 @@ contract LpExecutorEdgeCasesTest is LpExecutorTestBase {
         require(minted == false && ratio == 333333333333333333, "one third floors");
     }
 
-    function testJoinAfterExternalClearReRegisters() external {
+    function testExitThenRejoinAddsPrincipal() external {
         _join(1, 10e18);
-        actionTarget.setJoined(address(token), ACTION_ID, 1, false);
+        _exit(1);
         _join(1, 10e18);
-        require(actionTarget.registerCalls() == 2, "re-registered after the target state was cleared");
-        require(lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 1) == 20e18, "balance accumulates");
+        require(lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 1) == 10e18, "new principal recorded");
+        require(joinToken.balanceOf(address(lpExecutor)) == 10e18, "new principal escrowed");
     }
 
     function testActionStateIsScopedByTokenAddress() external {
         MockERC20 secondToken = new MockERC20();
         MockUniswapV2Pair secondJoinToken =
             MockUniswapV2Pair(factory.createPair(address(secondToken), address(lpBaseToken)));
-        bytes memory targetData =
-            _targetDataWithConfig(GOV_RATIO_MULTIPLIER, MIN_GOV_RATIO, address(secondJoinToken));
-        vm.prank(address(actionTarget));
-        lpExecutor.onProposalCreated(address(secondToken), ACTION_ID, targetData);
+        _createActionOnAtCreationPhase(
+            address(secondToken),
+            ACTION_ID,
+            GOV_RATIO_MULTIPLIER,
+            MIN_GOV_RATIO,
+            address(secondJoinToken)
+        );
         stake.setTotalGovPower(address(secondToken), 2, 1000e18);
         stake.setGovPower(address(secondToken), 2, 1, 100e18);
         secondJoinToken.mintTo(MEMBER1, 100e18);
@@ -198,9 +201,13 @@ contract LpExecutorEdgeCasesTest is LpExecutorTestBase {
     }
 
     function testJoinSecondActionRequiresOwnMinRatio() external {
-        bytes memory targetData = _targetDataWithConfig(GOV_RATIO_MULTIPLIER, PRECISION, address(joinToken));
-        vm.prank(address(actionTarget));
-        lpExecutor.onProposalCreated(address(token), SECOND_ACTION_ID, targetData);
+        _createActionOnAtCreationPhase(
+            address(token),
+            SECOND_ACTION_ID,
+            GOV_RATIO_MULTIPLIER,
+            PRECISION,
+            address(joinToken)
+        );
 
         vm.prank(MEMBER1);
         vm.expectRevert(abi.encodeWithSelector(ILpExecutorErrors.InsufficientGovRatio.selector, PRECISION, 1e17));

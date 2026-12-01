@@ -93,8 +93,7 @@ require_address() {
 
 require_contract_addresses() {
     local field
-    for field in ACTION_TARGET_ADDRESS LP_EXECUTOR_ADDRESS \
-        GROUP_ACTION_EXECUTOR_ADDRESS GROUP_SERVICE_EXECUTOR_ADDRESS; do
+    for field in LP_EXECUTOR_ADDRESS GROUP_ACTION_EXECUTOR_ADDRESS GROUP_SERVICE_EXECUTOR_ADDRESS; do
         require_address "$field" "deployment log"
     done
 }
@@ -147,7 +146,6 @@ rm -f "$PASSWORD_FILE"
 # Extract the addresses from the deployment output (_logDeploymentSummary in DeployAction.s.sol). A
 # non-matching grep would silently abort the pipeline under set -e, so every lookup tolerates
 # failure and missing entries are reported by require_contract_addresses.
-ACTION_TARGET_ADDRESS=$(grep "ACTION_TARGET_ADDRESS=" "$DEPLOY_LOG" | tail -1 | cut -d'=' -f2 | xargs || true)
 LP_EXECUTOR_ADDRESS=$(grep "LP_EXECUTOR_ADDRESS=" "$DEPLOY_LOG" | tail -1 | cut -d'=' -f2 | xargs || true)
 GROUP_ACTION_EXECUTOR_ADDRESS=$(grep "GROUP_ACTION_EXECUTOR_ADDRESS=" "$DEPLOY_LOG" | tail -1 | cut -d'=' -f2 | xargs || true)
 GROUP_SERVICE_EXECUTOR_ADDRESS=$(grep "GROUP_SERVICE_EXECUTOR_ADDRESS=" "$DEPLOY_LOG" | tail -1 | cut -d'=' -f2 | xargs || true)
@@ -166,8 +164,8 @@ fi
 
 require_broadcast_matches_executors() {
     local expected actual matches count
-    expected=$(printf '%s %s %s %s' \
-        "$ACTION_TARGET_ADDRESS" "$LP_EXECUTOR_ADDRESS" \
+    expected=$(printf '%s %s %s' \
+        "$LP_EXECUTOR_ADDRESS" \
         "$GROUP_ACTION_EXECUTOR_ADDRESS" "$GROUP_SERVICE_EXECUTOR_ADDRESS" | tr 'A-F' 'a-f')
     matches=$(grep -o '"value": "(0x[0-9a-fA-F]\{40\}[^)]*)"' "$BROADCAST_FILE" || true)
     if [ -z "$matches" ]; then
@@ -220,7 +218,6 @@ fi
 
 # Write the address file.
 {
-    printf 'ACTION_TARGET_ADDRESS=%s\n' "$ACTION_TARGET_ADDRESS"
     printf 'LP_EXECUTOR_ADDRESS=%s\n' "$LP_EXECUTOR_ADDRESS"
     printf 'GROUP_ACTION_EXECUTOR_ADDRESS=%s\n' "$GROUP_ACTION_EXECUTOR_ADDRESS"
     printf 'GROUP_SERVICE_EXECUTOR_ADDRESS=%s\n' "$GROUP_SERVICE_EXECUTOR_ADDRESS"

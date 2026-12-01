@@ -4,6 +4,7 @@ pragma solidity =0.8.37;
 import {GroupServiceStorage} from "./GroupServiceStorage.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
 import {GroupServiceRecipients} from "./GroupServiceRecipients.sol";
+import {ProposalReward} from "./ProposalReward.sol";
 import {IGroupActionExecutor} from "./interfaces/IGroupActionExecutor.sol";
 import {
     MemberRewardSummary,
@@ -12,7 +13,6 @@ import {
 } from "./interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
 import {IActionExecutorErrors, IActionExecutorEvents} from "./interfaces/IActionExecutor.sol";
-import {IActionTarget} from "./interfaces/IActionTarget.sol";
 import {ILOVE20Token} from "@core/interfaces/ILOVE20Token.sol";
 import {IStake} from "@core/interfaces/IStake.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -473,7 +473,7 @@ library GroupServiceMemberRewards {
         sourceReward = _verifierSourceReward(protocol, key, service);
         if (sourceReward == 0 || _verifierPaid(self, key) != 0) return (0, sourceReward);
 
-        _mintServiceRewardIfNeeded(protocol.actionTargetAddress, key, service);
+        _mintServiceRewardIfNeeded(protocol, key, service);
         amount = _verifierRewardAmount(service, sourceReward);
         if (amount != 0) {
             self.verifierRewardByMemberId[key.tokenAddress][key.actionId][key.round][key.memberId] = amount;
@@ -1165,7 +1165,7 @@ library GroupServiceMemberRewards {
             _sourceGroupReward(self, protocol.groupActionExecutorAddress, key, service.sourceTokenAddress);
         if (group.totalSourceReward == 0) return group;
 
-        _mintServiceRewardIfNeeded(protocol.actionTargetAddress, key, service);
+        _mintServiceRewardIfNeeded(protocol, key, service);
         _calculateGroupBudget(protocol.stakeAddress, key, service, group);
         service.cachedGroupId = key.memberId;
         service.cachedGroupBudget = group;
@@ -1198,20 +1198,21 @@ library GroupServiceMemberRewards {
         if (service.totalSourceReward == 0) return;
 
         (service.rewardAmount, service.isMinted) =
-            IActionTarget(protocol.actionTargetAddress).actionReward(key.tokenAddress, key.round, key.actionId);
+            ProposalReward.settlement(protocol.mintAddress, key.tokenAddress, key.round, key.actionId);
         service.publicVerifierRatio = self.publicVerifierRatioByActionId[key.tokenAddress][key.actionId];
         service.govRatioMultiplier = self.govRatioMultiplierByActionId[key.tokenAddress][key.actionId];
     }
 
     // forge-lint: disable-next-item(require-revert-in-loop)
     function _mintServiceRewardIfNeeded(
-        address actionTargetAddress,
+        GroupServiceStorage.Protocol memory protocol,
         GroupServiceStorage.MemberRewardKey memory key,
         ServiceBudget memory service
     ) private {
         if (service.isMinted) return;
-        service.rewardAmount =
-            IActionTarget(actionTargetAddress).mintActionReward(key.tokenAddress, key.round, key.actionId);
+        service.rewardAmount = ProposalReward.mintIfNeeded(
+            protocol.mintAddress, key.tokenAddress, key.round, key.actionId
+        );
         service.isMinted = true;
         _checkServiceBudget(service, key);
     }

@@ -48,7 +48,7 @@ params_load "$NETWORK_DIR/addresses.action.params"
 # The address file's key set must equal the expected contract/library set: a renamed key would leave
 # later variables silently empty and fail much later with an unhelpful message, so assert it here.
 address_file="$NETWORK_DIR/addresses.action.params"
-CONTRACT_ADDRESS_FIELDS="ACTION_TARGET_ADDRESS GROUP_ACTION_EXECUTOR_ADDRESS GROUP_SERVICE_EXECUTOR_ADDRESS LP_EXECUTOR_ADDRESS"
+CONTRACT_ADDRESS_FIELDS="GROUP_ACTION_EXECUTOR_ADDRESS GROUP_SERVICE_EXECUTOR_ADDRESS LP_EXECUTOR_ADDRESS"
 GROUP_ACTION_LIBRARY_SPECS=(
     "GroupActionJoin src/GroupActionJoin.sol GROUP_ACTION_JOIN_LIBRARY_ADDRESS"
     "GroupActionManager src/GroupActionManager.sol GROUP_ACTION_MANAGER_LIBRARY_ADDRESS"
@@ -236,16 +236,18 @@ verify_runtime_matches_artifact() {
     echo -e "    ${GRAY}${address}${NC}"
 }
 
-# The immutable backfill masks these slots' values, so read every constructor-derived address back:
-# STAKE/MEMBER_NFT/PHASE shared by all three Executors plus each one's own protocol addresses
-# (appended by the caller).
+# The immutable backfill masks these slots' values, so read every constructor-derived address back.
+# Each Executor must derive the same trusted Mint/Submit/Vote/Stake/MemberNFT/Phase graph, with
+# app-specific bindings appended by the caller.
 verify_executor_bindings() {
     local name=$1
     local address=$2
     shift 2
 
     local pair getter expected actual
-    for pair in "STAKE_ADDRESS:$STAKE_ADDRESS" "MEMBER_NFT_ADDRESS:$MEMBER_NFT_ADDRESS" "PHASE_ADDRESS:$PHASE_ADDRESS" "$@"; do
+    for pair in "MINT_ADDRESS:$MINT_ADDRESS" "SUBMIT_ADDRESS:$SUBMIT_ADDRESS" \
+        "VOTE_ADDRESS:$VOTE_ADDRESS" "STAKE_ADDRESS:$STAKE_ADDRESS" \
+        "MEMBER_NFT_ADDRESS:$MEMBER_NFT_ADDRESS" "PHASE_ADDRESS:$PHASE_ADDRESS" "$@"; do
         getter=${pair%%:*}
         expected=${pair#*:}
         actual=$(cast call "$address" "$getter()(address)" --rpc-url "$RPC_URL" 2>/dev/null || echo "ERROR")
@@ -301,7 +303,7 @@ print_contract_header() {
     local name=$2
     local address=$3
     echo ""
-    echo -e "${BLUE}[$num/5]${NC} ${CYAN}${name}${NC}"
+    echo -e "${BLUE}[$num/4]${NC} ${CYAN}${name}${NC}"
     echo -e "${GRAY}      ${address}${NC}"
 }
 
@@ -323,32 +325,8 @@ verify_deployed_and_runtime() {
 ACTUAL_CHAIN_ID=$(cast chain-id --rpc-url "$RPC_URL")
 verify_value "CHAIN_ID" "$CHAIN_ID" "$ACTUAL_CHAIN_ID" || exit 1
 
-# 1. ActionTarget.
-# Its five constructor-derived bindings — SUBMIT, VOTE, MEMBER_NFT, PHASE, MINT — are every write
-# entry's auth root. Checking all five independently proves the constructor read the expected Mint
-# and stored the canonical core addresses (see specs/action/01-action-target.md).
-print_contract_header "1" "ActionTarget" "$ACTION_TARGET_ADDRESS"
-verify_deployed_and_runtime "ActionTarget" "$ACTION_TARGET_ADDRESS"
-
-ACTUAL_MINT=$(cast call "$ACTION_TARGET_ADDRESS" "MINT_ADDRESS()(address)" --rpc-url "$RPC_URL" 2>/dev/null || echo "ERROR")
-verify_value "mintAddress" "$MINT_ADDRESS" "$ACTUAL_MINT" || ((FAILED+=1))
-
-ACTUAL_VOTE=$(cast call "$ACTION_TARGET_ADDRESS" "VOTE_ADDRESS()(address)" --rpc-url "$RPC_URL" 2>/dev/null || echo "ERROR")
-verify_value "voteAddress" "$VOTE_ADDRESS" "$ACTUAL_VOTE" || ((FAILED+=1))
-
-ACTUAL_SUBMIT=$(cast call "$ACTION_TARGET_ADDRESS" "SUBMIT_ADDRESS()(address)" --rpc-url "$RPC_URL" 2>/dev/null || echo "ERROR")
-verify_value "submitAddress" "$SUBMIT_ADDRESS" "$ACTUAL_SUBMIT" || ((FAILED+=1))
-
-ACTUAL_MEMBER=$(cast call "$ACTION_TARGET_ADDRESS" "MEMBER_NFT_ADDRESS()(address)" --rpc-url "$RPC_URL" 2>/dev/null || echo "ERROR")
-verify_value "memberNFTAddress" "$MEMBER_NFT_ADDRESS" "$ACTUAL_MEMBER" || ((FAILED+=1))
-
-ACTUAL_PHASE=$(cast call "$ACTION_TARGET_ADDRESS" "PHASE_ADDRESS()(address)" --rpc-url "$RPC_URL" 2>/dev/null || echo "ERROR")
-verify_value "phaseAddress" "$PHASE_ADDRESS" "$ACTUAL_PHASE" || ((FAILED+=1))
-
-# The Executor immutables were verified through the getters above; also confirm Stake itself matches
-# the core address file, which proves the memberNFT/phase/vote/launch derivation source of all three
-# Executors is right.
-print_contract_header "2" "Stake (derived bindings)" "$STAKE_ADDRESS"
+# 1. Stake and shared Core derivation source.
+print_contract_header "1" "Stake (derived bindings)" "$STAKE_ADDRESS"
 verify_deployed "Stake" "$STAKE_ADDRESS" || ((FAILED+=1))
 ACTUAL_STAKE_MEMBER=$(cast call "$STAKE_ADDRESS" "MEMBER_NFT_ADDRESS()(address)" --rpc-url "$RPC_URL" 2>/dev/null || echo "ERROR")
 verify_value "MEMBER_NFT_ADDRESS" "$MEMBER_NFT_ADDRESS" "$ACTUAL_STAKE_MEMBER" || ((FAILED+=1))
@@ -365,32 +343,26 @@ verify_value "Stake/Launch PAIR_FACTORY_ADDRESS" "$ACTUAL_LAUNCH_FACTORY" "$ACTU
 ACTUAL_STAKE_ROUTER=$(cast call "$STAKE_ADDRESS" "ROUTER_ADDRESS()(address)" --rpc-url "$RPC_URL" 2>/dev/null || echo "ERROR")
 verify_deployed "Stake ROUTER_ADDRESS" "$ACTUAL_STAKE_ROUTER" || ((FAILED+=1))
 
-# 3. LpExecutor.
-print_contract_header "3" "LpExecutor" "$LP_EXECUTOR_ADDRESS"
+# 2. LpExecutor.
+print_contract_header "2" "LpExecutor" "$LP_EXECUTOR_ADDRESS"
 verify_deployed_and_runtime "LpExecutor" "$LP_EXECUTOR_ADDRESS"
 
-ACTUAL_TARGET=$(cast call "$LP_EXECUTOR_ADDRESS" "ACTION_TARGET_ADDRESS()(address)" --rpc-url "$RPC_URL" 2>/dev/null || echo "ERROR")
-verify_value "actionTarget" "$ACTION_TARGET_ADDRESS" "$ACTUAL_TARGET" || ((FAILED+=1))
 verify_executor_bindings "LpExecutor" "$LP_EXECUTOR_ADDRESS" "PAIR_FACTORY_ADDRESS:$ACTUAL_STAKE_FACTORY"
 
-# 4. GroupActionExecutor.
-print_contract_header "4" "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS"
+# 3. GroupActionExecutor.
+print_contract_header "3" "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS"
 verify_deployed_and_runtime "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS" \
     "${GROUP_ACTION_LIBRARY_ARGS[@]}"
 
-ACTUAL_TARGET=$(cast call "$GROUP_ACTION_EXECUTOR_ADDRESS" "ACTION_TARGET_ADDRESS()(address)" --rpc-url "$RPC_URL" 2>/dev/null || echo "ERROR")
-verify_value "actionTarget" "$ACTION_TARGET_ADDRESS" "$ACTUAL_TARGET" || ((FAILED+=1))
-verify_executor_bindings "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS" "VOTE_ADDRESS:$VOTE_ADDRESS"
+verify_executor_bindings "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS"
 
-# 5. GroupServiceExecutor.
-print_contract_header "5" "GroupServiceExecutor" "$GROUP_SERVICE_EXECUTOR_ADDRESS"
+# 4. GroupServiceExecutor.
+print_contract_header "4" "GroupServiceExecutor" "$GROUP_SERVICE_EXECUTOR_ADDRESS"
 verify_deployed_and_runtime "GroupServiceExecutor" "$GROUP_SERVICE_EXECUTOR_ADDRESS" \
     "${GROUP_SERVICE_LIBRARY_ARGS[@]}"
 
-ACTUAL_TARGET=$(cast call "$GROUP_SERVICE_EXECUTOR_ADDRESS" "ACTION_TARGET_ADDRESS()(address)" --rpc-url "$RPC_URL" 2>/dev/null || echo "ERROR")
-verify_value "actionTarget" "$ACTION_TARGET_ADDRESS" "$ACTUAL_TARGET" || ((FAILED+=1))
 verify_executor_bindings "GroupServiceExecutor" "$GROUP_SERVICE_EXECUTOR_ADDRESS" \
-    "LAUNCH_ADDRESS:$LAUNCH_ADDRESS" "MINT_ADDRESS:$MINT_ADDRESS"
+    "LAUNCH_ADDRESS:$LAUNCH_ADDRESS"
 
 ACTUAL_GAE=$(cast call "$GROUP_SERVICE_EXECUTOR_ADDRESS" "GROUP_ACTION_EXECUTOR_ADDRESS()(address)" --rpc-url "$RPC_URL" 2>/dev/null || echo "ERROR")
 verify_value "groupActionExecutorAddress" "$GROUP_ACTION_EXECUTOR_ADDRESS" "$ACTUAL_GAE" || ((FAILED+=1))

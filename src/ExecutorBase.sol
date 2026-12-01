@@ -2,29 +2,33 @@
 pragma solidity =0.8.37;
 
 import {IMemberNFT} from "@core/interfaces/IMemberNFT.sol";
+import {IMint} from "@core/interfaces/IMint.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
 import {IStake} from "@core/interfaces/IStake.sol";
 import {IVote} from "@core/interfaces/IVote.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {IActionExecutor, IActionExecutorErrors} from "./interfaces/IActionExecutor.sol";
 import {IMemberRewardExecutor} from "./interfaces/IMemberRewardExecutor.sol";
-import {IActionTarget} from "./interfaces/IActionTarget.sol";
 import {ActionRoundAxis} from "./ActionRoundAxis.sol";
+import {ProposalReward} from "./ProposalReward.sol";
 
 abstract contract ExecutorBase is IActionExecutor, IMemberRewardExecutor, ReentrancyGuard {
     uint256 private constant MAX_MEMBER_REWARD_BATCH_SIZE = 4;
 
-    address public immutable ACTION_TARGET_ADDRESS;
+    address public immutable MINT_ADDRESS;
+    address public immutable SUBMIT_ADDRESS;
+    address public immutable override VOTE_ADDRESS;
     address public immutable STAKE_ADDRESS;
     address public immutable MEMBER_NFT_ADDRESS;
     address public immutable PHASE_ADDRESS;
 
     // forge-lint: disable-next-item(missing-zero-check)
-    constructor(address actionTargetAddress) {
-        ACTION_TARGET_ADDRESS = actionTargetAddress;
-        // Load-bearing: Stake is resolved through ActionTarget's Vote, so the executor trusts a single
-        // constructor input and cannot be wired to a Stake that disagrees with its ActionTarget.
-        STAKE_ADDRESS = IVote(IActionTarget(actionTargetAddress).VOTE_ADDRESS()).STAKE_ADDRESS();
+    constructor(address mintAddress) {
+        MINT_ADDRESS = mintAddress;
+        IMint mint = IMint(mintAddress);
+        SUBMIT_ADDRESS = mint.SUBMIT_ADDRESS();
+        VOTE_ADDRESS = mint.VOTE_ADDRESS();
+        STAKE_ADDRESS = IVote(VOTE_ADDRESS).STAKE_ADDRESS();
         MEMBER_NFT_ADDRESS = IStake(STAKE_ADDRESS).MEMBER_NFT_ADDRESS();
         PHASE_ADDRESS = IStake(STAKE_ADDRESS).PHASE_ADDRESS();
     }
@@ -37,9 +41,16 @@ abstract contract ExecutorBase is IActionExecutor, IMemberRewardExecutor, Reentr
         _;
     }
 
-    modifier onlyActionTarget() {
-        if (msg.sender != ACTION_TARGET_ADDRESS) {
-            revert IActionExecutorErrors.NotActionTarget(msg.sender);
+    modifier onlySubmit() {
+        if (msg.sender != SUBMIT_ADDRESS) {
+            revert IActionExecutorErrors.NotSubmit(msg.sender);
+        }
+        _;
+    }
+
+    modifier onlyVote() {
+        if (msg.sender != VOTE_ADDRESS) {
+            revert IActionExecutorErrors.NotVote(msg.sender);
         }
         _;
     }
@@ -50,7 +61,7 @@ abstract contract ExecutorBase is IActionExecutor, IMemberRewardExecutor, Reentr
         uint256 proposalId,
         uint256 submitterId,
         bytes calldata submitData
-    ) external virtual override onlyActionTarget {
+    ) external virtual override onlySubmit {
         (tokenAddress, round, proposalId, submitterId, submitData);
     }
 
@@ -158,6 +169,22 @@ abstract contract ExecutorBase is IActionExecutor, IMemberRewardExecutor, Reentr
     }
 
     function _mintRound() internal view virtual returns (uint256);
+
+    function _proposalReward(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId
+    ) internal view returns (uint256 amount, bool minted) {
+        return ProposalReward.settlement(MINT_ADDRESS, tokenAddress, round, actionId);
+    }
+
+    function _mintProposalReward(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId
+    ) internal returns (uint256 amount) {
+        return ProposalReward.mintIfNeeded(MINT_ADDRESS, tokenAddress, round, actionId);
+    }
 
     function _mintMemberReward(
         address tokenAddress,

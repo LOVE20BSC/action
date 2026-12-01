@@ -1,6 +1,6 @@
 # Action 合约部署指南
 
-Action 负责 `ActionTarget`、`LpExecutor`、`GroupActionExecutor`、`GroupServiceExecutor` 四类行动执行合约，依赖 `core`。部署前须先在目标网络按 `dex → core` 顺序完成被依赖方的部署与验收。
+Action 维护 `LpExecutor`、`GroupActionExecutor`、`GroupServiceExecutor` 三类提案执行合约，依赖 `core`。Proposal 直接绑定一个 Executor，由 Executor 自己维护业务状态和分阶段逻辑。部署前须先在目标网络按 `dex → core` 顺序完成被依赖方的部署与验收。
 
 ## 目录结构
 
@@ -8,8 +8,8 @@ Action 负责 `ActionTarget`、`LpExecutor`、`GroupActionExecutor`、`GroupServ
 script/
 ├── deploy/
 │   ├── one_click_deploy.sh        # 一键部署入口（纯编排，不载入任何环境文件）
-│   ├── 11_deploy.sh               # 合约部署与初始化（自载入部署输入）
-│   ├── 21_check.sh                # 部署与初始化正确性校验（自载入校验文件）
+│   ├── 11_deploy.sh               # 合约部署与地址记录（自载入部署输入）
+│   ├── 21_check.sh                # 部署正确性校验（自载入校验文件）
 │   ├── 31_verify.sh               # 合约开源验证（自载入网络、参数与地址文件）
 │   ├── DeployAction.s.sol         # Foundry 部署脚本
 │   └── README.md
@@ -19,14 +19,14 @@ script/
         ├── .account               # 账户与私密配置（已 gitignore）
         ├── network.params         # 网络参数
         ├── addresses.core.params  # core 已部署地址（跨库依赖，从 core 复制）
-        └── addresses.action.params # 本协议已部署地址（含 6 个链接库），部署成功后自动写入
+        └── addresses.action.params # 本协议已部署地址（3 个 Executor 与 6 个链接库，部署成功后自动写入）
 ```
 
 ## 部署前准备
 
 ### 1. 按依赖顺序部署被依赖方
 
-Action 的依赖从 core 的 `Mint`（`ActionTarget` 构造函数只收 Mint 并派生其余四个绑定）出发：`LpExecutor` / `GroupActionExecutor` 只收 ActionTarget，`GroupServiceExecutor` 只收 GroupActionExecutor；Stake 经 `ActionTarget.VOTE_ADDRESS()` → `Vote.STAKE_ADDRESS()` 反查后派生：
+Executor 的可信地址根来自 Core 的 `Mint` 与 `Stake`。`LpExecutor` 和 `GroupActionExecutor` 的构造函数接收 `Mint`，共享的 Executor 基类再从 `Mint` 及其派生合约读取 `SUBMIT_ADDRESS`、`VOTE_ADDRESS`、`STAKE_ADDRESS`、`MEMBER_NFT_ADDRESS`、`PHASE_ADDRESS`。`GroupServiceExecutor` 的构造函数接收 `GroupActionExecutor`，先读取它的 `MINT_ADDRESS()`，再构造同一组 Core 绑定。`Stake` 额外提供 `PAIR_FACTORY_ADDRESS()` 与 `LAUNCH_ADDRESS()`。
 
 ```bash
 # 1) dex（core 的依赖）：WETH / Factory / Router
@@ -42,7 +42,7 @@ cd core && ./script/deploy/one_click_deploy.sh anvil31337_dev
 
 ### 3. 配置账户信息
 
-创建 `script/network/<network>/.account`（此文件已被 .gitignore，且为必需文件）：
+创建 `script/network/<network>/.account`（此文件已被 `.gitignore` 忽略，且为必需文件）：
 
 ```bash
 KEYSTORE_ACCOUNT=anvil_account
@@ -51,29 +51,61 @@ KEYSTORE_PASSWORD=anvil
 ETHERSCAN_API_KEY=  # 实际开源验证时必填，本地跳过无需填写
 ```
 
-本地链与公共网络统一走 keystore 签名，不提供 `--unlocked` 回退。`KEYSTORE_PASSWORD` 非空时部署全程无交互；留空或未配时由 macOS `osascript` 弹窗读取。`one_click_deploy.sh` 入口把密码**只解析一次**（先重置、再读 `.account`、最后才交互）并导出给全部部署步骤，多模块仓库不会重复弹窗；单独运行某个部署步骤时，该步骤按 环境变量 → `.account` → 交互 自行解析。**入口不接受通过环境变量传密码**：`KEYSTORE_PASSWORD=xxx ./script/deploy/one_click_deploy.sh <net>` 里的值会被入口重置掉（有意为之，避免上次运行的残留密码被静默复用），非交互场景请把密码写进 `.account` 的 `KEYSTORE_PASSWORD`。非 macOS 环境没有 `osascript`，必须填写该项，脚本会在缺失时明确报错。
+本地链与公共网络统一走 keystore 签名，不提供 `--unlocked` 回退。`KEYSTORE_PASSWORD` 非空时部署全程无交互；留空或未配置时由 macOS `osascript` 弹窗读取。`one_click_deploy.sh` 入口把密码只解析一次（先重置、再读 `.account`、最后才交互）并导出给全部部署步骤，多模块仓库不会重复弹窗；单独运行某个部署步骤时，该步骤按环境变量、`.account`、交互的顺序自行解析。入口不接受通过环境变量传入密码，`KEYSTORE_PASSWORD=xxx ./script/deploy/one_click_deploy.sh <net>` 中的值会被入口重置，避免上次运行的残留密码被静默复用。非交互场景请把密码写进 `.account` 的 `KEYSTORE_PASSWORD`。非 macOS 环境没有 `osascript`，必须填写该项，脚本会在缺失时明确报错。
 
-密码不会出现在进程参数里：`11_deploy.sh` 把 `KEYSTORE_PASSWORD` 写入权限 600 的临时文件，用 `--password-file` 交给 forge，并在广播结束（或脚本退出）时删除。进程参数对本机所有用户可读，环境变量只对同一用户可读；而 `.account` 本身就是明文密码，同一用户已能直接读取，所以密码作为环境变量传递不增加泄露面。
+密码不会出现在进程参数里。`11_deploy.sh` 把 `KEYSTORE_PASSWORD` 写入权限 600 的临时文件，用 `--password-file` 交给 forge，并在广播结束或脚本退出时删除。进程参数对本机所有用户可读，环境变量只对同一用户可读；`.account` 本身就是明文密码，同一用户已能直接读取，因此密码作为环境变量传递不会扩大泄露面。
 
 ### 4. 构造参数与行动参数
 
-`ActionTarget` 只接收 Mint 地址；`LpExecutor` 和 `GroupActionExecutor` 只接收 ActionTarget；`GroupServiceExecutor` 只接收 GroupActionExecutor。其余协议地址从这些绑定推导。
+部署图如下：
 
-链群行动每轮只有最终最高票验证者，不配置候补开放时段。部署入口为 `DeployAction.run()`，不再需要 `action.params` 或 `GROUP_ACTION_SPLITS`。参与代币、质押数量、治理占比、最高扣罚比例等行动业务参数，在提案创建回调传入，规则见 [设计白皮书](../../docs/DESIGN_WHITEPAPER.md)。
+```solidity
+new LpExecutor(MINT_ADDRESS)
+new GroupActionExecutor(MINT_ADDRESS)
+new GroupServiceExecutor(GROUP_ACTION_EXECUTOR_ADDRESS)
+```
+
+上述地址在构造函数中固化为 immutable，部署后没有初始化入口。三个内置 Executor 可以复用共同实现与链接库，其他提案执行类型可以按自己的业务状态、参与方式和退出规则独立实现。链群行动每轮只有最终最高票验证者，不配置候补开放时段。部署入口为 `DeployAction.run()`，不需要 `action.params` 或 `GROUP_ACTION_SPLITS`。参与代币、质押数量、治理占比、最高扣罚比例等行动业务参数，在提案创建回调传入，规则见 [设计白皮书](../../docs/DESIGN_WHITEPAPER.md)。
 
 ## 设计约定：自包含步骤
 
-每个步骤脚本统一 `<step>.sh <network>` 一种调用形态，**自行加载自己需要的文件**，没有任何文件互相 source：
+每个步骤脚本统一使用 `<step>.sh <network>` 调用形式，自行加载自己需要的文件，步骤之间不 source 彼此的输入：
 
 | 步骤 | 自行载入的输入 |
 | --- | --- |
 | `11_deploy.sh` | `network.params`、`addresses.core.params`、`.account`；读取本次广播生成的 `broadcast/DeployAction.s.sol/<chain-id>/run-latest.json`；写入 `addresses.action.params` |
 | `21_check.sh` | `network.params`、`addresses.core.params`、`addresses.action.params`；存在时读取 `.account` 以支持私有 RPC；通过 `forge inspect` 读取本地构建产物，按 `immutableReferences` 回填链上 immutable 槽后做逐字节比对 |
-| `31_verify.sh` | `.account`、`network.params`、`verifier.params`、`addresses.core.params`、`addresses.action.params`（后两者用于回填 ActionTarget 与 Executor 构造参数） |
+| `31_verify.sh` | `.account`、`network.params`、`verifier.params`、`addresses.core.params`、`addresses.action.params`（后两者用于回填 Executor 构造参数与链接库地址） |
 
-入口 `one_click_deploy.sh` 只做编排：备份地址 → 依次跑三步 → 校验失败回滚。新增合约/模块时新建 `one_click_deploy_<x>.sh` 与自己的步骤脚本、参数文件，对现有文件零改动——各模块的部署输入互不要求存在，不会因别的模块参数变动而失败。
+入口 `one_click_deploy.sh` 只做编排，依次运行三步，并在部署后校验失败时恢复上一次地址记录。新增合约或模块时新建 `one_click_deploy_<x>.sh` 与自己的步骤脚本、参数文件，对现有文件零改动。各模块的部署输入互不要求存在，不会因别的模块参数变动而失败。
 
-`DeployAction.s.sol` 在广播前校验 `MINT_ADDRESS` 与 `STAKE_ADDRESS` 有代码，并交叉核对 Mint 派生的 `memberNFT/phase/vote/submit/launch`、Stake 派生的 `memberNFT/phase/vote/launch/pairFactory/router`、`Stake.launch == Mint.launch`、`Launch.pairFactory == Stake.pairFactory` 以及 Vote/Submit 的绑定，并把 Mint 的 `memberNFT/phase/vote/submit` 与 `addresses.core.params` 的同名记录逐项比对（Mint 自洽但与 core 地址记录不符同样在广播前失败）；缺失、地址无代码在广播前即失败，不会白广播行动合约。`11_deploy.sh` 只做文件、链、账户与密码编排，不重复这些校验。部署后 `_validateDeployment` 再核对四个合约的绑定关系；`21_check.sh` 独立复核，并直接读取 Stake 的派生 getter。
+`DeployAction.s.sol` 在广播前校验 `MINT_ADDRESS` 与 `STAKE_ADDRESS` 有代码，并核对以下绑定：
+
+- `Mint.MEMBER_NFT_ADDRESS()`、`Mint.PHASE_ADDRESS()`、`Mint.VOTE_ADDRESS()`、`Mint.SUBMIT_ADDRESS()` 与 `addresses.core.params` 的记录一致
+- `Stake.MEMBER_NFT_ADDRESS()`、`Stake.PHASE_ADDRESS()`、`Stake.VOTE_ADDRESS()` 与 Mint 派生图一致
+- `Stake.LAUNCH_ADDRESS()` 与 `Mint.LAUNCH_ADDRESS()` 一致，且 `Launch.PAIR_FACTORY_ADDRESS()` 与 `Stake.PAIR_FACTORY_ADDRESS()` 一致
+- `Vote.STAKE_ADDRESS()`、`Vote.SUBMIT_ADDRESS()`、`Vote.MEMBER_NFT_ADDRESS()`、`Vote.PHASE_ADDRESS()` 以及 `Submit.STAKE_ADDRESS()`、`Submit.MEMBER_NFT_ADDRESS()`、`Submit.PHASE_ADDRESS()` 与共享图一致
+
+缺失合约、地址无代码或任一派生关系不一致时，预检会在广播前失败。`11_deploy.sh` 只做文件、链、账户与密码编排，不重复这些校验。
+
+广播后 `_validateDeployment` 核对三个 Executor 的共享绑定：
+
+- `MINT_ADDRESS()`
+- `SUBMIT_ADDRESS()`
+- `VOTE_ADDRESS()`
+- `STAKE_ADDRESS()`
+- `MEMBER_NFT_ADDRESS()`
+- `PHASE_ADDRESS()`
+- `GroupServiceExecutor.GROUP_ACTION_EXECUTOR_ADDRESS()` 指向本次部署的 `GroupActionExecutor`
+
+`21_check.sh` 再独立读取链上状态，并额外核对：
+
+- `Stake` 的 `MEMBER_NFT_ADDRESS()`、`PHASE_ADDRESS()`、`VOTE_ADDRESS()`、`LAUNCH_ADDRESS()`、`PAIR_FACTORY_ADDRESS()`、`ROUTER_ADDRESS()`
+- `Launch.PAIR_FACTORY_ADDRESS()` 与 Stake 的配对工厂一致
+- 三个 Executor 的六个共享 getter
+- `LpExecutor.PAIR_FACTORY_ADDRESS()` 与 Stake 的配对工厂一致
+- `GroupServiceExecutor.LAUNCH_ADDRESS()` 与 Stake 的 Launch 一致
+- `GroupServiceExecutor.GROUP_ACTION_EXECUTOR_ADDRESS()` 指向本次部署的 `GroupActionExecutor`
 
 ## 部署流程
 
@@ -84,48 +116,57 @@ cd action
 ./script/deploy/one_click_deploy.sh anvil31337_dev
 ```
 
-该脚本依次调用下列单步骤脚本（各步骤只做自己那一步、互不调用、自行载入输入；单独执行见「分步部署」）：
+该脚本依次调用以下单步骤脚本：
 
-1. `11_deploy.sh` —— 自载入部署输入并调用 forge 部署初始化 4 个合约，原子写入地址；Foundry 自动以 CREATE2 部署的 6 个链接库地址从本次 broadcast 产物提取、核对后一并写入
-2. `21_check.sh` —— 自载入校验文件，校验部署与初始化结果
-3. `31_verify.sh` —— 自载入地址文件，对 4 个合约与 6 个链接库做合约开源验证；默认执行（需 `.account` 的 `ETHERSCAN_API_KEY`），只有 `verifier.params` 的 `VERIFY_SKIP_CHAIN_IDS` 列出的链才跳过
+1. `11_deploy.sh` 载入部署输入并调用 forge 直接部署 3 个 Executor。Foundry 自动以 CREATE2 部署的 6 个链接库地址从本次 broadcast 产物提取、核对后一并写入地址文件
+2. `21_check.sh` 载入校验文件，校验部署、绑定与运行时字节码
+3. `31_verify.sh` 载入地址文件，对 3 个 Executor 与 6 个链接库做合约开源验证。默认执行，只有 `verifier.params` 的 `VERIFY_SKIP_CHAIN_IDS` 列出的链才跳过
 
-链 ID、core 依赖地址、初始化绑定任一不一致，部署入口返回失败，并回滚到上一次已保存的地址（校验失败不覆盖旧地址）。网络名必填，缺参直接报错。广播前校验全部在 `DeployAction.s.sol` 内完成。
+链 ID、core 依赖地址、构造函数绑定或地址文件键集合任一不一致时，部署入口返回失败。`21_check.sh` 失败会恢复上一次已保存的地址文件，已经上链的广播无法撤销。若无旧地址文件，入口会删除本次新地址文件。广播后提取地址失败时，`11_deploy.sh` 保留部署日志并打印 broadcast 产物路径，便于手工恢复地址记录。
 
 ### 分步部署
 
-各步骤的输入文件各自明确（见「设计约定：自包含步骤」表），任一一步都可脱离入口单独执行：
+任一步骤都可脱离入口单独执行：
 
 ```bash
-# 部署与初始化
+# 部署并记录地址
 ./script/deploy/11_deploy.sh anvil31337_dev
 
-# 校验部署与初始化结果（自载入）
+# 校验部署、绑定与运行时字节码
 ./script/deploy/21_check.sh anvil31337_dev
 
 # 合约开源验证
 ./script/deploy/31_verify.sh anvil31337_dev
 ```
 
-`21_check.sh` 在 `addresses.action.params` 缺失或含旧版 `GROUP_RECIPIENTS_LIBRARY_ADDRESS` 时会提示运行一键部署。确认 `addresses.core.params` 对应目标链后，用当前版本的一键部署生成六个链接库的地址。
+`21_check.sh` 要求 `addresses.action.params` 的键集合恰好包含 3 个 Executor 地址与 6 个链接库地址。旧版地址键或缺失键会在任何链上校验前报出明确的键集合差异。
 
 ## 合约开源验证
 
-部署完成后，在 BSCScan 上验证合约：
+部署完成后，在区块浏览器验证合约：
 
 ```bash
 # 把 Etherscan API Key 填进 script/network/<network>/.account 的 ETHERSCAN_API_KEY
 ./script/deploy/31_verify.sh anvil31337_dev
 ```
 
-六个链接库没有构造函数参数，直接提交验证；`ActionTarget` 的构造函数只收 `Mint`，验证时用 `addresses.core.params` 的 `MINT_ADDRESS` 回填 `--constructor-args`。`LpExecutor` / `GroupActionExecutor` 的构造函数收 ActionTarget，`GroupServiceExecutor` 收 GroupActionExecutor；验证时由 `31_verify.sh` 用 `cast abi-encode` 回填 `--constructor-args`（另依赖 `addresses.action.params` 的 `ACTION_TARGET_ADDRESS`、`GROUP_ACTION_EXECUTOR_ADDRESS`），编码失败在任何验证请求之前中止。`GroupActionExecutor` 与 `GroupServiceExecutor` 的运行时字节码内嵌链接库地址，验证时按 `addresses.action.params` 里的库地址传 `--libraries`；不传会让 standard-json 的 `settings.libraries` 为空，链上字节码无法匹配。链接库本身也逐一提交验证。使用 Etherscan V2 API Key；缺少 Key 或任何一份合约/库验证失败均返回非零；链列在 `verifier.params` 的 `VERIFY_SKIP_CHAIN_IDS` 时跳过并返回 0（`ETHERSCAN_VERIFIER_URL` 决定端点，`56`/`97` 不允许进跳过名单）。`ETHERSCAN_API_KEY` 是 `.account` 的一个键，只从文件取值——步骤脚本载入该文件时文件值（包括空值）覆盖调用方的同名环境变量，所以 `ETHERSCAN_API_KEY=xxx ./31_verify.sh` 不生效。
+`31_verify.sh` 用以下构造参数编码：
+
+| 合约 | 构造参数 |
+| --- | --- |
+| `LpExecutor` | `MINT_ADDRESS` |
+| `GroupActionExecutor` | `MINT_ADDRESS` |
+| `GroupServiceExecutor` | `GROUP_ACTION_EXECUTOR_ADDRESS` |
+
+`GroupActionExecutor` 的运行时字节码内嵌 4 个 GroupAction 链接库地址，`GroupServiceExecutor` 内嵌 2 个 GroupService 链接库地址。验证时脚本从 `addresses.action.params` 读取对应地址，并为每个库传一次 `--libraries`。缺少任一地址、地址格式错误或构造参数编码失败，脚本都会在任何验证请求之前中止。6 个链接库没有构造函数参数，也由脚本逐一提交验证。
+
+使用 Etherscan V2 API Key。缺少 Key 或任何一份合约、库验证失败均返回非零。链列在 `verifier.params` 的 `VERIFY_SKIP_CHAIN_IDS` 时跳过并返回 0（`ETHERSCAN_VERIFIER_URL` 决定端点，`56` 与 `97` 不允许进入跳过名单）。`ETHERSCAN_API_KEY` 只从 `.account` 取值，步骤脚本载入该文件时文件值会覆盖调用方的同名环境变量，因此 `ETHERSCAN_API_KEY=xxx ./31_verify.sh` 不生效。
 
 ## 部署输出
 
 部署成功后，合约地址自动写入 `script/network/<network>/addresses.action.params`：
 
 ```bash
-ACTION_TARGET_ADDRESS=0x...
 LP_EXECUTOR_ADDRESS=0x...
 GROUP_ACTION_EXECUTOR_ADDRESS=0x...
 GROUP_SERVICE_EXECUTOR_ADDRESS=0x...
@@ -137,30 +178,30 @@ GROUP_SERVICE_MEMBER_REWARDS_LIBRARY_ADDRESS=0x...
 GROUP_SERVICE_RECIPIENTS_LIBRARY_ADDRESS=0x...
 ```
 
-后 6 项是 `GroupActionExecutor` / `GroupServiceExecutor` 通过 `delegatecall` 调用的外部库，由 Foundry 在广播阶段自动以 CREATE2 部署。它们不在部署日志中，`11_deploy.sh` 从本次运行写出的 `broadcast/DeployAction.s.sol/<chain-id>/run-latest.json` 的 `libraries` 字段提取；产物须由本次运行生成，且回填的 Executor 地址须与部署日志一致，缺项、过期或不一致时不写地址文件。这些校验都在广播之后：此时合约已经上链，脚本会保留部署日志并打印日志与 broadcast 产物路径，便于人工恢复地址记录。
+后 6 项是 `GroupActionExecutor` 与 `GroupServiceExecutor` 通过 `delegatecall` 调用的外部库，由 Foundry 在广播阶段自动以 CREATE2 部署。它们通常不出现在部署摘要中，`11_deploy.sh` 从本次运行写出的 `broadcast/DeployAction.s.sol/<chain-id>/run-latest.json` 的 `libraries` 字段提取。broadcast 产物须由本次运行生成，Executor 返回值须与部署摘要一致，6 个库须完整且无额外条目；任一检查失败时不写入地址文件。
 
-`DeployAction.s.sol` 的部署顺序：`ActionTarget`（构造函数从 Mint 派生四个绑定）→ `LpExecutor` / `GroupActionExecutor`（构造函数只收 ActionTarget，其余地址从 ActionTarget→Vote→Stake 派生）→ `GroupServiceExecutor`（构造函数只收 GroupActionExecutor，ActionTarget 从它反查）。三个 Executor 的协议地址全部在构造函数里固化为 immutable，没有额外的初始化步骤。
+`DeployAction.s.sol` 的部署顺序为 `LpExecutor(MINT_ADDRESS)` → `GroupActionExecutor(MINT_ADDRESS)` → `GroupServiceExecutor(GROUP_ACTION_EXECUTOR_ADDRESS)`。三个 Executor 的协议地址全部在构造函数中固化为 immutable，没有额外的初始化步骤。
 
-## 校验内容（21_check.sh）
+## 校验内容
 
-只读链上状态（`forge inspect` 会在本地编译并刷新 `out`/`cache`，不写地址文件）：
+`21_check.sh` 只读链上状态并核对本地构建产物。`forge inspect` 会在本地编译并刷新 `out` 与 `cache`，但不会写地址文件。
 
-- 4 个合约均已部署（`cast code` 非空）、运行时代码与构建产物在 immutable 槽回填后逐字节一致；四个合约的依赖均由构造函数固化，不存在初始化入口
-- `ActionTarget` 的 `MINT_ADDRESS / VOTE_ADDRESS / SUBMIT_ADDRESS / MEMBER_NFT_ADDRESS / PHASE_ADDRESS` 与 core 地址一致
-- 三个 Executor 的 `ACTION_TARGET_ADDRESS()`、`STAKE_ADDRESS()`、`MEMBER_NFT_ADDRESS()`、`PHASE_ADDRESS()` 与 core 地址一致；`LpExecutor.PAIR_FACTORY_ADDRESS()`、`GroupActionExecutor.VOTE_ADDRESS()`、`GroupServiceExecutor.LAUNCH_ADDRESS()`/`MINT_ADDRESS()` 与派生源一致；`GroupServiceExecutor.GROUP_ACTION_EXECUTOR_ADDRESS()` 指向本次部署的 `GroupActionExecutor`
-- 6 个链接库地址均已入账、链上有代码，且运行时字节码与构建产物一致（库的 runtime 内嵌自身地址，比对时按入账地址替换该处）；两个 Executor 的比对按入账地址传 `--libraries`（地址文件键集合必须恰好是 4 个合约 + 6 个库）
+- 3 个 Executor 均已部署（`cast code` 非空），运行时代码与构建产物在 immutable 槽回填后逐字节一致
+- Stake 的 `MEMBER_NFT_ADDRESS()`、`PHASE_ADDRESS()`、`VOTE_ADDRESS()`、`LAUNCH_ADDRESS()` 与 core 地址记录一致
+- Stake 的 `PAIR_FACTORY_ADDRESS()`、`ROUTER_ADDRESS()` 有代码，且 `Launch.PAIR_FACTORY_ADDRESS()` 与 Stake 的配对工厂一致
+- 6 个链接库地址均已入账、链上有代码，运行时字节码与构建产物一致
+- `GroupActionExecutor` 与 `GroupServiceExecutor` 的运行时比对分别使用 4 个与 2 个入账库地址
+- 地址文件键集合恰好是 3 个 Executor 与 6 个链接库
 
-部署后若修改过源码，`forge inspect` 会用当前产物比对，校验会失败——这是预期结果（链上代码与工作区源码不符），不是部署缺陷。
-
-Executor 的 `Stake` 派生依赖在构造时固化为 immutable；部署前由 `DeployAction` 用 `Stake` 的 getter 与 Mint 的派生图交叉核对，部署后由 21_check 回读 `STAKE_ADDRESS()`/`MEMBER_NFT_ADDRESS()`/`PHASE_ADDRESS()`，并直接读取 `Stake` 的 `memberNFT/phase/vote/launch/pairFactory/router` 与 core 地址文件比对。`GroupServiceExecutor -> GroupActionExecutor` 的绑定通过 getter 由 21_check 复核。core 侧重建后重新部署 action 即可刷新绑定。
+部署后若修改过源码，`forge inspect` 会用当前产物比对，校验会失败。这时链上代码与工作区源码不一致，需要重新构建并确认是否重新部署。
 
 ## 安全注意事项
 
-1. **敏感文件**: `.account` 已被 `.gitignore`，内含 Keystore 名称、账户地址与可选密码，绝不提交到仓库
-2. **凭据传递**: 密码经权限 600 的临时文件传给 forge（`--password-file`），不进进程参数——进程参数对本机所有用户可读；作为环境变量传递只对同一用户可见，与 `.account` 明文同级
-3. **私钥管理**: 生产环境建议使用硬件钱包或 Keystore
-4. **参数检查**: 部署前核对 core 地址与网络；行动业务参数在提案创建时配置
-5. **测试先行**: 生产部署前先在测试网完整测试流程
+1. **敏感文件**：`.account` 已被 `.gitignore` 忽略，内含 Keystore 名称、账户地址与可选密码，绝不提交到仓库
+2. **凭据传递**：密码经权限 600 的临时文件传给 forge（`--password-file`），不进入进程参数
+3. **私钥管理**：生产环境建议使用硬件钱包或 Keystore
+4. **参数检查**：部署前核对 core 地址与网络，行动业务参数在提案创建时配置
+5. **测试先行**：生产部署前先在测试网完整测试部署、校验、开源验证与提案执行流程
 
 ## 本地回归
 

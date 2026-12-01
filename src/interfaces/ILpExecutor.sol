@@ -75,6 +75,30 @@ interface ILpExecutor is IActionExecutor, IMemberRewardExecutor, ILpExecutorErro
     function govRatioMultiplier(address tokenAddress, uint256 actionId) external view returns (uint256);
     function minGovRatio(address tokenAddress, uint256 actionId) external view returns (uint256);
 
+    function exit(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 memberId
+    ) external;
+
+    function joinedAmountByActionId(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId
+    ) external view returns (uint256 amount);
+
+    function joinedAmountByMemberId(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 memberId
+    ) external view returns (uint256 amount);
+
+    function joinTokenAddress(
+        address tokenAddress,
+        uint256 actionId
+    ) external view returns (address joinedTokenAddress);
+
     function join(
         address tokenAddress,
         uint256 actionId,

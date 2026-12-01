@@ -310,7 +310,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
 
     function testJoinTokenWithoutTotalSupplyIsRejected() external {
         bytes memory wrongToken = _targetDataWith(address(0xdead), 0, 0, 0, 0);
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(
             abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidJoinTokenAddress.selector, address(0xdead))
         );
@@ -328,41 +328,41 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         require(executor.verifierPunishmentRatio(address(token), ACTION_ID) == 9e17, "other action ratio unchanged");
 
         params.verifierPunishmentRatio = 0;
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidVerifierPunishmentRatio.selector, 0));
         executor.onProposalCreated(address(token), 23, abi.encode(params));
 
         params.verifierPunishmentRatio = PRECISION;
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidVerifierPunishmentRatio.selector, PRECISION));
         executor.onProposalCreated(address(token), 23, abi.encode(params));
 
         params.verifierPunishmentRatio = PRECISION + 1;
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidVerifierPunishmentRatio.selector, PRECISION + 1));
         executor.onProposalCreated(address(token), 24, abi.encode(params));
     }
 
     function testOnProposalCreatedReverts() external {
         bytes memory creationData = _targetData();
-        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotActionTarget.selector, address(this)));
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotSubmit.selector, address(this)));
         executor.onProposalCreated(address(token), ACTION_2, creationData);
 
         GroupActionCreationParams memory params = _groupCreationParams();
         params.joinTokenAddress = address(0);
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.ZeroJoinTokenAddress.selector));
         executor.onProposalCreated(address(token), ACTION_2, abi.encode(params));
 
         params = _groupCreationParams();
         params.maxJoinAmountRatio = PRECISION + 1;
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidMaxJoinAmountRatio.selector, PRECISION + 1));
         executor.onProposalCreated(address(token), ACTION_2, abi.encode(params));
 
         params = _groupCreationParams();
         params.activationMinGovRatio = PRECISION + 1;
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidActivationMinGovRatio.selector, PRECISION + 1));
         executor.onProposalCreated(address(token), ACTION_2, abi.encode(params));
 
@@ -371,7 +371,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         string[] memory descriptions = new string[](2);
         descriptions[0] = "a";
         descriptions[1] = "b";
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.VerificationInfoLengthMismatch.selector, 1, 2));
         executor.onProposalCreated(address(token), ACTION_2, _targetDataWithSchema(keys, descriptions));
 
@@ -381,7 +381,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
             tooManyKeys[i] = "k";
             tooManyDescriptions[i] = "d";
         }
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(
             abi.encodeWithSelector(IGroupActionManagerErrors.TooManyVerificationEntries.selector, 17, 16)
         );
@@ -393,7 +393,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         longKey[0] = string(new bytes(1025));
         string[] memory oneDescription = new string[](1);
         oneDescription[0] = "d";
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(
             abi.encodeWithSelector(IGroupActionManagerErrors.VerificationKeyTooLong.selector, 0, 1025, 1024)
         );
@@ -403,7 +403,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         oneKey[0] = "k";
         string[] memory longDescription = new string[](1);
         longDescription[0] = string(new bytes(1025));
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(
             abi.encodeWithSelector(IGroupActionManagerErrors.VerificationDescriptionTooLong.selector, 0, 1025, 1024)
         );
@@ -411,7 +411,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
     }
 
     function testOnProposalCreatedRejectsMalformedConfig() external {
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(
             abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidGroupActionCreationData.selector, 0)
         );
@@ -421,7 +421,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         assembly ("memory-safe") {
             mstore(truncatedData, sub(mload(truncatedData), 32))
         }
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(
             abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidGroupActionCreationData.selector, truncatedData.length)
         );
@@ -436,12 +436,12 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         bytes memory phaseError = abi.encodeWithSignature("PhaseUnavailable(uint256)", 5);
         vm.mockCallRevert(address(phase), readPhaseCall, phaseError);
 
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(phaseError);
         executor.onProposalCreated(address(token), ACTION_2, _targetData());
 
         vm.mockCallRevert(address(phase), readPhaseCall, "");
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         (bool success, bytes memory reason) = address(executor).call(createCall);
         require(!success && reason.length == 0, "empty dependency error preserved");
         require(executor.joinTokenAddress(address(token), ACTION_2) == address(0), "config rolled back");
@@ -454,12 +454,12 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         keys[2] = "proof";
         string[] memory descriptions = new string[](3);
 
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionManagerErrors.DuplicateVerificationKey.selector, 2, 0));
         executor.onProposalCreated(address(token), ACTION_2, _targetDataWithSchema(keys, descriptions));
 
         keys[2] = "";
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionManagerErrors.VerificationKeyEmpty.selector, 2));
         executor.onProposalCreated(address(token), ACTION_2, _targetDataWithSchema(keys, descriptions));
 

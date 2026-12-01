@@ -9,7 +9,9 @@ import {GroupServiceTestBase} from "./GroupServiceTestBase.sol";
 
 contract GroupServiceConstructorTest is GroupServiceTestBase {
     function testConstructorStoresAddressesAndDerivesDependencies() external view {
-        require(executor.ACTION_TARGET_ADDRESS() == address(actionTarget), "action target stored");
+        require(executor.MINT_ADDRESS() == address(mint), "mint stored");
+        require(executor.SUBMIT_ADDRESS() == address(submit), "submit derived");
+        require(executor.VOTE_ADDRESS() == mint.voteAddress(), "vote derived");
         require(executor.GROUP_ACTION_EXECUTOR_ADDRESS() == address(groupAction), "group action executor stored");
         // Derived dependencies are read back through the round getters: they
         // only answer when phaseAddress is wired.
@@ -85,7 +87,7 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
         uint256 providerIncentiveRatio = PRECISION / 5;
         bytes memory creationData = abi.encode(address(token), 0, PRECISION / 2, providerIncentiveRatio);
 
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         executor.onProposalCreated(address(token), SERVICE_ACTION_ID, creationData);
 
         (bool success, bytes memory returnData) = address(executor).staticcall(
@@ -98,16 +100,16 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
     function testOnProposalCreatedRejectsProviderRatioAboveOneHundredPercent() external {
         bytes memory creationData = abi.encode(address(token), 0, PRECISION / 2, PRECISION + 1);
         vm.expectRevert(abi.encodeWithSignature("InvalidProviderIncentiveRatio(uint256)", PRECISION + 1));
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         executor.onProposalCreated(address(token), SERVICE_ACTION_ID, creationData);
     }
 
     function testOnProposalCreatedAcceptsZeroAndFullProviderRatios() external {
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         executor.onProposalCreated(
             address(token), SERVICE_ACTION_ID, abi.encode(address(token), 0, PRECISION / 2, 0)
         );
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         executor.onProposalCreated(
             address(token), SERVICE_ACTION_ID + 1, abi.encode(address(token), 0, PRECISION / 2, PRECISION)
         );
@@ -232,30 +234,30 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
     function testOnProposalCreatedRejectsUnauthorizedCaller() external {
         _atPhase(CREATION_PHASE);
         vm.prank(address(0xBEEF));
-        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotActionTarget.selector, address(0xBEEF)));
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotSubmit.selector, address(0xBEEF)));
         executor.onProposalCreated(address(token), SERVICE_ACTION_ID, "");
     }
 
     function testOnProposalSubmittedChecksCallerOnly() external {
         vm.prank(address(0xBEEF));
-        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotActionTarget.selector, address(0xBEEF)));
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotSubmit.selector, address(0xBEEF)));
         executor.onProposalSubmitted(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID, "");
 
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         executor.onProposalSubmitted(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID, "");
     }
 
     function testOnProposalVotedChecksCallerAndData() external {
         bytes memory voteData = abi.encode(uint256(1));
         vm.prank(address(0xBEEF));
-        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotActionTarget.selector, address(0xBEEF)));
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotVote.selector, address(0xBEEF)));
         executor.onProposalVoted(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID, 1, voteData);
 
-        vm.prank(address(actionTarget));
+        vm.prank(address(mint.voteAddress()));
         vm.expectRevert(abi.encodeWithSelector(IGroupServiceExecutorErrors.UnexpectedVoteData.selector));
         executor.onProposalVoted(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID, 1, voteData);
 
-        vm.prank(address(actionTarget));
+        vm.prank(address(mint.voteAddress()));
         executor.onProposalVoted(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID, 1, "");
     }
 
@@ -265,7 +267,7 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
         bytes memory expectedRevert
     ) internal {
         _atPhase(CREATION_PHASE);
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(expectedRevert);
         executor.onProposalCreated(serviceTokenAddress, SERVICE_ACTION_ID, creationData);
     }

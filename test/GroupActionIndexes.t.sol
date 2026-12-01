@@ -33,9 +33,12 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         _join(MEMBER1_ID, 1e18, 0);
 
         // Relation 2: same token, second action.
+        vote.setVotesNum(address(token), 3, 1000e18);
+        vote.setVotesNumByProposalId(address(token), 3, ACTION_2, 1000e18);
         vote.setVotesNumByProposalId(address(token), 2, ACTION_2, 1000e18);
         _createActionWith(ACTION_2, _targetData());
         _activateGroupOn(address(token), ACTION_2, GROUP_ID);
+        _atPhase(4);
         _joinOn(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18);
 
         (address[] memory tokenAddresses, uint256 tokenTotal) =
@@ -44,13 +47,14 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
 
         // Relation 3: second token.
         token2 = new MockGroupActionToken();
-        vote.setVotesNum(address(token2), 2, 1000e18);
-        vote.setVotesNumByProposalId(address(token2), 2, ACTION_3, 1000e18);
+        vote.setVotesNum(address(token2), 4, 1000e18);
+        vote.setVotesNumByProposalId(address(token2), 4, ACTION_3, 1000e18);
         token2.mint(GROUP_OWNER, ACTIVATION_STAKE);
         vm.prank(GROUP_OWNER);
         token2.approve(address(executor), type(uint256).max);
         _createActionOn(address(token2), ACTION_3, _targetDataWith(address(joinToken), ACTIVATION_STAKE, PRECISION, 0, VERIFIER_STAKE));
         _activateGroupOn(address(token2), ACTION_3, GROUP_ID);
+        _atPhase(5);
         _joinOn(address(token2), ACTION_3, GROUP_ID, MEMBER1_ID, 1e18);
 
         (tokenAddresses, tokenTotal) = executor.joinedTokenAddressesByGroupIdByMemberId(GROUP_ID, MEMBER1_ID, 0, 10, false);
@@ -135,9 +139,12 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
     function testMemberIndexAcrossGroups() external {
         _openJoinPhase();
         memberNFT.setOwner(GROUP_B_ID, GROUP_OWNER);
-        vote.setVotesNumByProposalId(address(token), 2, ACTION_2, 1000e18);
+        vote.setVotesNum(address(token), 3, 1000e18);
+        vote.setVotesNumByProposalId(address(token), 3, ACTION_ID, 1000e18);
+        vote.setVotesNumByProposalId(address(token), 3, ACTION_2, 1000e18);
         _createActionWith(ACTION_2, _targetData());
         _activateGroupOn(address(token), ACTION_2, GROUP_B_ID);
+        _atPhase(4);
 
         _fundJoinTokenFor(MEMBER1, 100e18);
         _join(MEMBER1_ID, 1e18, 0);

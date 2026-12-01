@@ -27,28 +27,42 @@ contract DeployActionHarness is DeployAction {
 }
 
 contract MockGroupServiceExecutor {
-    address public actionTargetAddress;
+    address public mintAddress;
+    address public submitAddress;
+    address public voteAddress;
     address public stakeAddress;
     address public memberNFTAddress;
     address public groupActionExecutorAddress;
     address public phaseAddress;
 
     function set(
-        address actionTarget_,
+        address mint_,
+        address submit_,
+        address vote_,
         address stake_,
         address memberNFT_,
         address groupActionExecutor_,
         address phase_
     ) external {
-        actionTargetAddress = actionTarget_;
+        mintAddress = mint_;
+        submitAddress = submit_;
+        voteAddress = vote_;
         stakeAddress = stake_;
         memberNFTAddress = memberNFT_;
         groupActionExecutorAddress = groupActionExecutor_;
         phaseAddress = phase_;
     }
 
-    function ACTION_TARGET_ADDRESS() external view returns (address) {
-        return actionTargetAddress;
+    function MINT_ADDRESS() external view returns (address) {
+        return mintAddress;
+    }
+
+    function SUBMIT_ADDRESS() external view returns (address) {
+        return submitAddress;
+    }
+
+    function VOTE_ADDRESS() external view returns (address) {
+        return voteAddress;
     }
 
     function STAKE_ADDRESS() external view returns (address) {
@@ -265,7 +279,6 @@ contract DeployActionTest is Test {
         DeployAction.ActionConfig memory config = _validConfig();
         DeployAction.DeploymentAddresses memory addrs =
             deployer.deployForTest(config.mint, config.stake);
-        require(addrs.actionTarget != address(0), "action target deployed");
         require(addrs.lpExecutor != address(0), "lp executor deployed");
         require(addrs.groupActionExecutor != address(0), "group action executor deployed");
         require(addrs.groupServiceExecutor != address(0), "group service executor deployed");
@@ -278,7 +291,9 @@ contract DeployActionTest is Test {
 
         MockGroupServiceExecutor mismatched = new MockGroupServiceExecutor();
         mismatched.set(
-            addrs.actionTarget,
+            config.mint,
+            MockMint(config.mint).SUBMIT_ADDRESS(),
+            MockMint(config.mint).VOTE_ADDRESS(),
             config.stake,
             MockMint(config.mint).MEMBER_NFT_ADDRESS(),
             addrs.groupActionExecutor,

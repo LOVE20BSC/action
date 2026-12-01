@@ -7,19 +7,21 @@ import {IMemberRewardExecutor, MemberRewardStatus} from "../src/interfaces/IMemb
 import {ILpExecutorErrors} from "../src/interfaces/ILpExecutor.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {
-    MockLpActionTarget,
     MockLpMemberNFT,
     MockLpPhase,
     MockRevertingPair,
     MockRevertingPairFactory,
     MockRevertingPairToken1
 } from "./mocks/LpExecutorMocks.sol";
+import {MockMint} from "./mocks/MockMint.sol";
 import {MockUniswapV2Factory, MockUniswapV2Pair} from "./mocks/UniswapV2Mocks.sol";
 import {LpExecutorTestBase} from "./LpExecutorTestBase.sol";
 
 contract LpExecutorTest is LpExecutorTestBase {
     function testConstructorDerivesDependenciesFromStake() external {
-        require(lpExecutor.ACTION_TARGET_ADDRESS() == address(actionTarget), "action target bound");
+        require(lpExecutor.MINT_ADDRESS() == address(mint), "mint bound");
+        require(lpExecutor.SUBMIT_ADDRESS() == address(submit), "submit bound");
+        require(lpExecutor.VOTE_ADDRESS() == address(vote), "vote bound");
         require(lpExecutor.MEMBER_NFT_ADDRESS() == address(memberNFT), "member nft bound");
         require(lpExecutor.PHASE_ADDRESS() == address(phase), "phase bound");
         require(lpExecutor.STAKE_ADDRESS() == address(stake), "stake bound");
@@ -28,16 +30,25 @@ contract LpExecutorTest is LpExecutorTestBase {
         MockLpPhase otherPhase = new MockLpPhase();
         otherPhase.setCurrentPhase(7);
         stake.setPhaseAddress(address(otherPhase));
-        LpExecutor freshPhase = new LpExecutor(address(actionTarget));
+        LpExecutor freshPhase = new LpExecutor(address(mint));
         require(freshPhase.currentJoinRound() == 6, "phase derived from stake");
         stake.setPhaseAddress(address(phase));
 
         MockLpMemberNFT otherMemberNFT = new MockLpMemberNFT();
         otherMemberNFT.setOwner(1, MEMBER2);
         stake.setMemberNFTAddress(address(otherMemberNFT));
-        LpExecutor freshMemberNFT = new LpExecutor(address(actionTarget));
-        vm.prank(address(actionTarget));
-        freshMemberNFT.onProposalCreated(address(token), ACTION_ID, _targetData());
+        LpExecutor freshMemberNFT = new LpExecutor(address(mint));
+        uint256 savedBlock = vm.getBlockNumber();
+        phase.setCurrentPhase(CREATION_PHASE);
+        vm.roll(CREATION_PHASE * PHASE_BLOCKS);
+        vm.prank(address(submit));
+        freshMemberNFT.onProposalCreated(
+            address(token),
+            ACTION_ID,
+            _targetDataWithConfig(GOV_RATIO_MULTIPLIER, MIN_GOV_RATIO, address(joinToken))
+        );
+        phase.setCurrentPhase(3);
+        vm.roll(savedBlock);
         vm.prank(MEMBER2);
         joinToken.approve(address(freshMemberNFT), type(uint256).max);
         vm.prank(MEMBER2);
@@ -50,8 +61,8 @@ contract LpExecutorTest is LpExecutorTestBase {
 
         MockUniswapV2Factory emptyFactory = new MockUniswapV2Factory();
         stake.setPairFactoryAddress(address(emptyFactory));
-        LpExecutor freshFactory = new LpExecutor(address(actionTarget));
-        vm.prank(address(actionTarget));
+        LpExecutor freshFactory = new LpExecutor(address(mint));
+        vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(ILpExecutorErrors.InvalidJoinTokenFactory.selector, address(joinToken), address(emptyFactory)));
         freshFactory.onProposalCreated(address(token), ACTION_ID, _targetData());
         stake.setPairFactoryAddress(address(factory));
@@ -69,9 +80,9 @@ contract LpExecutorTest is LpExecutorTestBase {
         require(lpExecutor.minGovRatio(address(token), ACTION_ID) == MIN_GOV_RATIO, "min ratio stored");
     }
 
-    function testCreateRejectsNonActionTargetCaller() external {
+    function testCreateRejectsNonSubmitCaller() external {
         vm.prank(OUTSIDER);
-        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotActionTarget.selector, OUTSIDER));
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotSubmit.selector, OUTSIDER));
         lpExecutor.onProposalCreated(address(token), SECOND_ACTION_ID, "");
     }
 
@@ -79,7 +90,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         uint256[5] memory lengths = [uint256(0), 64, 95, 97, 128];
         for (uint256 i; i < lengths.length; ++i) {
             bytes memory creationData = new bytes(lengths[i]);
-            vm.prank(address(actionTarget));
+            vm.prank(address(submit));
             vm.expectRevert(abi.encodeWithSelector(ILpExecutorErrors.InvalidCreationDataLength.selector, lengths[i], 96));
             lpExecutor.onProposalCreated(address(token), SECOND_ACTION_ID, creationData);
         }
@@ -89,7 +100,7 @@ contract LpExecutorTest is LpExecutorTestBase {
     function testCreateRejectsInvalidAddressEncoding() external {
         uint256 invalidTokenWord = (uint256(1) << 160) | uint160(address(joinToken));
         bytes memory creationData = abi.encode(invalidTokenWord, GOV_RATIO_MULTIPLIER, MIN_GOV_RATIO);
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(ILpExecutorErrors.InvalidCreationDataEncoding.selector));
         lpExecutor.onProposalCreated(address(token), SECOND_ACTION_ID, creationData);
         require(lpExecutor.joinTokenAddress(address(token), SECOND_ACTION_ID) == address(0), "nothing stored");
@@ -97,7 +108,7 @@ contract LpExecutorTest is LpExecutorTestBase {
 
     function testCreateRejectsZeroJoinToken() external {
         bytes memory targetData = _targetDataWithConfig(GOV_RATIO_MULTIPLIER, MIN_GOV_RATIO, address(0));
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(ILpExecutorErrors.ZeroJoinTokenAddress.selector));
         lpExecutor.onProposalCreated(address(token), SECOND_ACTION_ID, targetData);
     }
@@ -113,7 +124,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         ];
         for (uint256 i = 0; i < joinTokens.length; i++) {
             bytes memory targetData = _targetDataWithConfig(GOV_RATIO_MULTIPLIER, MIN_GOV_RATIO, joinTokens[i]);
-            vm.prank(address(actionTarget));
+            vm.prank(address(submit));
             vm.expectRevert(
                 abi.encodeWithSelector(
                     ILpExecutorErrors.InvalidJoinTokenFactory.selector, joinTokens[i], address(factory)
@@ -126,8 +137,8 @@ contract LpExecutorTest is LpExecutorTestBase {
     function testCreateRejectsRevertingFactory() external {
         address revertingFactory = address(new MockRevertingPairFactory());
         stake.setPairFactoryAddress(revertingFactory);
-        LpExecutor freshReverting = new LpExecutor(address(actionTarget));
-        vm.prank(address(actionTarget));
+        LpExecutor freshReverting = new LpExecutor(address(mint));
+        vm.prank(address(submit));
         vm.expectRevert(
             abi.encodeWithSelector(
                 ILpExecutorErrors.InvalidJoinTokenFactory.selector, address(joinToken), revertingFactory
@@ -145,14 +156,14 @@ contract LpExecutorTest is LpExecutorTestBase {
 
     function testCreateRejectsMinGovRatioAbovePrecision() external {
         bytes memory targetData = _targetDataWithConfig(GOV_RATIO_MULTIPLIER, PRECISION + 1, address(joinToken));
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(ILpExecutorErrors.InvalidMinGovRatio.selector, PRECISION + 1));
         lpExecutor.onProposalCreated(address(token), SECOND_ACTION_ID, targetData);
     }
 
     function testCreateAcceptsBoundaryConfigs() external {
         bytes memory targetData = _targetDataWithConfig(0, PRECISION, address(joinToken));
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         lpExecutor.onProposalCreated(address(token), SECOND_ACTION_ID, targetData);
         require(lpExecutor.govRatioMultiplier(address(token), SECOND_ACTION_ID) == 0, "zero multiplier");
         require(lpExecutor.minGovRatio(address(token), SECOND_ACTION_ID) == PRECISION, "full min ratio");
@@ -160,7 +171,7 @@ contract LpExecutorTest is LpExecutorTestBase {
 
     function testCreateRollsBackOnFailure() external {
         bytes memory targetData = _targetDataWithConfig(GOV_RATIO_MULTIPLIER, PRECISION + 1, address(joinToken));
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(ILpExecutorErrors.InvalidMinGovRatio.selector, PRECISION + 1));
         lpExecutor.onProposalCreated(address(token), SECOND_ACTION_ID, targetData);
 
@@ -181,24 +192,24 @@ contract LpExecutorTest is LpExecutorTestBase {
     }
 
     function testSubmittedCallbackGatesCaller() external {
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         lpExecutor.onProposalSubmitted(address(token), 3, ACTION_ID, 1, "");
 
         vm.prank(OUTSIDER);
-        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotActionTarget.selector, OUTSIDER));
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotSubmit.selector, OUTSIDER));
         lpExecutor.onProposalSubmitted(address(token), 3, ACTION_ID, 1, "");
     }
 
     function testVotedCallbackGatesCallerAndDataLength() external {
-        vm.prank(address(actionTarget));
+        vm.prank(address(vote));
         lpExecutor.onProposalVoted(address(token), 3, ACTION_ID, 1, 100, "");
 
-        vm.prank(address(actionTarget));
+        vm.prank(address(vote));
         vm.expectRevert(abi.encodeWithSelector(ILpExecutorErrors.UnexpectedVoteData.selector));
         lpExecutor.onProposalVoted(address(token), 3, ACTION_ID, 1, 100, abi.encode(uint256(1)));
 
         vm.prank(OUTSIDER);
-        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotActionTarget.selector, OUTSIDER));
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotVote.selector, OUTSIDER));
         lpExecutor.onProposalVoted(address(token), 3, ACTION_ID, 1, 100, abi.encode(uint256(1)));
     }
 
@@ -221,11 +232,10 @@ contract LpExecutorTest is LpExecutorTestBase {
         require(amounts.length == 1 && amounts[0] == 100e18, "join amount recorded");
 
         require(joinToken.balanceOf(address(lpExecutor)) - executorBefore == 100e18, "lp deposited");
-        require(actionTarget.registerCalls() == 1, "join state registered");
-        require(actionTarget.lastRegisterTokenAddress() == address(token), "token forwarded");
-        require(actionTarget.lastRegisterActionId() == ACTION_ID, "action forwarded");
-        require(actionTarget.lastRegisterMemberId() == 1, "member forwarded");
-        require(actionTarget.isJoined(address(token), ACTION_ID, 1), "target state joined");
+        require(
+            lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 1) == 100e18,
+            "local membership recorded"
+        );
     }
 
     function testJoinAccumulatesDeductionWithinRound() external {
@@ -299,7 +309,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         vm.prank(MEMBER2);
         vm.expectRevert(abi.encodeWithSelector(ILpExecutorErrors.InsufficientGovRatio.selector, 1e17, 99e15));
         lpExecutor.join(address(token), ACTION_ID, 2, 1e18);
-        require(actionTarget.isJoined(address(token), ACTION_ID, 2) == false, "not registered");
+        require(lpExecutor.joinedAmountByActionId(address(token), 2, ACTION_ID) == 2e18, "failed join not recorded");
     }
 
     function testJoinSecondSkipsGovCheck() external {
@@ -307,15 +317,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         stake.setGovPower(address(token), 1, 1);
         _join(1, 10e18);
         require(lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 1) == 20e18, "second join allowed");
-        require(actionTarget.registerCalls() == 1, "registered once");
-    }
-
-    function testJoinSkipsGovCheckForPreJoinedMember() external {
-        actionTarget.setJoined(address(token), ACTION_ID, 2, true);
-        stake.setGovPower(address(token), 2, 0);
-        _join(2, 1e18);
-        require(lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 2) == 1e18, "join allowed");
-        require(actionTarget.registerCalls() == 0, "already registered member");
+        require(lpExecutor.joinedAmountByActionId(address(token), 2, ACTION_ID) == 20e18, "total accumulated");
     }
 
     function testJoinZeroTotalGovPowerRequiresZeroMinRatio() external {
@@ -332,27 +334,29 @@ contract LpExecutorTest is LpExecutorTestBase {
         );
     }
 
-    function testJoinPropagatesRegisterFailureAndRollsBack() external {
-        actionTarget.setRevertRegister(true);
-        _atPhaseBlock(3, 3300);
-        uint256 memberBefore = joinToken.balanceOf(MEMBER1);
-
+    function testJoinRejectsCreationPhaseAndRetryWorksNextPhase() external {
+        _atPhase(CREATION_PHASE);
+        uint256 createdRound = phase.currentPhase();
         vm.prank(MEMBER1);
-        vm.expectRevert(abi.encodeWithSelector(MockLpActionTarget.RegisterJoinStateReverted.selector));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.JoinNotOpen.selector,
+                address(token),
+                ACTION_ID,
+                createdRound,
+                createdRound
+            )
+        );
         lpExecutor.join(address(token), ACTION_ID, 1, 100e18);
 
-        require(joinToken.balanceOf(MEMBER1) == memberBefore, "transfer rolled back");
-        require(lpExecutor.joinedAmountByActionId(address(token), 2, ACTION_ID) == 0, "total rolled back");
-        require(lpExecutor.deductionByRound(address(token), 2, ACTION_ID) == 0, "deduction rolled back");
-        (uint256 deduction, uint256[] memory blocks, uint256[] memory amounts) =
-            lpExecutor.deduction(address(token), 2, ACTION_ID, 1);
-        require(deduction == 0 && blocks.length == 0 && amounts.length == 0, "records rolled back");
-        require(actionTarget.isJoined(address(token), ACTION_ID, 1) == false, "target state untouched");
+        require(lpExecutor.joinedAmountByActionId(address(token), 1, ACTION_ID) == 0, "total rolled back");
+        _atPhase(3);
+        _join(1, 100e18);
+        require(lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 1) == 100e18, "next phase opens");
     }
 
-    function testJoinRejectsForeignActionEvenWhenAlreadyJoinedElsewhere() external {
+    function testJoinRejectsUncreatedAction() external {
         _atPhase(3);
-        actionTarget.setJoined(address(token), 999, 1, true);
 
         vm.prank(MEMBER1);
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.ActionNotCreated.selector, address(token), 999));
@@ -368,13 +372,21 @@ contract LpExecutorTest is LpExecutorTestBase {
         lpExecutor.join(address(token), ACTION_ID, 1, 100e18);
 
         require(lpExecutor.joinedAmountByActionId(address(token), 2, ACTION_ID) == 0, "ledger rolled back");
-        require(actionTarget.isJoined(address(token), ACTION_ID, 1) == false, "target rolled back");
+        require(lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 1) == 0, "member rolled back");
     }
 
     function testJoinRoundFollowsPhaseMapping() external {
         _atPhase(1);
         vm.prank(MEMBER1);
-        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, 1, 0));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.JoinNotOpen.selector,
+                address(token),
+                ACTION_ID,
+                1,
+                CREATION_PHASE
+            )
+        );
         lpExecutor.join(address(token), ACTION_ID, 1, 1e18);
 
         _atPhase(5);
@@ -416,7 +428,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         require(deduction == 24e18, "deduction scaled down");
         require(lpExecutor.deductionByRound(address(token), 2, ACTION_ID) == 24e18, "total deduction scaled");
         require(joinToken.balanceOf(MEMBER1) - memberBefore == 40e18, "part returned");
-        require(actionTarget.clearCalls() == 0, "partial withdraw keeps the join state");
+        require(lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 1) == 160e18, "membership retained");
     }
 
     function testWithdrawPartialKeepsJoinRecords() external {
@@ -452,8 +464,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         (uint256 deduction, uint256[] memory blocks, uint256[] memory amounts) =
             lpExecutor.deduction(address(token), 2, ACTION_ID, 1);
         require(deduction == 0 && blocks.length == 0 && amounts.length == 0, "records cleared");
-        require(actionTarget.clearCalls() == 1, "join state cleared");
-        require(actionTarget.isJoined(address(token), ACTION_ID, 1) == false, "target cleared");
+        require(lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 1) == 0, "membership cleared");
     }
 
     function testWithdrawFullAfterDeductionTakesRemainder() external {
@@ -519,22 +530,6 @@ contract LpExecutorTest is LpExecutorTestBase {
         lpExecutor.withdraw(address(token), ACTION_ID, 1, 1);
     }
 
-    function testWithdrawPropagatesClearFailureAndRollsBack() external {
-        _atPhaseBlock(3, 3300);
-        _join(1, 100e18);
-        actionTarget.setRevertClear(true);
-
-        uint256 memberBefore = joinToken.balanceOf(MEMBER1);
-        vm.prank(MEMBER1);
-        vm.expectRevert(abi.encodeWithSelector(MockLpActionTarget.ClearJoinStateReverted.selector));
-        lpExecutor.withdraw(address(token), ACTION_ID, 1, 100e18);
-
-        require(joinToken.balanceOf(MEMBER1) == memberBefore, "transfer rolled back");
-        require(lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 1) == 100e18, "balance retained");
-        require(lpExecutor.deductionByRound(address(token), 2, ACTION_ID) == 30e18, "deduction retained");
-        require(actionTarget.isJoined(address(token), ACTION_ID, 1), "target state retained");
-    }
-
     function testExitReturnsBalanceAndClearsState() external {
         _atPhaseBlock(3, 3300);
         _join(1, 100e18);
@@ -549,7 +544,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         (uint256 deduction, uint256[] memory blocks, uint256[] memory amounts) =
             lpExecutor.deduction(address(token), 2, ACTION_ID, 1);
         require(deduction == 0 && blocks.length == 0 && amounts.length == 0, "records cleared");
-        require(actionTarget.clearCalls() == 1, "join state cleared");
+        require(lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 1) == 0, "membership cleared");
     }
 
     function testExitRequiresOwnerBeforeJoinedCheck() external {
@@ -587,14 +582,14 @@ contract LpExecutorTest is LpExecutorTestBase {
         lpExecutor.exit(address(token), ACTION_ID, 1);
     }
 
-    function testExitPropagatesClearFailureAndRollsBack() external {
+    function testExitTransferFailureRollsBack() external {
         _atPhaseBlock(3, 3300);
         _join(1, 100e18);
-        actionTarget.setRevertClear(true);
+        joinToken.setFailTransfer(true);
 
         uint256 memberBefore = joinToken.balanceOf(MEMBER1);
         vm.prank(MEMBER1);
-        vm.expectRevert(abi.encodeWithSelector(MockLpActionTarget.ClearJoinStateReverted.selector));
+        vm.expectRevert(abi.encodeWithSelector(SafeERC20.SafeERC20FailedOperation.selector, address(joinToken)));
         lpExecutor.exit(address(token), ACTION_ID, 1);
 
         require(joinToken.balanceOf(MEMBER1) == memberBefore, "transfer rolled back");
@@ -606,7 +601,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         _join(1, 100e18);
         _atPhase(4);
         _setActionReward(2, PROPOSAL_REWARD, false);
-        actionTarget.setMintReturnAmount(PROPOSAL_REWARD);
+        mint.setMintReturnAmount(PROPOSAL_REWARD);
         _fundExecutor(PROPOSAL_REWARD);
 
         uint256 memberBefore = token.balanceOf(MEMBER1);
@@ -616,10 +611,11 @@ contract LpExecutorTest is LpExecutorTestBase {
         require(burnAmount == 800e18, "theoretical minus mint burned");
         require(token.balanceOf(MEMBER1) - memberBefore == 200e18, "mint transferred");
         require(token.burnCalls() == 1 && token.lastBurnAmount() == 800e18, "burn called once");
-        require(actionTarget.mintRewardCalls() == 1, "action reward pulled once");
-        require(actionTarget.lastMintTokenAddress() == address(token), "token forwarded");
-        require(actionTarget.lastMintActionId() == ACTION_ID, "action forwarded");
-        require(actionTarget.lastMintRound() == 2, "round forwarded");
+        require(mint.mintRewardCalls() == 1, "proposal reward pulled once");
+        require(mint.lastMintTokenAddress() == address(token), "token forwarded");
+        require(mint.lastMintProposalId() == ACTION_ID, "action forwarded");
+        require(mint.lastMintRound() == 2, "round forwarded");
+        require(mint.lastMintRecipient() == address(lpExecutor), "executor is the recipient");
 
         (uint256 pending, uint256 recordedMint, MemberRewardStatus status) =
             lpExecutor.memberReward(address(token), 2, ACTION_ID, 1);
@@ -726,7 +722,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         _fundExecutor(500e18);
 
         (uint256 mintAmount, uint256 burnAmount) = _mintMemberReward(2, 1);
-        require(actionTarget.mintRewardCalls() == 0, "no pull after the action was minted");
+        require(mint.mintRewardCalls() == 0, "no pull after the action was minted");
         require(mintAmount == 100e18 && burnAmount == 400e18, "settled against the recorded amount");
     }
 
@@ -735,11 +731,11 @@ contract LpExecutorTest is LpExecutorTestBase {
         _join(1, 100e18);
         _atPhase(4);
         _setActionReward(2, 500e18, false);
-        actionTarget.setMintReturnAmount(700e18);
+        mint.setMintReturnAmount(700e18);
         _fundExecutor(700e18);
 
         (uint256 mintAmount, uint256 burnAmount) = _mintMemberReward(2, 1);
-        require(actionTarget.mintRewardCalls() == 1, "pull executed");
+        require(mint.mintRewardCalls() == 1, "pull executed");
         require(mintAmount == 140e18 && burnAmount == 560e18, "the pull return drives the split");
     }
 
@@ -757,7 +753,7 @@ contract LpExecutorTest is LpExecutorTestBase {
             )
         );
         lpExecutor.mintMemberReward(address(token), 2, ACTION_ID, 1);
-        require(actionTarget.mintRewardCalls() == 0, "no pull without effective participation");
+        require(mint.mintRewardCalls() == 0, "no pull without effective participation");
         (,, MemberRewardStatus status) = lpExecutor.memberReward(address(token), 2, ACTION_ID, 1);
         require(status == MemberRewardStatus.Unavailable, "no member reward without effective participation");
     }
@@ -794,7 +790,7 @@ contract LpExecutorTest is LpExecutorTestBase {
             )
         );
         lpExecutor.mintMemberReward(address(token), 2, ACTION_ID, 1);
-        require(actionTarget.mintRewardCalls() == 0, "no pull with zero reward");
+        require(mint.mintRewardCalls() == 0, "no pull with zero reward");
     }
 
     function testMintMemberRewardRejectsRoundsOutOfRange() external {
@@ -847,7 +843,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         _join(1, 100e18);
         _atPhase(4);
         _setActionReward(2, PROPOSAL_REWARD, false);
-        actionTarget.setMintReturnAmount(PROPOSAL_REWARD);
+        mint.setMintReturnAmount(PROPOSAL_REWARD);
         _fundExecutor(PROPOSAL_REWARD);
         _mintMemberReward(2, 1);
 
@@ -860,7 +856,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         );
         lpExecutor.mintMemberReward(address(token), 2, ACTION_ID, 1);
         require(token.balanceOf(MEMBER1) == memberBefore, "no second transfer");
-        require(actionTarget.mintRewardCalls() == 1, "no second pull");
+        require(mint.mintRewardCalls() == 1, "no second pull");
     }
 
     function testMintMemberRewardPropagatesPullFailureAndRollsBack() external {
@@ -868,10 +864,10 @@ contract LpExecutorTest is LpExecutorTestBase {
         _join(1, 100e18);
         _atPhase(4);
         _setActionReward(2, PROPOSAL_REWARD, false);
-        actionTarget.setRevertMint(true);
+        mint.setRevertMint(true);
 
         vm.prank(MEMBER1);
-        vm.expectRevert(abi.encodeWithSelector(MockLpActionTarget.MintActionRewardReverted.selector));
+        vm.expectRevert(abi.encodeWithSelector(MockMint.MintProposalRewardReverted.selector));
         lpExecutor.mintMemberReward(address(token), 2, ACTION_ID, 1);
 
         (,, MemberRewardStatus status) = lpExecutor.memberReward(address(token), 2, ACTION_ID, 1);
@@ -942,7 +938,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         (, uint256 cappedBurn,) = lpExecutor.rewardDetail(address(token), 2, ACTION_ID, 1);
         (, uint256 uncappedBurn,) = lpExecutor.rewardDetail(address(token), 2, SECOND_ACTION_ID, 1);
         require(cappedBurn == 800e18 && uncappedBurn == 0, "burns recorded by action");
-        require(actionTarget.mintRewardCalls() == 0, "no pulls for recorded rewards");
+        require(mint.mintRewardCalls() == 0, "no pulls for recorded rewards");
     }
 
     function testMintMemberRewardsBatchMintsSequentialRounds() external {
@@ -1115,7 +1111,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         _join(1, 100e18);
         _atPhase(4);
         _setActionReward(2, PROPOSAL_REWARD, false);
-        actionTarget.setMintReturnAmount(PROPOSAL_REWARD);
+        mint.setMintReturnAmount(PROPOSAL_REWARD);
         _fundExecutor(PROPOSAL_REWARD);
 
         (uint256 pendingMint, uint256 paid, MemberRewardStatus status) =

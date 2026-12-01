@@ -75,8 +75,6 @@ interface IGroupActionExecutor is
 
     function verifierPunishmentRatio(address tokenAddress, uint256 actionId) external view returns (uint256);
 
-    function VOTE_ADDRESS() external view returns (address);
-
     function currentVerifyRound() external view returns (uint256);
 
     function generatedActionRewardByGroupId(

@@ -1,0 +1,506 @@
+// SPDX-License-Identifier: MIT
+pragma solidity =0.8.37;
+
+import {Vm} from "@forge-std/Vm.sol";
+
+import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
+import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
+import {GroupActionCreationParams, IGroupActionExecutor} from "../../src/interfaces/IGroupActionExecutor.sol";
+import {GroupServiceCreationParams} from "../../src/interfaces/IGroupServiceExecutor.sol";
+import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
+import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
+import {MockProposalExecutor} from "../mocks/ProposalExecutorMocks.sol";
+import {MockUniswapV2Factory, MockUniswapV2Router} from "../mocks/UniswapV2Mocks.sol";
+
+import {Launch} from "@core/Launch.sol";
+import {LOVE20Token} from "@core/LOVE20Token.sol";
+import {MemberNFT} from "@core/MemberNFT.sol";
+import {Mint} from "@core/Mint.sol";
+import {Phase} from "@core/Phase.sol";
+import {Stake} from "@core/Stake.sol";
+import {Submit} from "@core/Submit.sol";
+import {Vote} from "@core/Vote.sol";
+import {LaunchInitParams} from "@core/interfaces/ILaunch.sol";
+import {IMintErrors, ProposalRewardStatus} from "@core/interfaces/IMint.sol";
+import {ExecutorMode, ProposalBody} from "@core/interfaces/ISubmit.sol";
+import {DexConfig} from "@core/interfaces/IStake.sol";
+
+abstract contract ExecutorCoreIntegrationFixture {
+    Vm internal constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+
+    uint256 internal constant PHASE_ORIGIN = 100;
+    uint256 internal constant BLOCKS_PER_PHASE = 1000;
+    uint256 internal constant ROLL_PAST_ROUND0 = 200;
+    uint256 internal constant STAKE_AMOUNT = 5000;
+    uint256 internal constant BOOST_AMOUNT = 100;
+    uint256 internal constant PROMISED_WAITING_PHASES = 1;
+    uint256 internal constant TOKEN_TRANSFER_AMOUNT = 10_000;
+
+    Phase internal phase;
+    MemberNFT internal memberNFT;
+    Mint internal mint;
+    Vote internal vote;
+    Submit internal submit;
+    Stake internal stake;
+    Launch internal launch;
+    MockProposalExecutor internal executor;
+    MockUniswapV2Factory internal factory;
+    MockUniswapV2Router internal router;
+    LOVE20Token internal rootToken;
+    LOVE20Token internal token;
+
+    address internal owner = address(this);
+    address internal distributor = address(0x9001);
+    address internal member1 = address(0x1001);
+    address internal member2 = address(0x1002);
+
+    function _setUpProtocol(uint256 submitMinRatio, uint256 proposalMinVoteRatio) internal {
+        phase = new Phase(PHASE_ORIGIN, BLOCKS_PER_PHASE, 3600, 10, 50);
+        factory = new MockUniswapV2Factory();
+        router = new MockUniswapV2Router();
+        rootToken = new LOVE20Token(
+            "RootCommunity", "ROOT", 1_000_000, 100_000_000, owner, owner, address(this)
+        );
+
+        uint256 nonce = vm.getNonce(address(this));
+        address predictedMemberNFT = vm.computeCreateAddress(address(this), nonce + 1);
+        address predictedVote = vm.computeCreateAddress(address(this), nonce + 4);
+        address predictedMint = vm.computeCreateAddress(address(this), nonce + 5);
+
+        launch = new Launch(
+            LaunchInitParams({
+                mintAddress: predictedMint,
+                memberNFTAddress: predictedMemberNFT,
+                rootParentTokenAddress: address(rootToken),
+                pairFactoryAddress: address(factory),
+                distributor: distributor,
+                launchCountThresholdRatio: 1e16,
+                maxLaunchCount: 1000,
+                tokenSymbolLength: 4,
+                launchAmount: 50_000,
+                maxSupply: 1_000_000,
+                name: "TestCommunity",
+                symbol: "TEST"
+            })
+        );
+        token = LOVE20Token(launch.FIRST_TOKEN_ADDRESS());
+
+        memberNFT = new MemberNFT(1e18, 4, 2, 20, address(token));
+        stake = new Stake(
+            address(phase),
+            address(memberNFT),
+            predictedVote,
+            address(launch),
+            DexConfig({
+                router: address(router),
+                pairFactory: address(factory),
+                swapFeeForLpRatio: 3_000_000_000_000_000,
+                swapFeeForProtocolRatio: 0
+            }),
+            1,
+            100,
+            3e15,
+            2,
+            5
+        );
+        submit = new Submit(address(phase), address(stake), address(memberNFT), submitMinRatio);
+        vote = new Vote(address(phase), address(stake), address(submit), address(memberNFT), predictedMint);
+        mint = new Mint(
+            address(phase),
+            address(vote),
+            address(submit),
+            address(launch),
+            address(memberNFT),
+            proposalMinVoteRatio,
+            1e17,
+            1e17
+        );
+        executor = new MockProposalExecutor(address(mint));
+
+        vm.roll(block.number + ROLL_PAST_ROUND0);
+        _setUpMembers();
+    }
+
+    function _setUpMembers() internal {
+        vm.prank(distributor);
+        token.transfer(member1, TOKEN_TRANSFER_AMOUNT);
+        vm.prank(distributor);
+        token.transfer(member2, TOKEN_TRANSFER_AMOUNT);
+        vm.prank(owner);
+        rootToken.transfer(member1, TOKEN_TRANSFER_AMOUNT);
+        vm.prank(owner);
+        rootToken.transfer(member2, TOKEN_TRANSFER_AMOUNT);
+
+        vm.startPrank(member1);
+        memberNFT.mint("Alice");
+        token.approve(address(stake), type(uint256).max);
+        rootToken.approve(address(stake), type(uint256).max);
+        stake.stakeLiquidity(
+            address(token),
+            STAKE_AMOUNT,
+            STAKE_AMOUNT,
+            PROMISED_WAITING_PHASES,
+            1,
+            type(uint256).max
+        );
+        stake.stakeBoost(
+            address(token),
+            BOOST_AMOUNT,
+            PROMISED_WAITING_PHASES,
+            1,
+            type(uint256).max
+        );
+        vm.stopPrank();
+
+        vm.startPrank(member2);
+        memberNFT.mint("Bob");
+        token.approve(address(stake), type(uint256).max);
+        rootToken.approve(address(stake), type(uint256).max);
+        stake.stakeLiquidity(
+            address(token),
+            STAKE_AMOUNT,
+            STAKE_AMOUNT,
+            PROMISED_WAITING_PHASES,
+            2,
+            type(uint256).max
+        );
+        stake.stakeBoost(
+            address(token),
+            BOOST_AMOUNT,
+            PROMISED_WAITING_PHASES,
+            2,
+            type(uint256).max
+        );
+        vm.stopPrank();
+    }
+
+    function _createActionProposal(uint256 memberId) internal returns (uint256 proposalId) {
+        return _submitActionProposal(memberId, "Action proposal", address(executor), "");
+    }
+
+    function _submitActionProposal(
+        uint256 memberId,
+        string memory title,
+        address proposalExecutor,
+        bytes memory creationData
+    ) internal returns (uint256 proposalId) {
+        address proposer = memberNFT.ownerOf(memberId);
+        vm.prank(proposer);
+        proposalId = submit.submitNewProposal(
+            address(token),
+            memberId,
+            ProposalBody({
+                title: title,
+                details: "details",
+                executor: proposalExecutor,
+                executorMode: ExecutorMode.Callback,
+                creationData: creationData
+            }),
+            ""
+        );
+    }
+
+    function _voteOne(
+        uint256 memberId,
+        uint256 proposalId,
+        uint256 votes,
+        bytes memory proposalVoteData
+    ) internal {
+        uint256[] memory proposalIds = new uint256[](1);
+        proposalIds[0] = proposalId;
+        uint256[] memory amounts = new uint256[](1);
+        amounts[0] = votes;
+        bytes[] memory voteData = new bytes[](1);
+        voteData[0] = proposalVoteData;
+        vm.prank(memberNFT.ownerOf(memberId));
+        vote.vote(address(token), memberId, proposalIds, amounts, voteData);
+    }
+
+    function _submitActionProposalExpectRevert(
+        uint256 memberId,
+        string memory title,
+        address proposalExecutor,
+        bytes memory creationData,
+        bytes4 expectedError
+    ) internal {
+        address proposer = memberNFT.ownerOf(memberId);
+        vm.prank(proposer);
+        vm.expectRevert(expectedError);
+        submit.submitNewProposal(
+            address(token),
+            memberId,
+            ProposalBody({
+                title: title,
+                details: "details",
+                executor: proposalExecutor,
+                executorMode: ExecutorMode.Callback,
+                creationData: creationData
+            }),
+            ""
+        );
+    }
+
+    function _voteOneExpectRevert(
+        uint256 memberId,
+        uint256 proposalId,
+        uint256 votes,
+        bytes memory proposalVoteData,
+        bytes4 expectedError
+    ) internal {
+        uint256[] memory proposalIds = new uint256[](1);
+        proposalIds[0] = proposalId;
+        uint256[] memory amounts = new uint256[](1);
+        amounts[0] = votes;
+        bytes[] memory voteData = new bytes[](1);
+        voteData[0] = proposalVoteData;
+        vm.prank(memberNFT.ownerOf(memberId));
+        vm.expectRevert(expectedError);
+        vote.vote(address(token), memberId, proposalIds, amounts, voteData);
+    }
+
+    function _proposalReward(
+        address tokenAddress,
+        uint256 round,
+        uint256 proposalId
+    ) internal view returns (uint256 amount, bool minted) {
+        ProposalRewardStatus status;
+        (amount, status) =
+            mint.proposalRewardSettlement(tokenAddress, round, proposalId);
+        if (status == ProposalRewardStatus.Burned) return (0, false);
+        return (amount, status == ProposalRewardStatus.Minted);
+    }
+
+    function _advancePhase() internal virtual {
+        vm.roll(block.number + BLOCKS_PER_PHASE);
+    }
+}
+
+contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
+    function setUp() public {
+        _setUpProtocol(5e16, 5e16);
+    }
+
+    function testLiveCoreCallbacksAndSingleMint() external {
+        bytes memory creationData = hex"1234";
+        uint256 proposalId =
+            _submitActionProposal(1, "Callback action", address(executor), creationData);
+
+        (address configuredExecutor, ExecutorMode mode) =
+            submit.proposalExecutor(address(token), proposalId);
+        require(configuredExecutor == address(executor), "executor stored");
+        require(mode == ExecutorMode.Callback, "callback mode stored");
+        require(executor.createdCalls() == 1, "created callback");
+        require(executor.submittedCalls() == 1, "submitted callback");
+        require(executor.lastCreationDataHash() == keccak256(creationData), "creation data forwarded");
+
+        bytes memory businessVoteData = abi.encode(uint256(42));
+        _voteOne(1, proposalId, 100, businessVoteData);
+        require(executor.votedCalls() == 1, "vote callback");
+        require(executor.lastVoteDataHash() == keccak256(businessVoteData), "vote data forwarded");
+
+        uint256 round = phase.currentPhase();
+        _advancePhase();
+        require(vote.isRoundEnded(round), "vote round ended");
+
+        (uint256 quoted, ProposalRewardStatus status) =
+            mint.proposalRewardSettlement(address(token), round, proposalId);
+        require(quoted > 0 && status == ProposalRewardStatus.Unsettled, "reserved before mint");
+
+        uint256 amount = executor.mintActionBudget(address(token), round, proposalId);
+        require(amount == quoted, "minted quoted amount");
+        require(token.balanceOf(address(executor)) == amount, "executor is recipient");
+        require(executor.mintCalls() == 1, "one live Mint call");
+        require(
+            executor.mintActionBudget(address(token), round, proposalId) == amount,
+            "minted settlement is reused"
+        );
+        require(executor.mintCalls() == 1, "no double settlement");
+
+        (uint256 recorded, ProposalRewardStatus mintedStatus) =
+            mint.proposalRewardSettlement(address(token), round, proposalId);
+        require(recorded == amount && mintedStatus == ProposalRewardStatus.Minted, "Mint ledger updated");
+    }
+
+    function testCallbackFailuresRollBackCoreAndVoteState() external {
+        executor.setRevertCreated(true);
+        _submitActionProposalExpectRevert(
+            1,
+            "Rejected creation",
+            address(executor),
+            "",
+            MockProposalExecutor.CreatedCallbackReverted.selector
+        );
+        (uint256[] memory proposals, uint256 proposalCount) =
+            submit.proposalIds(address(token), 0, 10, false);
+        require(proposalCount == 0 && proposals.length == 0, "creation rolled back");
+
+        executor.setRevertCreated(false);
+        executor.setRevertSubmitted(true);
+        _submitActionProposalExpectRevert(
+            1,
+            "Rejected submission",
+            address(executor),
+            "",
+            MockProposalExecutor.SubmittedCallbackReverted.selector
+        );
+        (proposals, proposalCount) = submit.proposalIds(address(token), 0, 10, false);
+        require(proposalCount == 0 && proposals.length == 0, "submission rolled back");
+
+        executor.setRevertSubmitted(false);
+        uint256 proposalId = _createActionProposal(1);
+        uint256 round = phase.currentPhase();
+        _voteOne(1, proposalId, 100, "");
+        uint256 voteBefore =
+            vote.voteAmountByProposalId(address(token), round, proposalId);
+        uint256 callbacksBefore = executor.votedCalls();
+
+        executor.setRevertVoted(true);
+        _voteOneExpectRevert(
+            2,
+            proposalId,
+            100,
+            "",
+            MockProposalExecutor.VotedCallbackReverted.selector
+        );
+        require(
+            vote.voteAmountByProposalId(address(token), round, proposalId) == voteBefore,
+            "failed vote rolled back"
+        );
+        require(executor.votedCalls() == callbacksBefore, "failed callback counter rolled back");
+    }
+
+    function testOnlyConfiguredExecutorCanMintProposalReward() external {
+        uint256 proposalId = _createActionProposal(1);
+        uint256 round = phase.currentPhase();
+        _voteOne(1, proposalId, 100, "");
+        _advancePhase();
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IMintErrors.NotProposalExecutor.selector,
+                address(this),
+                address(executor)
+            )
+        );
+        mint.mintProposalReward(address(token), round, proposalId, address(this));
+    }
+
+    function testGroupActionVerificationDefersMintUntilFirstClaim() external {
+        GroupActionExecutor group = new GroupActionExecutor(address(mint));
+        GroupServiceExecutor service = new GroupServiceExecutor(address(group));
+        uint256 round = phase.currentPhase();
+
+        GroupActionCreationParams memory groupParams = GroupActionCreationParams({
+            joinTokenAddress: address(token),
+            activationStakeAmount: 0,
+            maxJoinAmountRatio: 1e18,
+            activationMinGovRatio: 0,
+            verifierStakeAmount: 0,
+            verifierPunishmentRatio: 9e17,
+            verificationKeys: new string[](0),
+            verificationDescriptions: new string[](0)
+        });
+        uint256 sourceActionId =
+            _submitActionProposal(1, "Source group action", address(group), abi.encode(groupParams));
+        uint256 serviceActionId = _submitActionProposal(
+            2,
+            "Service action",
+            address(service),
+            abi.encode(GroupServiceCreationParams(address(token), 0, 5e17, 0))
+        );
+
+        vm.prank(member2);
+        group.submitVerifierApplication(address(token), sourceActionId, 2, "verifier");
+        _voteOne(1, sourceActionId, 100, abi.encode(uint256(2)));
+        _voteOne(2, serviceActionId, 100, "");
+
+        _advancePhase();
+        vm.startPrank(member1);
+        token.approve(address(group), type(uint256).max);
+        group.activateGroup(
+            address(token),
+            sourceActionId,
+            1,
+            GroupConfig("Alice group", 0, 1, 0, 0)
+        );
+        group.join(
+            address(token),
+            sourceActionId,
+            1,
+            1,
+            100,
+            0,
+            new string[](0)
+        );
+        vm.stopPrank();
+
+        _advancePhase();
+        uint256[] memory scores = new uint256[](1);
+        scores[0] = 100;
+        vm.prank(member2);
+        group.submitOriginScores(address(token), sourceActionId, 2, 1, 0, scores);
+
+        _advancePhase();
+        (uint256 sourceReward, ProposalRewardStatus sourceStatus) =
+            mint.proposalRewardSettlement(address(token), round, sourceActionId);
+        require(sourceReward > 0, "verified reward is positive");
+        require(sourceStatus == ProposalRewardStatus.Unsettled, "verification does not mint");
+        require(
+            group.generatedActionReward(address(token), round, sourceActionId) == sourceReward,
+            "generated amount recorded"
+        );
+
+        (uint256 servicePending, uint256 servicePaid, MemberRewardStatus serviceState) =
+            service.memberReward(address(token), round, serviceActionId, 1);
+        require(
+            servicePending > 0 && servicePaid == 0 && serviceState == MemberRewardStatus.Pending,
+            "GroupService sees verified source before Mint settlement"
+        );
+
+        vm.prank(member1);
+        require(
+            service.mintMemberReward(address(token), round, serviceActionId, 1) > 0,
+            "service claim creates its own Mint settlement"
+        );
+        (, sourceStatus) =
+            mint.proposalRewardSettlement(address(token), round, sourceActionId);
+        require(sourceStatus == ProposalRewardStatus.Unsettled, "service claim leaves source lazy");
+
+        _advancePhase();
+        uint256 balanceBefore = token.balanceOf(member1);
+        vm.prank(member1);
+        uint256 sourcePaid =
+            group.mintMemberReward(address(token), round, sourceActionId, 1);
+        require(sourcePaid > 0 && token.balanceOf(member1) - balanceBefore == sourcePaid, "source claimed");
+        (, sourceStatus) =
+            mint.proposalRewardSettlement(address(token), round, sourceActionId);
+        require(sourceStatus == ProposalRewardStatus.Minted, "first source claim mints");
+    }
+
+    function testNoVoteLeavesProposalWithoutReward() external {
+        GroupActionExecutor group = new GroupActionExecutor(address(mint));
+        GroupActionCreationParams memory params = GroupActionCreationParams({
+            joinTokenAddress: address(token),
+            activationStakeAmount: 0,
+            maxJoinAmountRatio: 1e18,
+            activationMinGovRatio: 0,
+            verifierStakeAmount: 0,
+            verifierPunishmentRatio: 9e17,
+            verificationKeys: new string[](0),
+            verificationDescriptions: new string[](0)
+        });
+        uint256 proposalId =
+            _submitActionProposal(1, "Unvoted group action", address(group), abi.encode(params));
+        uint256 round = phase.currentPhase();
+
+        (uint256 amount, ProposalRewardStatus status) =
+            mint.proposalRewardSettlement(address(token), round, proposalId);
+        require(amount == 0 && status == ProposalRewardStatus.Unsettled, "no-vote settlement is zero");
+        require(
+            IGroupActionExecutor(address(group)).generatedActionReward(
+                address(token), round, proposalId
+            ) == 0,
+            "no generated reward"
+        );
+    }
+}

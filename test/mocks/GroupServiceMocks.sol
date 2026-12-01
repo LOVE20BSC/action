@@ -119,192 +119,6 @@ contract MockGroupServiceLaunch {
     }
 }
 
-/// @notice ActionTarget mock. Replicates the behaviors GroupService leans on: the
-///         join round is `currentPhase - 1` with a `JoinNotOpen` window
-///         (`currentRound > createdRound`), round snapshots keep history —
-///         clearing only removes the current join round, never past rounds.
-contract MockGroupServiceActionTarget {
-    error JoinNotOpen(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 currentRound,
-        uint256 createdRound
-    );
-
-    address public PHASE_ADDRESS;
-    address public MINT_ADDRESS;
-    address public VOTE_ADDRESS;
-
-    // tokenAddress => actionId => creation vote round
-    mapping(address => mapping(uint256 => uint256)) internal _createdRound;
-    // tokenAddress => actionId => memberId => currently joined
-    mapping(address => mapping(uint256 => mapping(uint256 => bool))) internal _joined;
-    // tokenAddress => actionId => memberId => round => joined as of that round
-    mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => bool)))) internal _joinedByRound;
-    // key => recorded rounds (ascending), key = keccak256(token, actionId, memberId)
-    mapping(bytes32 => uint256[]) internal _recordedRounds;
-
-    // tokenAddress => actionId => round => reward amount / minted flag
-    mapping(address => mapping(uint256 => mapping(uint256 => uint256))) internal _actionReward;
-    mapping(address => mapping(uint256 => mapping(uint256 => bool))) internal _actionMinted;
-
-    // tokenAddress => actionId => the bound executor
-    mapping(address => mapping(uint256 => address)) internal _executorByActionId;
-
-    uint256 public mintReturnAmount;
-    uint256 public mintRewardCalls;
-    address public lastMintTokenAddress;
-    uint256 public lastMintActionId;
-    uint256 public lastMintRound;
-
-    function setPhaseAddress(address phaseAddress) external {
-        PHASE_ADDRESS = phaseAddress;
-    }
-
-    function setMintAddress(address mintAddress) external {
-        MINT_ADDRESS = mintAddress;
-    }
-
-    function setVoteAddress(address voteAddress) external {
-        VOTE_ADDRESS = voteAddress;
-    }
-
-    function setBoundExecutor(address tokenAddress, uint256 actionId, address executor_) external {
-        _executorByActionId[tokenAddress][actionId] = executor_;
-    }
-
-    function setCreatedRound(address tokenAddress, uint256 actionId, uint256 createdRound) external {
-        _createdRound[tokenAddress][actionId] = createdRound;
-    }
-
-    function setActionReward(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 amount,
-        bool minted
-    )
-        external
-    {
-        _actionReward[tokenAddress][actionId][round] = amount;
-        _actionMinted[tokenAddress][actionId][round] = minted;
-    }
-
-    function setMintReturnAmount(uint256 mintReturnAmount_) external {
-        mintReturnAmount = mintReturnAmount_;
-    }
-
-    function registerJoinState(address tokenAddress, uint256 actionId, uint256 memberId) external {
-        uint256 currentRound = MockGroupServicePhase(PHASE_ADDRESS).currentPhase();
-        uint256 createdRound = _createdRound[tokenAddress][actionId];
-        if (currentRound <= createdRound) {
-            revert JoinNotOpen(tokenAddress, actionId, currentRound, createdRound);
-        }
-        _recordMembership(tokenAddress, currentRound - 1, actionId, memberId, true);
-    }
-
-    function clearJoinState(address tokenAddress, uint256 actionId, uint256 memberId) external {
-        _recordMembership(tokenAddress, _joinRound(), actionId, memberId, false);
-    }
-
-    function isJoined(address tokenAddress, uint256 actionId, uint256 memberId) external view returns (bool) {
-        return _joined[tokenAddress][actionId][memberId];
-    }
-
-    function isJoinedByRound(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId
-    )
-        external
-        view
-        returns (bool)
-    {
-        if (round > _joinRound()) {
-            return false;
-        }
-        return _containsByRound(tokenAddress, round, actionId, memberId);
-    }
-
-    function actionReward(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId
-    )
-        external
-        view
-        returns (uint256 amount, bool minted)
-    {
-        amount = _actionReward[tokenAddress][actionId][round];
-        minted = _actionMinted[tokenAddress][actionId][round];
-    }
-
-    function mintActionReward(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId
-    ) external returns (uint256) {
-        mintRewardCalls++;
-        lastMintTokenAddress = tokenAddress;
-        lastMintActionId = actionId;
-        lastMintRound = round;
-        _actionReward[tokenAddress][actionId][round] = mintReturnAmount;
-        _actionMinted[tokenAddress][actionId][round] = true;
-        return mintReturnAmount;
-    }
-
-    function votedActionIdsByExecutors(
-        address,
-        uint256,
-        address[] calldata
-    ) external pure returns (uint256[] memory, address[] memory) {
-        revert("unexpected round action scan");
-    }
-
-    function _joinRound() internal view returns (uint256) {
-        uint256 currentRound = MockGroupServicePhase(PHASE_ADDRESS).currentPhase();
-        return currentRound == 0 ? 0 : currentRound - 1;
-    }
-
-    function _recordMembership(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId,
-        bool present
-    )
-        internal
-    {
-        bytes32 key = keccak256(abi.encode(tokenAddress, actionId, memberId));
-        uint256[] storage rounds = _recordedRounds[key];
-        if (rounds.length == 0 || rounds[rounds.length - 1] != round) {
-            rounds.push(round);
-        }
-        _joinedByRound[tokenAddress][actionId][memberId][round] = present;
-        _joined[tokenAddress][actionId][memberId] = present;
-    }
-
-    function _containsByRound(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId
-    )
-        internal
-        view
-        returns (bool)
-    {
-        uint256[] storage rounds = _recordedRounds[keccak256(abi.encode(tokenAddress, actionId, memberId))];
-        for (uint256 i = rounds.length; i > 0; i--) {
-            if (rounds[i - 1] <= round) {
-                return _joinedByRound[tokenAddress][actionId][memberId][rounds[i - 1]];
-            }
-        }
-        return false;
-    }
-}
-
 /// @notice GroupActionExecutor mock: programmable per-round group ledger — the
 ///         served community data GroupService aggregates.
 contract MockGroupServiceGroupActionExecutor {
@@ -318,7 +132,7 @@ contract MockGroupServiceGroupActionExecutor {
         mapping(uint256 => uint256) scoreByGroupId;
     }
 
-    address public ACTION_TARGET_ADDRESS;
+    address public MINT_ADDRESS;
 
     // tokenAddress => memberId => the member owns an active group
     mapping(address => mapping(uint256 => bool)) internal _activeGroups;
@@ -349,8 +163,8 @@ contract MockGroupServiceGroupActionExecutor {
         _activeGroups[tokenAddress][memberId] = active;
     }
 
-    function setActionTargetAddress(address actionTargetAddress) external {
-        ACTION_TARGET_ADDRESS = actionTargetAddress;
+    function setMintAddress(address mintAddress) external {
+        MINT_ADDRESS = mintAddress;
     }
 
     function setJoinTokenAddress(address tokenAddress, uint256 actionId, address joinTokenAddressValue) external {

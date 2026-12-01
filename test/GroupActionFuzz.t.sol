@@ -81,8 +81,8 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
 
         _atPhase(5);
         _fundExecutor(PROPOSAL_REWARD);
-        actionTarget.setActionReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD, false);
-        actionTarget.setMintReturnAmount(PROPOSAL_REWARD);
+        _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
+        mint.setMintReturnAmount(PROPOSAL_REWARD);
 
         if (total == 0) {
             vm.prank(MEMBER1);

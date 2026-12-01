@@ -162,6 +162,30 @@ interface IGroupActionJoin is IGroupActionJoinEvents, IGroupActionJoinErrors {
         uint256 amount
     ) external;
 
+    function exit(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 memberId
+    ) external;
+
+    function joinedAmountByActionId(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId
+    ) external view returns (uint256 amount);
+
+    function joinedAmountByMemberId(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 memberId
+    ) external view returns (uint256 amount);
+
+    function joinTokenAddress(
+        address tokenAddress,
+        uint256 actionId
+    ) external view returns (address joinedTokenAddress);
+
     function joinInfo(
         address tokenAddress,
         uint256 round,

@@ -135,8 +135,6 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         require(executor.joinedAmountByActionId(address(token), 2, ACTION_ID) == 230e18, "action total");
         require(joinToken.balanceOf(MEMBER1) == 0, "own tokens pulled");
         require(joinToken.balanceOf(PROVIDER) == 0, "quota tokens deposited");
-        require(actionTarget.registerCalls() == 2, "join state registered once per member");
-
         (uint256[] memory memberIds, uint256 total) =
             executor.memberIdsByGroupId(address(token), 2, ACTION_ID, GROUP_ID, 0, 10, false);
         require(total == 2 && memberIds.length == 2, "member set size");
@@ -398,7 +396,6 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         require(joinToken.balanceOf(address(executor)) == 150e18, "re-join moves no new tokens");
         info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
         require(info.joinedRound == 2 && info.ownAmount + info.providerAmount == 150e18, "restored quota reused");
-        require(actionTarget.registerCalls() == 2, "join state re-registered");
     }
 
     function testWithdrawPartialKeepsStateAndFullWithdrawAutoExits() external {
@@ -425,7 +422,8 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
         require(info.joinedRound == 2 && info.ownAmount + info.providerAmount == 150e18, "provider keeps membership alive");
 
-        require(actionTarget.clearCalls() == 1, "cleared once");
+        info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER1_ID);
+        require(info.joinedRound == 0 && info.ownAmount + info.providerAmount == 0, "full exit leaves no history in this round");
     }
 
     function testProviderQuotaWithdrawLeavesParticipationIntact() external {
@@ -456,7 +454,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         keys[0] = "k";
         string[] memory descriptions = new string[](1);
         descriptions[0] = "d";
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         executor.onProposalCreated(address(token), ACTION_ID, _targetDataWithSchema(keys, descriptions));
 
         _openJoinPhase();

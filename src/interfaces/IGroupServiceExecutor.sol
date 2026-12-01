@@ -64,18 +64,6 @@ interface IGroupServiceExecutorEvents {
         uint256 ownerReward,
         uint256 ownerRemaining
     );
-    event ServiceJoined(
-        address indexed serviceTokenAddress,
-        uint256 indexed serviceActionId,
-        uint256 indexed memberId,
-        uint256 round
-    );
-    event ServiceExited(
-        address indexed serviceTokenAddress,
-        uint256 indexed serviceActionId,
-        uint256 indexed memberId,
-        uint256 round
-    );
 }
 
 interface IGroupServiceExecutorErrors {
@@ -93,16 +81,6 @@ interface IGroupServiceExecutorErrors {
     );
     error InvalidCreationDataEncoding();
     error UnexpectedVoteData();
-    error NotJoined(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 memberId
-    );
-    error AlreadyJoined(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 memberId
-    );
     error GroupNotExist(uint256 groupId);
     error NotGroupOwner(uint256 groupId);
     error RecipientRewardAlreadyMinted(
@@ -151,7 +129,6 @@ interface IGroupServiceExecutor is
 {
     function GROUP_ACTION_EXECUTOR_ADDRESS() external view returns (address);
     function LAUNCH_ADDRESS() external view returns (address);
-    function MINT_ADDRESS() external view returns (address);
     function currentVerifyRound() external view returns (uint256);
 
     function govRatioMultiplier(
@@ -349,9 +326,4 @@ interface IGroupServiceExecutor is
         uint256[] calldata groupIds
     ) external returns (uint256[] memory mintAmounts);
 
-    function join(
-        address serviceTokenAddress,
-        uint256 serviceActionId,
-        uint256 memberId
-    ) external;
 }

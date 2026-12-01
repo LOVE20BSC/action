@@ -3,7 +3,9 @@ pragma solidity =0.8.37;
 
 import {LpExecutor} from "../src/LpExecutor.sol";
 import {MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
-import {MockERC20, MockLpActionTarget, MockLpPhase} from "./mocks/LpExecutorMocks.sol";
+import {ProposalRewardStatus} from "@core/interfaces/IMint.sol";
+import {MockERC20, MockLpPhase} from "./mocks/LpExecutorMocks.sol";
+import {MockMint} from "./mocks/MockMint.sol";
 import {LpExecutorTestBase, LpExecutorVm} from "./LpExecutorTestBase.sol";
 
 contract LpExecutorHandler {
@@ -16,7 +18,7 @@ contract LpExecutorHandler {
 
     address public lpExecutor;
     address public phaseContract;
-    address public actionTarget;
+    address public mintAddress;
     address public token;
     address public joinToken;
     address public member1;
@@ -43,7 +45,7 @@ contract LpExecutorHandler {
     constructor(
         address lpExecutor_,
         address phase_,
-        address actionTarget_,
+        address mintAddress_,
         address token_,
         address joinToken_,
         address member1_,
@@ -51,7 +53,7 @@ contract LpExecutorHandler {
     ) {
         lpExecutor = lpExecutor_;
         phaseContract = phase_;
-        actionTarget = actionTarget_;
+        mintAddress = mintAddress_;
         token = token_;
         joinToken = joinToken_;
         member1 = member1_;
@@ -125,7 +127,9 @@ contract LpExecutorHandler {
         mintPhase = true;
         MockLpPhase(phaseContract).setCurrentPhase(JOIN_PHASE + 1);
         vm.roll((JOIN_PHASE + 1) * PHASE_BLOCKS);
-        MockLpActionTarget(actionTarget).setActionReward(token, 2, ACTION_ID, PROPOSAL_REWARD, true);
+        MockMint(mintAddress).setProposalReward(
+            token, 2, ACTION_ID, PROPOSAL_REWARD, ProposalRewardStatus.Minted
+        );
         MockERC20(token).mint(lpExecutor, PROPOSAL_REWARD);
         phaseAdvances++;
     }
@@ -172,7 +176,7 @@ contract LpExecutorInvariantTest is LpExecutorTestBase {
         handler = new LpExecutorHandler(
             address(lpExecutor),
             address(phase),
-            address(actionTarget),
+            address(mint),
             address(token),
             address(joinToken),
             MEMBER1,

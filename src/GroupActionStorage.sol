@@ -31,7 +31,7 @@ library GroupActionStorage {
     }
 
     struct Protocol {
-        address actionTargetAddress;
+        address mintAddress;
         address stakeAddress;
         address memberNFTAddress;
         address phaseAddress;

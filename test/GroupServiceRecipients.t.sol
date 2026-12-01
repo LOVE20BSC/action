@@ -417,8 +417,6 @@ contract GroupServiceRecipientsTest is GroupServiceTestBase, IGroupRecipientsEve
         _createServiceActionOn(address(token), address(token), SERVICE_ACTION_ID_B, 0, PRECISION / 2);
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
-        _joinService(GROUP_ID);
-        _joinServiceOn(SERVICE_ACTION_ID_B, GROUP_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(SERVICE_REWARD);
         _armServiceRewardOn(SERVICE_ACTION_ID_B, SERVICE_REWARD);
@@ -659,8 +657,6 @@ contract GroupServiceRecipientsTest is GroupServiceTestBase, IGroupRecipientsEve
         _atPhase(JOIN_PHASE);
         _qualifyGroupOwner(GROUP_ID);
         _qualifyVerifier(VERIFIER_ID);
-        _joinService(GROUP_ID);
-        _joinService(VERIFIER_ID);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(GROUP_REWARD), VERIFIER_ID);
         _armServiceReward(SERVICE_REWARD);
         _atPhase(VERIFY_PHASE);

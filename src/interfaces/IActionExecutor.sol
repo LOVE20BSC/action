@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {IProposalTarget} from "@core/interfaces/IProposalTarget.sol";
+import {IProposalExecutor} from "@core/interfaces/IProposalExecutor.sol";
 
 interface IActionExecutorEvents {
     event MemberRewardMinted(
@@ -15,7 +15,8 @@ interface IActionExecutorEvents {
 }
 
 interface IActionExecutorErrors {
-    error NotActionTarget(address caller);
+    error NotSubmit(address caller);
+    error NotVote(address caller);
     error ActionNotCreated(
         address tokenAddress,
         uint256 actionId
@@ -71,36 +72,23 @@ interface IActionExecutorErrors {
         uint256 round,
         uint256 mintRound
     );
+    error JoinNotOpen(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 currentRound,
+        uint256 createdRound
+    );
 }
 
-interface IActionExecutor is IProposalTarget, IActionExecutorEvents, IActionExecutorErrors {
-    function ACTION_TARGET_ADDRESS() external view returns (address);
+interface IActionExecutor is IProposalExecutor, IActionExecutorEvents, IActionExecutorErrors {
+    function MINT_ADDRESS() external view returns (address);
+    function SUBMIT_ADDRESS() external view returns (address);
+    function VOTE_ADDRESS() external view returns (address);
     function STAKE_ADDRESS() external view returns (address);
     function MEMBER_NFT_ADDRESS() external view returns (address);
     function PHASE_ADDRESS() external view returns (address);
 
-    function exit(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 memberId
-    ) external;
-
     function currentVoteRound() external view returns (uint256);
     function currentJoinRound() external view returns (uint256);
     function currentMintRound() external view returns (uint256);
-    function joinedAmountByActionId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId
-    ) external view returns (uint256 amount);
-    function joinedAmountByMemberId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId
-    ) external view returns (uint256 amount);
-    function joinTokenAddress(
-        address tokenAddress,
-        uint256 actionId
-    ) external view returns (address joinedTokenAddress);
 }

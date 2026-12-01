@@ -3,15 +3,16 @@ pragma solidity =0.8.37;
 
 import {LpExecutor} from "../src/LpExecutor.sol";
 import {LpCreationParams} from "../src/interfaces/ILpExecutor.sol";
+import {ProposalRewardStatus} from "@core/interfaces/IMint.sol";
 import {
     MockERC20,
-    MockLpActionTarget,
     MockLpMemberNFT,
     MockLpPhase,
     MockLpStake
 } from "./mocks/LpExecutorMocks.sol";
 import {MockUniswapV2Factory, MockUniswapV2Pair} from "./mocks/UniswapV2Mocks.sol";
 import {MockStakeLocator} from "./mocks/StakeLocator.sol";
+import {MockMint} from "./mocks/MockMint.sol";
 
 interface LpExecutorVm {
     struct Log {
@@ -56,7 +57,9 @@ abstract contract LpExecutorTestBase {
     MockLpPhase internal phase;
     MockLpStake internal stake;
     MockLpMemberNFT internal memberNFT;
-    MockLpActionTarget internal actionTarget;
+    MockMint internal mint;
+    MockStakeLocator internal submit;
+    MockStakeLocator internal vote;
     MockERC20 internal token;
     MockERC20 internal lpBaseToken;
     MockUniswapV2Factory internal factory;
@@ -64,7 +67,7 @@ abstract contract LpExecutorTestBase {
 
     function setUp() public virtual {
         _deployMocks();
-        lpExecutor = new LpExecutor(address(actionTarget));
+        lpExecutor = new LpExecutor(address(mint));
         _configurePhase();
         _createAction(ACTION_ID);
         _atPhase(3);
@@ -78,7 +81,9 @@ abstract contract LpExecutorTestBase {
         memberNFT.setOwner(1, MEMBER1);
         memberNFT.setOwner(2, MEMBER2);
         memberNFT.setOwner(3, MEMBER3);
-        actionTarget = new MockLpActionTarget();
+        mint = new MockMint();
+        submit = new MockStakeLocator(address(stake));
+        vote = new MockStakeLocator(address(stake));
         token = new MockERC20();
         lpBaseToken = new MockERC20();
         factory = new MockUniswapV2Factory();
@@ -86,7 +91,10 @@ abstract contract LpExecutorTestBase {
         stake.setMemberNFTAddress(address(memberNFT));
         stake.setPhaseAddress(address(phase));
         stake.setPairFactoryAddress(address(factory));
-        actionTarget.setVoteAddress(address(new MockStakeLocator(address(stake))));
+        mint.setMemberNFTAddress(address(memberNFT));
+        mint.setPhaseAddress(address(phase));
+        mint.setSubmitAddress(address(submit));
+        mint.setVoteAddress(address(vote));
         stake.setTotalGovPower(address(token), 1000e18);
         stake.setGovPower(address(token), 1, 100e18);
         stake.setGovPower(address(token), 2, 200e18);
@@ -133,20 +141,36 @@ abstract contract LpExecutorTestBase {
     }
 
     function _createAction(uint256 actionId) internal {
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         lpExecutor.onProposalCreated(address(token), actionId, _targetData());
     }
 
     function _createActionWithConfig(uint256 actionId, uint256 govRatioMultiplier, uint256 minGovRatio) internal {
+        _createActionOnAtCreationPhase(
+            address(token),
+            actionId,
+            govRatioMultiplier,
+            minGovRatio,
+            address(joinToken)
+        );
+    }
+
+    function _createActionOnAtCreationPhase(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 govRatioMultiplier,
+        uint256 minGovRatio,
+        address joinTokenAddress
+    ) internal {
         uint256 savedPhase = phase.currentPhase();
         uint256 savedBlock = vm.getBlockNumber();
         phase.setCurrentPhase(CREATION_PHASE);
         vm.roll(CREATION_PHASE * PHASE_BLOCKS);
-        vm.prank(address(actionTarget));
+        vm.prank(address(submit));
         lpExecutor.onProposalCreated(
-            address(token),
+            tokenAddress,
             actionId,
-            _targetDataWithConfig(govRatioMultiplier, minGovRatio, address(joinToken))
+            _targetDataWithConfig(govRatioMultiplier, minGovRatio, joinTokenAddress)
         );
         phase.setCurrentPhase(savedPhase);
         vm.roll(savedBlock);
@@ -195,7 +219,13 @@ abstract contract LpExecutorTestBase {
         uint256 amount,
         bool minted
     ) internal {
-        actionTarget.setActionReward(address(token), round, actionId, amount, minted);
+        mint.setProposalReward(
+            address(token),
+            round,
+            actionId,
+            amount,
+            minted ? ProposalRewardStatus.Minted : ProposalRewardStatus.Unsettled
+        );
     }
 
     function _setActionReward(uint256 round, uint256 amount, bool minted) internal {
