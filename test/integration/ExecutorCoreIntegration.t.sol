@@ -5,7 +5,9 @@ import {Vm} from "@forge-std/Vm.sol";
 
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
+import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
 import {GroupActionCreationParams, IGroupActionExecutor} from "../../src/interfaces/IGroupActionExecutor.sol";
+import {JoinInfo} from "../../src/interfaces/IGroupActionJoin.sol";
 import {GroupServiceCreationParams} from "../../src/interfaces/IGroupServiceExecutor.sol";
 import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
 import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
@@ -383,6 +385,75 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
             )
         );
         mint.mintProposalReward(address(token), round, proposalId, address(this));
+    }
+
+    function testGroupActionJoinOpensAfterCreationPhaseThroughCore() external {
+        GroupActionExecutor group = new GroupActionExecutor(address(mint));
+        uint256 createdRound = phase.currentPhase();
+        GroupActionCreationParams memory params = GroupActionCreationParams({
+            joinTokenAddress: address(token),
+            activationStakeAmount: 0,
+            maxJoinAmountRatio: 1e18,
+            activationMinGovRatio: 0,
+            verifierStakeAmount: 0,
+            verifierPunishmentRatio: 9e17,
+            verificationKeys: new string[](0),
+            verificationDescriptions: new string[](0)
+        });
+        uint256 sourceActionId =
+            _submitActionProposal(1, "Group join timing", address(group), abi.encode(params));
+
+        vm.startPrank(member1);
+        token.approve(address(group), type(uint256).max);
+        group.activateGroup(
+            address(token),
+            sourceActionId,
+            1,
+            GroupConfig("Alice group", 0, 1, 0, 0)
+        );
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.JoinNotOpen.selector,
+                address(token),
+                sourceActionId,
+                createdRound,
+                createdRound
+            )
+        );
+        group.join(
+            address(token),
+            sourceActionId,
+            1,
+            1,
+            100,
+            0,
+            new string[](0)
+        );
+        vm.stopPrank();
+
+        _voteOne(2, sourceActionId, 100, "");
+        _advancePhase();
+
+        vm.prank(member1);
+        group.join(
+            address(token),
+            sourceActionId,
+            1,
+            1,
+            100,
+            0,
+            new string[](0)
+        );
+        JoinInfo memory info =
+            group.joinInfo(address(token), createdRound, sourceActionId, 1);
+        require(
+            info.joinedRound == createdRound
+                && info.groupId == 1
+                && info.ownAmount == 100
+                && info.providerAmount == 0,
+            "join opens in the next phase"
+        );
+        require(group.isGroupMember(1, 1), "joined member is indexed");
     }
 
     function testGroupActionVerificationDefersMintUntilFirstClaim() external {

@@ -410,6 +410,98 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         executor.onProposalCreated(address(token), ACTION_2, _targetDataWithSchema(oneKey, longDescription));
     }
 
+    function testOnProposalCreatedRejectsDuplicateBeforeConfigValidation() external {
+        address outsider = address(0xBEEF);
+        vm.prank(outsider);
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotSubmit.selector, outsider));
+        executor.onProposalCreated(address(token), ACTION_ID, "");
+
+        vm.prank(address(submit));
+        vm.expectRevert(
+            abi.encodeWithSelector(IActionExecutorErrors.AlreadyCreated.selector, address(token), ACTION_ID)
+        );
+        executor.onProposalCreated(address(token), ACTION_ID, "");
+
+        bytes memory replacement = _targetDataWith(address(token), 0, 0, 0, 0);
+        vm.prank(address(submit));
+        vm.expectRevert(
+            abi.encodeWithSelector(IActionExecutorErrors.AlreadyCreated.selector, address(token), ACTION_ID)
+        );
+        executor.onProposalCreated(address(token), ACTION_ID, replacement);
+
+        require(
+            executor.joinTokenAddress(address(token), ACTION_ID) == address(joinToken),
+            "original join token retained"
+        );
+        require(
+            executor.requiredActivationStake(address(token), ACTION_ID) == ACTIVATION_STAKE,
+            "original activation stake retained"
+        );
+        require(
+            executor.maxJoinAmountRatio(address(token), ACTION_ID) == PRECISION,
+            "original max ratio retained"
+        );
+        require(
+            executor.activationMinGovRatio(address(token), ACTION_ID) == 0,
+            "original minimum ratio retained"
+        );
+    }
+
+    function testOnProposalCreatedAtPhaseZeroGuardsDuplicateWithPersistentConfig() external {
+        _atPhase(0);
+        vm.prank(address(submit));
+        executor.onProposalCreated(address(token), ACTION_2, _targetData());
+
+        require(phase.currentPhase() == 0, "phase zero retained");
+        require(
+            executor.joinTokenAddress(address(token), ACTION_2) == address(joinToken),
+            "phase-zero join token stored"
+        );
+        require(
+            executor.requiredActivationStake(address(token), ACTION_2) == ACTIVATION_STAKE,
+            "phase-zero activation stake stored"
+        );
+        require(
+            executor.maxJoinAmountRatio(address(token), ACTION_2) == PRECISION,
+            "phase-zero maximum ratio stored"
+        );
+
+        vm.prank(address(submit));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.AlreadyCreated.selector,
+                address(token),
+                ACTION_2
+            )
+        );
+        executor.onProposalCreated(address(token), ACTION_2, "");
+
+        bytes memory replacement =
+            _targetDataWith(address(token), 0, 0, 0, 0);
+        vm.prank(address(submit));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.AlreadyCreated.selector,
+                address(token),
+                ACTION_2
+            )
+        );
+        executor.onProposalCreated(address(token), ACTION_2, replacement);
+
+        require(
+            executor.joinTokenAddress(address(token), ACTION_2) == address(joinToken),
+            "phase-zero join token retained"
+        );
+        require(
+            executor.requiredActivationStake(address(token), ACTION_2) == ACTIVATION_STAKE,
+            "phase-zero activation stake retained"
+        );
+        require(
+            executor.maxJoinAmountRatio(address(token), ACTION_2) == PRECISION,
+            "phase-zero maximum ratio retained"
+        );
+    }
+
     function testOnProposalCreatedRejectsMalformedConfig() external {
         vm.prank(address(submit));
         vm.expectRevert(
@@ -467,6 +559,16 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         _createActionWith(ACTION_2, _targetDataWithSchema(keys, descriptions));
         (string[] memory storedKeys,) = executor.verificationSchema(address(token), ACTION_2);
         require(storedKeys.length == 3 && keccak256(bytes(storedKeys[2])) == keccak256(bytes("link")), "valid schema stored");
+
+        vm.prank(address(submit));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.AlreadyCreated.selector,
+                address(token),
+                ACTION_2
+            )
+        );
+        executor.onProposalCreated(address(token), ACTION_2, _targetDataWithSchema(keys, descriptions));
     }
 
     function testActivateGroupRevertsForUncreatedAction() external {

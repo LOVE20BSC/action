@@ -338,7 +338,7 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         address tokenAddress,
         uint256 round,
         uint256 actionId
-    ) external view returns (uint256 amount) {
+    ) external view override returns (uint256 amount) {
         _checkJoinRound(round);
         return IGroupActionExecutor(GROUP_ACTION_EXECUTOR_ADDRESS).totalActivationStakeByRound(
             _layout.actionTokenAddressByActionId[tokenAddress][actionId], round
@@ -350,7 +350,7 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         uint256 round,
         uint256 actionId,
         uint256 memberId
-    ) external view returns (uint256 amount) {
+    ) external view override returns (uint256 amount) {
         _checkJoinRound(round);
         return IGroupActionExecutor(GROUP_ACTION_EXECUTOR_ADDRESS).activationStakeByGroupIdByRound(
             _layout.actionTokenAddressByActionId[tokenAddress][actionId], round, memberId
@@ -360,7 +360,7 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
     function joinTokenAddress(
         address tokenAddress,
         uint256 actionId
-    ) external view returns (address joinedTokenAddress) {
+    ) external view override returns (address joinedTokenAddress) {
         return _layout.actionTokenAddressByActionId[tokenAddress][actionId];
     }
 
@@ -575,6 +575,10 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         uint256 proposalId,
         bytes calldata creationData
     ) external override onlySubmit {
+        uint256 serviceActionId = proposalId;
+        if (_layout.actionTokenAddressByActionId[tokenAddress][serviceActionId] != address(0)) {
+            revert AlreadyCreated(tokenAddress, serviceActionId);
+        }
         if (creationData.length != CREATION_DATA_BYTES) {
             revert InvalidCreationDataLength(creationData.length, CREATION_DATA_BYTES);
         }
@@ -599,7 +603,6 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
             }
         }
 
-        uint256 serviceActionId = proposalId;
         _layout.actionTokenAddressByActionId[tokenAddress][serviceActionId] = params.actionTokenAddress;
         _layout.govRatioMultiplierByActionId[tokenAddress][serviceActionId] = params.govRatioMultiplier;
         _layout.publicVerifierRatioByActionId[tokenAddress][serviceActionId] = params.publicVerifierRatio;

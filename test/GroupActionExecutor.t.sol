@@ -6,6 +6,7 @@ import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupActionExecutorErrors} from "../src/interfaces/IGroupActionExecutor.sol";
 import {IMemberRewardExecutor, MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {ProposalRewardStatus} from "@core/interfaces/IMint.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 
 contract GroupActionExecutorTest is GroupActionExecutorTestBase {
@@ -171,6 +172,31 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
             )
         );
         executor.mintMemberRewards(address(token), rounds, actionIds, MEMBER1_ID);
+    }
+
+    function testBurnedProposalSettlementDoesNotMint() external {
+        _prepareRound();
+        _atPhase(4);
+        _submitScores(_scores(100, 60));
+        _atPhase(5);
+        mint.setProposalReward(
+            address(token),
+            2,
+            ACTION_ID,
+            PROPOSAL_REWARD,
+            ProposalRewardStatus.Burned
+        );
+
+        vm.prank(MEMBER1);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.MemberRewardPoolEmpty.selector,
+                address(token),
+                2
+            )
+        );
+        executor.mintMemberReward(address(token), 2, ACTION_ID, MEMBER1_ID);
+        require(mint.mintRewardCalls() == 0, "burned proposal never mints");
     }
 
     function testBatchSettlementLocalizesTheFailingElement() external {

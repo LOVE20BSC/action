@@ -93,6 +93,10 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         uint256 proposalId,
         bytes calldata creationData
     ) external override onlySubmit {
+        uint256 actionId = proposalId;
+        if (_joinTokenAddressByActionId[tokenAddress][actionId] != address(0)) {
+            revert AlreadyCreated(tokenAddress, actionId);
+        }
         if (creationData.length != CREATION_DATA_BYTES) {
             revert InvalidCreationDataLength(creationData.length, CREATION_DATA_BYTES);
         }
@@ -111,7 +115,6 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
             revert InvalidMinGovRatio(params.minGovRatio);
         }
 
-        uint256 actionId = proposalId;
         _joinTokenAddressByActionId[tokenAddress][actionId] = params.joinTokenAddress;
         _govRatioMultiplierByActionId[tokenAddress][actionId] = params.govRatioMultiplier;
         _minGovRatioByActionId[tokenAddress][actionId] = params.minGovRatio;

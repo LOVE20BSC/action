@@ -245,6 +245,9 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 proposalId,
         bytes calldata creationData
     ) external override onlySubmit {
+        if (_layout.joinTokenAddressByActionId[tokenAddress][proposalId] != address(0)) {
+            revert AlreadyCreated(tokenAddress, proposalId);
+        }
         try GroupActionManager.onProposalCreated(_layout, _protocol(), tokenAddress, proposalId, creationData) {}
         catch (bytes memory reason) {
             try GroupActionManager.checkCreationEncoding(creationData) {} catch {

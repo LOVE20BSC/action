@@ -5,6 +5,7 @@ import {LpExecutor} from "../src/LpExecutor.sol";
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IMemberRewardExecutor, MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {ILpExecutorErrors} from "../src/interfaces/ILpExecutor.sol";
+import {ProposalRewardStatus} from "@core/interfaces/IMint.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {
     MockLpMemberNFT,
@@ -78,6 +79,91 @@ contract LpExecutorTest is LpExecutorTestBase {
             "multiplier stored"
         );
         require(lpExecutor.minGovRatio(address(token), ACTION_ID) == MIN_GOV_RATIO, "min ratio stored");
+    }
+
+    function testCreateAtPhaseZeroGuardsDuplicateWithPersistentConfig() external {
+        _atPhase(0);
+        vm.prank(address(submit));
+        lpExecutor.onProposalCreated(address(token), SECOND_ACTION_ID, _targetData());
+
+        require(phase.currentPhase() == 0, "phase zero retained");
+        require(
+            lpExecutor.joinTokenAddress(address(token), SECOND_ACTION_ID) == address(joinToken),
+            "phase-zero config stored"
+        );
+        require(
+            lpExecutor.govRatioMultiplier(address(token), SECOND_ACTION_ID) == GOV_RATIO_MULTIPLIER,
+            "phase-zero multiplier stored"
+        );
+        require(
+            lpExecutor.minGovRatio(address(token), SECOND_ACTION_ID) == MIN_GOV_RATIO,
+            "phase-zero minimum ratio stored"
+        );
+
+        vm.prank(address(submit));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.AlreadyCreated.selector,
+                address(token),
+                SECOND_ACTION_ID
+            )
+        );
+        lpExecutor.onProposalCreated(address(token), SECOND_ACTION_ID, "");
+
+        bytes memory replacement =
+            _targetDataWithConfig(0, 0, address(lpBaseToken));
+        vm.prank(address(submit));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.AlreadyCreated.selector,
+                address(token),
+                SECOND_ACTION_ID
+            )
+        );
+        lpExecutor.onProposalCreated(address(token), SECOND_ACTION_ID, replacement);
+
+        require(
+            lpExecutor.joinTokenAddress(address(token), SECOND_ACTION_ID) == address(joinToken),
+            "phase-zero join token retained"
+        );
+        require(
+            lpExecutor.govRatioMultiplier(address(token), SECOND_ACTION_ID) == GOV_RATIO_MULTIPLIER,
+            "phase-zero multiplier retained"
+        );
+        require(
+            lpExecutor.minGovRatio(address(token), SECOND_ACTION_ID) == MIN_GOV_RATIO,
+            "phase-zero minimum ratio retained"
+        );
+    }
+
+    function testCreateRejectsDuplicateBeforeConfigValidation() external {
+        vm.prank(OUTSIDER);
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotSubmit.selector, OUTSIDER));
+        lpExecutor.onProposalCreated(address(token), ACTION_ID, "");
+
+        vm.prank(address(submit));
+        vm.expectRevert(
+            abi.encodeWithSelector(IActionExecutorErrors.AlreadyCreated.selector, address(token), ACTION_ID)
+        );
+        lpExecutor.onProposalCreated(address(token), ACTION_ID, "");
+
+        bytes memory replacement =
+            _targetDataWithConfig(0, 0, address(lpBaseToken));
+        vm.prank(address(submit));
+        vm.expectRevert(
+            abi.encodeWithSelector(IActionExecutorErrors.AlreadyCreated.selector, address(token), ACTION_ID)
+        );
+        lpExecutor.onProposalCreated(address(token), ACTION_ID, replacement);
+
+        require(
+            lpExecutor.joinTokenAddress(address(token), ACTION_ID) == address(joinToken),
+            "original join token retained"
+        );
+        require(
+            lpExecutor.govRatioMultiplier(address(token), ACTION_ID) == GOV_RATIO_MULTIPLIER,
+            "original multiplier retained"
+        );
+        require(lpExecutor.minGovRatio(address(token), ACTION_ID) == MIN_GOV_RATIO, "original min ratio retained");
     }
 
     function testCreateRejectsNonSubmitCaller() external {
@@ -791,6 +877,30 @@ contract LpExecutorTest is LpExecutorTestBase {
         );
         lpExecutor.mintMemberReward(address(token), 2, ACTION_ID, 1);
         require(mint.mintRewardCalls() == 0, "no pull with zero reward");
+    }
+
+    function testBurnedProposalSettlementDoesNotMint() external {
+        _atPhaseBlock(3, 3000);
+        _join(1, 100e18);
+        _atPhase(4);
+        mint.setProposalReward(
+            address(token),
+            2,
+            ACTION_ID,
+            PROPOSAL_REWARD,
+            ProposalRewardStatus.Burned
+        );
+
+        vm.prank(MEMBER1);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.MemberRewardPoolEmpty.selector,
+                address(token),
+                2
+            )
+        );
+        lpExecutor.mintMemberReward(address(token), 2, ACTION_ID, 1);
+        require(mint.mintRewardCalls() == 0, "burned proposal never mints");
     }
 
     function testMintMemberRewardRejectsRoundsOutOfRange() external {

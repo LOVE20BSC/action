@@ -4,6 +4,7 @@ pragma solidity =0.8.37;
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupServiceExecutorErrors, IGroupServiceExecutorEvents} from "../src/interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
+import {ProposalRewardStatus} from "@core/interfaces/IMint.sol";
 import {GroupServiceTestBase, GroupServiceVm} from "./GroupServiceTestBase.sol";
 
 contract GroupServiceSettlementTest is GroupServiceTestBase {
@@ -36,6 +37,48 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
             "transfers sum to the service reward"
         );
         require(token.balanceOf(address(executor)) == 0, "executor keeps no reward");
+    }
+
+    function testBurnedProposalSettlementDoesNotMint() external {
+        _standardScenario();
+        mint.setProposalReward(
+            address(token),
+            SERVICE_ROUND,
+            SERVICE_ACTION_ID,
+            SERVICE_REWARD,
+            ProposalRewardStatus.Burned
+        );
+        uint256 supplyBefore = token.totalSupply();
+        uint256 executorBalanceBefore = token.balanceOf(address(executor));
+        uint256 ownerBalanceBefore = token.balanceOf(GROUP_OWNER);
+
+        vm.prank(GROUP_OWNER);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.MemberRewardPoolEmpty.selector,
+                address(token),
+                SERVICE_ROUND
+            )
+        );
+        executor.mintGroupOwnerReward(
+            address(token),
+            SERVICE_ROUND,
+            SERVICE_ACTION_ID,
+            GROUP_ID
+        );
+        require(mint.mintRewardCalls() == 0, "burned proposal never mints");
+        (,, MemberRewardStatus status) =
+            executor.memberReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID);
+        require(status == MemberRewardStatus.Unavailable, "burned settlement is normalized to unavailable");
+        require(token.totalSupply() == supplyBefore, "burned settlement does not mint supply");
+        require(
+            token.balanceOf(address(executor)) == executorBalanceBefore,
+            "burned settlement leaves executor balance unchanged"
+        );
+        require(
+            token.balanceOf(GROUP_OWNER) == ownerBalanceBefore,
+            "burned settlement leaves owner balance unchanged"
+        );
     }
 
     function testSettlementDualRoleMemberEarnsBothShares() external {

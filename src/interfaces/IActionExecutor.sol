@@ -21,6 +21,10 @@ interface IActionExecutorErrors {
         address tokenAddress,
         uint256 actionId
     );
+    error AlreadyCreated(
+        address tokenAddress,
+        uint256 actionId
+    );
     error NotMemberOwner(uint256 memberId);
     error RewardAlreadyMinted(
         address tokenAddress,

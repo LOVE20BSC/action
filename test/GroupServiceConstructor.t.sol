@@ -2,7 +2,7 @@
 pragma solidity =0.8.37;
 
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
-import {IGroupServiceExecutorErrors} from "../src/interfaces/IGroupServiceExecutor.sol";
+import {IGroupServiceExecutor, IGroupServiceExecutorErrors} from "../src/interfaces/IGroupServiceExecutor.sol";
 import {GroupServiceStorage} from "../src/GroupServiceStorage.sol";
 import {MockGroupServiceToken} from "./mocks/GroupServiceMocks.sol";
 import {GroupServiceTestBase} from "./GroupServiceTestBase.sol";
@@ -81,6 +81,143 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
             "Provider ratio defaults to the creation parameter"
         );
 
+    }
+
+    function testOnProposalCreatedAtPhaseZeroGuardsDuplicateWithPersistentConfig() external {
+        _atPhase(0);
+        _createServiceAction(SERVICE_ACTION_ID_B, 3e18, PRECISION / 4);
+
+        require(phase.currentPhase() == 0, "phase zero retained");
+        require(
+            executor.actionTokenAddress(address(token), SERVICE_ACTION_ID_B) == address(token),
+            "phase-zero action token stored"
+        );
+        require(
+            executor.joinTokenAddress(address(token), SERVICE_ACTION_ID_B) == address(token),
+            "phase-zero alias stored"
+        );
+        require(
+            executor.govRatioMultiplier(address(token), SERVICE_ACTION_ID_B) == 3e18,
+            "phase-zero multiplier stored"
+        );
+
+        vm.prank(address(submit));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.AlreadyCreated.selector,
+                address(token),
+                SERVICE_ACTION_ID_B
+            )
+        );
+        executor.onProposalCreated(address(token), SERVICE_ACTION_ID_B, "");
+
+        bytes memory replacement =
+            _serviceTargetData(address(childToken), 0, PRECISION - 1);
+        vm.prank(address(submit));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.AlreadyCreated.selector,
+                address(token),
+                SERVICE_ACTION_ID_B
+            )
+        );
+        executor.onProposalCreated(address(token), SERVICE_ACTION_ID_B, replacement);
+
+        require(
+            executor.actionTokenAddress(address(token), SERVICE_ACTION_ID_B) == address(token),
+            "phase-zero action token retained"
+        );
+        require(
+            executor.joinTokenAddress(address(token), SERVICE_ACTION_ID_B) == address(token),
+            "phase-zero alias retained"
+        );
+        require(
+            executor.govRatioMultiplier(address(token), SERVICE_ACTION_ID_B) == 3e18,
+            "phase-zero multiplier retained"
+        );
+        require(
+            executor.publicVerifierRatio(address(token), SERVICE_ACTION_ID_B) == PRECISION / 4,
+            "phase-zero verifier ratio retained"
+        );
+    }
+
+    function testOnProposalCreatedRejectsDuplicateBeforeConfigValidation() external {
+        _createServiceAction(SERVICE_ACTION_ID, 3e18, PRECISION / 4);
+
+        address outsider = address(0xBEEF);
+        vm.prank(outsider);
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotSubmit.selector, outsider));
+        executor.onProposalCreated(address(token), SERVICE_ACTION_ID, "");
+
+        vm.prank(address(submit));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.AlreadyCreated.selector,
+                address(token),
+                SERVICE_ACTION_ID
+            )
+        );
+        executor.onProposalCreated(address(token), SERVICE_ACTION_ID, "");
+
+        bytes memory replacement = _serviceTargetData(address(childToken), 0, PRECISION - 1);
+        vm.prank(address(submit));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.AlreadyCreated.selector,
+                address(token),
+                SERVICE_ACTION_ID
+            )
+        );
+        executor.onProposalCreated(address(token), SERVICE_ACTION_ID, replacement);
+
+        require(
+            executor.actionTokenAddress(address(token), SERVICE_ACTION_ID) == address(token),
+            "original action token retained"
+        );
+        require(
+            executor.govRatioMultiplier(address(token), SERVICE_ACTION_ID) == 3e18,
+            "original multiplier retained"
+        );
+        require(
+            executor.publicVerifierRatio(address(token), SERVICE_ACTION_ID) == PRECISION / 4,
+            "original verifier ratio retained"
+        );
+        require(
+            executor.providerIncentiveRatio(address(token), SERVICE_ACTION_ID) == 0,
+            "original Provider ratio retained"
+        );
+    }
+
+    function testInterfaceExposesSourceCommunityStakeReads() external {
+        _createServiceActionOn(
+            address(token),
+            address(childToken),
+            SERVICE_ACTION_ID,
+            0,
+            PRECISION / 2
+        );
+        groupAction.setTotalStaked(address(childToken), SERVICE_ROUND, 123);
+        groupAction.setStakedByMemberId(address(childToken), SERVICE_ROUND, GROUP_ID, 45);
+        _atPhase(JOIN_PHASE);
+
+        IGroupServiceExecutor service = IGroupServiceExecutor(address(executor));
+        require(
+            service.joinTokenAddress(address(token), SERVICE_ACTION_ID) == address(childToken),
+            "source community token exposed"
+        );
+        require(
+            service.joinedAmountByActionId(address(token), SERVICE_ROUND, SERVICE_ACTION_ID) == 123,
+            "source community total stake exposed"
+        );
+        require(
+            service.joinedAmountByMemberId(
+                address(token),
+                SERVICE_ROUND,
+                SERVICE_ACTION_ID,
+                GROUP_ID
+            ) == 45,
+            "source community group stake exposed"
+        );
     }
 
     function testOnProposalCreatedStoresProviderIncentiveRatio() external {

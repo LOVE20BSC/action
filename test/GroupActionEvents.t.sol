@@ -149,6 +149,7 @@ contract GroupActionEventsTest is
         string[] memory keys = _strings("twitter", "github");
         string[] memory descriptions = _strings("Twitter handle", "GitHub handle");
         bytes memory data = _targetDataWithSchema(keys, descriptions);
+        _deployFreshExecutor();
         vm.prank(address(submit));
         executor.onProposalCreated(address(token), ACTION_ID, data);
         _openJoinPhase();
@@ -174,6 +175,7 @@ contract GroupActionEventsTest is
     function testGroupActionJoinedTopUpCarriesNoVerificationValues() external {
         string[] memory keys = _strings("twitter");
         string[] memory descriptions = _strings("Twitter handle");
+        _deployFreshExecutor();
         vm.prank(address(submit));
         executor.onProposalCreated(address(token), ACTION_ID, _targetDataWithSchema(keys, descriptions));
         _openJoinPhase();
@@ -834,6 +836,7 @@ contract GroupActionEventsTest is
             values[i] = _letter(i);
         }
 
+        _deployFreshExecutor();
         vm.prank(address(submit));
         executor.onProposalCreated(address(token), ACTION_ID, _targetDataWithSchema(keys, descriptions));
         _openJoinPhase();
@@ -863,6 +866,7 @@ contract GroupActionEventsTest is
             descriptions[i] = "d";
         }
 
+        _deployFreshExecutor();
         vm.prank(address(submit));
         executor.onProposalCreated(address(token), ACTION_ID, _targetDataWithSchema(keys, descriptions));
         _openJoinPhase();

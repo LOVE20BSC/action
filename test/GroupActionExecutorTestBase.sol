@@ -83,6 +83,12 @@ abstract contract GroupActionExecutorTestBase {
         _fundTokenFor(VERIFIER, VERIFIER_STAKE);
     }
 
+    function _deployFreshExecutor() internal {
+        executor = new GroupActionExecutor(address(mint));
+        vm.prank(VERIFIER);
+        token.approve(address(executor), type(uint256).max);
+    }
+
     function _deployMocks() internal {
         phase = new MockGroupActionPhase();
         stake = new MockGroupActionExecutorStake();

@@ -10,6 +10,7 @@ import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 contract GroupActionJoinTest is GroupActionExecutorTestBase {
     function testFuzzCommunityJoinTokenNeedsNoReceiptReads(uint8 seed) external {
         joinToken = token;
+        _deployFreshExecutor();
         _createAction(ACTION_ID);
         _openJoinPhase();
         uint256 route = seed % 4;
@@ -91,6 +92,32 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         vm.prank(MEMBER2);
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotMemberOwner.selector, MEMBER1_ID));
         executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 0, 0, new string[](0));
+    }
+
+    function testJoinRejectsUncreatedAction() external {
+        _deployFreshExecutor();
+        _atPhase(CREATION_PHASE + 1);
+
+        require(memberNFT.ownerOf(GROUP_ID) == GROUP_OWNER, "inactive group owner exists");
+        require(!executor.isGroupActive(address(token), ACTION_ID, GROUP_ID), "inactive group fixture");
+
+        vm.prank(MEMBER1);
+        vm.expectRevert(
+            abi.encodeWithSelector(IActionExecutorErrors.ActionNotCreated.selector, address(token), ACTION_ID)
+        );
+        executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 1e18, 0, new string[](0));
+
+        uint256 nonexistentGroupId = 99;
+        vm.expectRevert(
+            abi.encodeWithSelector(IERC721Errors.ERC721NonexistentToken.selector, nonexistentGroupId)
+        );
+        memberNFT.ownerOf(nonexistentGroupId);
+
+        vm.prank(MEMBER1);
+        vm.expectRevert(
+            abi.encodeWithSelector(IActionExecutorErrors.ActionNotCreated.selector, address(token), ACTION_ID)
+        );
+        executor.join(address(token), ACTION_ID, nonexistentGroupId, MEMBER1_ID, 1e18, 0, new string[](0));
     }
 
     function testWithdrawChecksOwnerBeforeAmount() external {
@@ -454,6 +481,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         keys[0] = "k";
         string[] memory descriptions = new string[](1);
         descriptions[0] = "d";
+        _deployFreshExecutor();
         vm.prank(address(submit));
         executor.onProposalCreated(address(token), ACTION_ID, _targetDataWithSchema(keys, descriptions));
 

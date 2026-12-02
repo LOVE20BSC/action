@@ -20,9 +20,9 @@ Core 的接口以 `core` 代码库为准：生产代码通过 `@core/` 别名（
 ## 当前状态
 
 - 仓库骨架与工具链已建立，编译基线为 Solidity `0.8.37`、Foundry `1.8.1`、`evm_version = "osaka"`，不使用 `via_ir`。
-- 提案执行路由和结算接口由 Core Proposal Executor 提供。LP 与 GroupAction 在自己的 Executor 中维护参与和退出状态，GroupService 按来源 GroupAction 的结果结算角色激励。行动级奖励状态由 Core Mint 独占，各 Executor 首次有效领取时铸出整笔奖励并执行本地分配。
-- acceptance.md 的 LP 全周期集成场景（`love20-anvil/scenarios/lp-action-full-cycle.yml`）依赖 BSC 版 `love20-anvil` 仓库，该仓库尚在规划中未创建，属仓库级阻塞项，不影响 LP 四步迁移收口；仓库创建后补跑该场景。
-- GroupAction 已完成旧代码基线、改名、BSC 实现与单元测试（第 1-4 步），测试含事件、边界、fuzz 与 invariant 覆盖；GroupService 已完成旧代码基线、改名、BSC 实现与单元测试，`test/GroupService*.t.sol` 覆盖构造、加入、结算、二次分配、事件与边界。
+- 提案直接绑定 Proposal Executor；Core 负责保存绑定关系，并直接调用创建、推举和投票回调，不再经过统一路由层。LP 与 GroupAction 在自己的 Executor 中维护参与和退出状态，GroupService 按来源 GroupAction 的结果结算角色激励，没有独立的服务加入或退出状态。行动级奖励状态由 Core Mint 独占，各 Executor 首次有效领取时铸出整笔奖励并执行本地分配。
+- 当前集成验收由本仓的 [`ExecutorCoreIntegration.t.sol`](test/integration/ExecutorCoreIntegration.t.sol)（真实 Core 回调、下一阶段链群加入和结算授权）与 [`LpExecutorRealIntegration.t.sol`](test/integration/LpExecutorRealIntegration.t.sol)（LP 生命周期）覆盖。旧 `love20-anvil/scenarios/lp-action-full-cycle.yml` 不再是工作区验收依赖，也不属于仓库级阻塞项。
+- GroupAction 已完成旧代码基线、改名、BSC 实现与单元测试（第 1-4 步），测试含事件、边界、fuzz 与 invariant 覆盖；GroupService 已完成旧代码基线、改名、BSC 实现与单元测试，`test/GroupService*.t.sol` 覆盖构造、来源结果结算、二次分配、事件与边界。
 - 自有接口以本仓 `src/interfaces/` 为唯一来源：`matt-gov` 的 `interfaces/` 自迁移后只保留说明（`interfaces/action/` 已迁出），不再存副本；Core 的接口不走暂存副本，直接使用 `lib/core/src/interfaces/`。
 
 ## 成员激励接口
@@ -34,6 +34,8 @@ Core 的接口以 `core` 代码库为准：生产代码通过 `@core/` 别名（
 [`IGroupActionExecutor`](src/interfaces/IGroupActionExecutor.sol) 的 `providerAttribution` 按链群和行动者返回首次归属身份和区块高度。`providerScore` 返回指定 Provider 的分数和全群总分，群主归属的分数也可查询。`generatedActionRewardByGroupIdByProviderId` 返回指定行动和链群归属给某个 Provider 的金额。`totalGeneratedActionRewardByGroupIdByProviderId` 按链群汇总该 Provider 的整轮归属，`totalGeneratedActionRewardByProviderId` 汇总该 Provider 在所有链群的归属，包括自有链群。`providerIdsWithPositiveScoreByActionIdByGroupId` 分页返回正分 Provider，单笔激励可能向下取整为零。
 
 `memberRewardDetail` 按 `memberId` 返回群主、验证者、合伙人和 Provider 四组激励，以及治理上限前后的群主预算。`groupOwnerRewardBudget` 也可单独查询这两种预算，差额是应销毁的超额。群主只需销毁时，`groupOwnerReward` 的两个金额均为零，状态从 `Pending` 变为 `Settled`。 [IGroupServiceExecutor](src/interfaces/IGroupServiceExecutor.sol)
+
+`IGroupServiceExecutor` 还提供三个来源社区读取入口。`joinedAmountByActionId` 和 `joinedAmountByMemberId` 读取来源 GroupAction 的激活质押历史，后者的 ABI `memberId` 字段实际指定来源链群 `groupId`。`joinTokenAddress` 与 `actionTokenAddress` 返回同一个来源社区行动代币地址，不解析来源 GroupAction 实际使用的参与代币。若要读取该参与资产（例如 LP token），须调用来源 `IGroupActionExecutor.joinTokenAddress(sourceTokenAddress, sourceActionId)`，其中 `sourceTokenAddress` 与 `sourceActionId` 指来源社区和来源行动；服务行动 ID 不能代替来源行动 ID。这些读取入口都不表示服务参与量，服务本身也没有加入状态。
 
 群主直接查询或领取分账后的奖励。权重按该链群当轮已验证的行动计算。合约先按整轮预算切出 Provider 激励，再按验证成果计算外部 Provider 份额和归属 owner 的部分。Provider 的取整尾差留在合约。
 
