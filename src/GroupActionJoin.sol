@@ -174,19 +174,7 @@ library GroupActionJoin {
         }
         uint256 groupId = self.groupHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
 
-        _decreaseOwnAmount(self, tokenAddress, round, actionId, groupId, memberId, ownAmount, amount);
-
-        _pushJoinToken(self, tokenAddress, actionId, amount);
-
-        emit IGroupActionJoinEvents.GroupActionWithdrawn({
-            tokenAddress: tokenAddress,
-            actionId: actionId,
-            memberId: memberId,
-            round: round,
-            groupId: groupId,
-            providerId: 0,
-            amount: amount
-        });
+        _withdrawOwnAmount(self, tokenAddress, round, actionId, groupId, memberId, ownAmount, amount);
 
         if (ownAmount - amount == 0 && self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() == 0) {
             _finalizeExit(self, tokenAddress, round, actionId, groupId, memberId);
@@ -230,17 +218,7 @@ library GroupActionJoin {
         }
 
         if (ownAmount != 0) {
-            _decreaseOwnAmount(self, tokenAddress, round, actionId, groupId, memberId, ownAmount, ownAmount);
-            _pushJoinToken(self, tokenAddress, actionId, ownAmount);
-            emit IGroupActionJoinEvents.GroupActionWithdrawn({
-                tokenAddress: tokenAddress,
-                actionId: actionId,
-                memberId: memberId,
-                round: round,
-                groupId: groupId,
-                providerId: 0,
-                amount: ownAmount
-            });
+            _withdrawOwnAmount(self, tokenAddress, round, actionId, groupId, memberId, ownAmount, ownAmount);
         }
 
         _restoreProviders(self, tokenAddress, round, actionId, groupId, memberId);
@@ -834,7 +812,7 @@ library GroupActionJoin {
         self.joinedAmountByActionId[tokenAddress][actionId].increase(round, amount);
     }
 
-    function _decreaseOwnAmount(
+    function _withdrawOwnAmount(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
         uint256 round,
@@ -847,6 +825,18 @@ library GroupActionJoin {
         self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].record(round, ownAmount - amount);
         self.joinedAmountByGroupId[tokenAddress][actionId][groupId].decrease(round, amount);
         self.joinedAmountByActionId[tokenAddress][actionId].decrease(round, amount);
+
+        _pushJoinToken(self, tokenAddress, actionId, amount);
+
+        emit IGroupActionJoinEvents.GroupActionWithdrawn({
+            tokenAddress: tokenAddress,
+            actionId: actionId,
+            memberId: memberId,
+            round: round,
+            groupId: groupId,
+            providerId: 0,
+            amount: amount
+        });
     }
 
     function _finalizeExit(

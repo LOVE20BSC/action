@@ -2,6 +2,7 @@
 pragma solidity =0.8.37;
 
 import {IActionExecutor} from "./IActionExecutor.sol";
+import {IActionParticipation} from "./IActionParticipation.sol";
 import {IMemberRewardExecutor, MemberRewardStatus} from "./IMemberRewardExecutor.sol";
 
 struct LpCreationParams {
@@ -69,35 +70,17 @@ interface ILpExecutorEvents {
     );
 }
 
-interface ILpExecutor is IActionExecutor, IMemberRewardExecutor, ILpExecutorErrors, ILpExecutorEvents {
+interface ILpExecutor is
+    IActionExecutor,
+    IMemberRewardExecutor,
+    ILpExecutorErrors,
+    ILpExecutorEvents,
+    IActionParticipation
+{
     function PAIR_FACTORY_ADDRESS() external view returns (address);
 
     function govRatioMultiplier(address tokenAddress, uint256 actionId) external view returns (uint256);
     function minGovRatio(address tokenAddress, uint256 actionId) external view returns (uint256);
-
-    function exit(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 memberId
-    ) external;
-
-    function joinedAmountByActionId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId
-    ) external view returns (uint256 amount);
-
-    function joinedAmountByMemberId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId
-    ) external view returns (uint256 amount);
-
-    function joinTokenAddress(
-        address tokenAddress,
-        uint256 actionId
-    ) external view returns (address joinedTokenAddress);
 
     function join(
         address tokenAddress,
