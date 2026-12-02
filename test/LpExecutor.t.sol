@@ -426,7 +426,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         vm.prank(MEMBER1);
         vm.expectRevert(
             abi.encodeWithSelector(
-                IActionExecutorErrors.JoinNotOpen.selector,
+                ILpExecutorErrors.JoinNotOpen.selector,
                 address(token),
                 ACTION_ID,
                 createdRound,
@@ -466,7 +466,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         vm.prank(MEMBER1);
         vm.expectRevert(
             abi.encodeWithSelector(
-                IActionExecutorErrors.JoinNotOpen.selector,
+                ILpExecutorErrors.JoinNotOpen.selector,
                 address(token),
                 ACTION_ID,
                 1,

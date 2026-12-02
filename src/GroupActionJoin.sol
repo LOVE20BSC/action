@@ -75,7 +75,7 @@ library GroupActionJoin {
         }
         uint256 currentPhase = IPhase(protocol.phaseAddress).currentPhase();
         if (currentPhase <= createdRound) {
-            revert IActionExecutorErrors.JoinNotOpen(tokenAddress, actionId, currentPhase, createdRound);
+            revert IGroupActionJoinErrors.JoinNotOpen(tokenAddress, actionId, currentPhase, createdRound);
         }
         GroupActionManager.groupOwnerOrRevert(protocol, groupId);
 

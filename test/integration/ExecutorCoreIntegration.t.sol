@@ -7,7 +7,7 @@ import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
 import {GroupActionCreationParams, IGroupActionExecutor} from "../../src/interfaces/IGroupActionExecutor.sol";
-import {JoinInfo} from "../../src/interfaces/IGroupActionJoin.sol";
+import {IGroupActionJoinErrors, JoinInfo} from "../../src/interfaces/IGroupActionJoin.sol";
 import {GroupServiceCreationParams} from "../../src/interfaces/IGroupServiceExecutor.sol";
 import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
 import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
@@ -413,7 +413,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         );
         vm.expectRevert(
             abi.encodeWithSelector(
-                IActionExecutorErrors.JoinNotOpen.selector,
+                IGroupActionJoinErrors.JoinNotOpen.selector,
                 address(token),
                 sourceActionId,
                 createdRound,

@@ -397,7 +397,7 @@ contract LpExecutorRealIntegrationTest {
         vm.prank(member1);
         vm.expectRevert(
             abi.encodeWithSelector(
-                IActionExecutorErrors.JoinNotOpen.selector, address(token), proposalId, round, round
+                ILpExecutorErrors.JoinNotOpen.selector, address(token), proposalId, round, round
             )
         );
         lpExecutor.join(address(token), proposalId, 1, LP_JOIN_AMOUNT);

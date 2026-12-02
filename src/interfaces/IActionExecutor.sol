@@ -76,12 +76,6 @@ interface IActionExecutorErrors {
         uint256 round,
         uint256 mintRound
     );
-    error JoinNotOpen(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 currentRound,
-        uint256 createdRound
-    );
 }
 
 interface IActionExecutor is IProposalExecutor, IActionExecutorEvents, IActionExecutorErrors {

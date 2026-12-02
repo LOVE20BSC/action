@@ -71,6 +71,12 @@ interface IGroupActionJoinErrors {
         uint256 received
     );
     error ZeroParticipationAmount();
+    error JoinNotOpen(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 currentRound,
+        uint256 createdRound
+    );
     error AlreadyInOtherGroup(
         uint256 memberId,
         uint256 existingGroupId,

@@ -38,6 +38,12 @@ interface ILpExecutorErrors {
         uint256 actionId,
         uint256 memberId
     );
+    error JoinNotOpen(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 currentRound,
+        uint256 createdRound
+    );
 }
 
 interface ILpExecutorEvents {
