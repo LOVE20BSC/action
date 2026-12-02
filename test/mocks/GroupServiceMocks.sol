@@ -406,6 +406,21 @@ contract MockGroupServiceGroupActionExecutor {
     function activationStakeByGroupIdByRound(address tokenAddress, uint256 round, uint256 groupId) external view returns (uint256) {
         return _stakedByMemberId[tokenAddress][round][groupId];
     }
+
+    function totalVerifierStakeByRound(
+        address,
+        uint256
+    ) external pure returns (uint256 amount) {
+        return 0;
+    }
+
+    function totalVerifierStakeByRoundByVerifierId(
+        address,
+        uint256,
+        uint256
+    ) external pure returns (uint256 amount) {
+        return 0;
+    }
 }
 
 /// @notice Service token mock: ERC20 surface plus the LOVE20 `burn` the executor

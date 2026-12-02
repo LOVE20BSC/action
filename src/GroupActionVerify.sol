@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
+import {ActionRoundAxis} from "./ActionRoundAxis.sol";
 import {GroupActionStorage} from "./GroupActionStorage.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
 import {IGroupActionExecutorErrors} from "./interfaces/IGroupActionExecutor.sol";
@@ -210,18 +211,7 @@ library GroupActionVerify {
         self.applicationActionIdsByVerifierId[tokenAddress][verifierId].add(round, actionId);
         self.withdrawnApplicationActionIds[tokenAddress][verifierId][round].remove(actionId);
         self.applicationDescription[tokenAddress][actionId][applicationId].record(round, description);
-        uint256 requiredStake = self.requiredVerifierStakeByActionId[tokenAddress][actionId];
-        self.verifierStakeByVerifierId[tokenAddress][actionId][verifierId] = requiredStake;
-        if (requiredStake != 0) {
-            IERC20(tokenAddress).safeTransferFrom(msg.sender, address(this), requiredStake);
-            emit IGroupActionVerifyEvents.VerifierStakeDeposited({
-                tokenAddress: tokenAddress,
-                actionId: actionId,
-                verifierId: verifierId,
-                round: round,
-                amount: requiredStake
-            });
-        }
+        _depositVerifierStake(self, tokenAddress, round, actionId, verifierId);
         _emitVerifierApplicationSubmitted(
             tokenAddress, round, actionId, verifierId, applicationId, previousApplicationId, description
         );
@@ -288,8 +278,7 @@ library GroupActionVerify {
             self.withdrawnVotedApplicationIds[tokenAddress][actionId][round].push(applicationId);
         }
         self.currentApplicationId[tokenAddress][actionId][verifierId] = 0;
-        uint256 refund = self.verifierStakeByVerifierId[tokenAddress][actionId][verifierId] - penalty.amount;
-        delete self.verifierStakeByVerifierId[tokenAddress][actionId][verifierId];
+        uint256 refund = _releaseVerifierStake(self, tokenAddress, round, actionId, verifierId) - penalty.amount;
         if (penalty.amount != 0) ILOVE20Token(tokenAddress).burn(penalty.amount);
         if (penalty.failedRounds.length != 0) {
             emit IGroupActionVerifyEvents.VerifierApplicationPunished({
@@ -872,6 +861,46 @@ library GroupActionVerify {
         self.totalGeneratedActionReward[tokenAddress][round] += reward;
         self.totalGeneratedActionRewardByVerifierId[tokenAddress][round][submission.verifierId] += reward;
         self.actionIdsWithGeneratedActionReward[tokenAddress][round].push(actionId);
+    }
+
+    function _depositVerifierStake(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 verifierId
+    ) private {
+        uint256 requiredStake = self.requiredVerifierStakeByActionId[tokenAddress][actionId];
+        self.verifierStakeByVerifierId[tokenAddress][actionId][verifierId] = requiredStake;
+        if (requiredStake == 0) return;
+
+        uint256 joinRound = ActionRoundAxis.joinRoundAtPhase(round);
+        self.totalVerifierStakeHistory[tokenAddress].increase(joinRound, requiredStake);
+        self.verifierStakeHistoryByVerifierId[tokenAddress][verifierId].increase(joinRound, requiredStake);
+        IERC20(tokenAddress).safeTransferFrom(msg.sender, address(this), requiredStake);
+        emit IGroupActionVerifyEvents.VerifierStakeDeposited({
+            tokenAddress: tokenAddress,
+            actionId: actionId,
+            verifierId: verifierId,
+            round: round,
+            amount: requiredStake
+        });
+    }
+
+    function _releaseVerifierStake(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 verifierId
+    ) private returns (uint256 stakeAmount) {
+        stakeAmount = self.verifierStakeByVerifierId[tokenAddress][actionId][verifierId];
+        delete self.verifierStakeByVerifierId[tokenAddress][actionId][verifierId];
+        if (stakeAmount == 0) return 0;
+
+        uint256 joinRound = ActionRoundAxis.joinRoundAtPhase(round);
+        self.totalVerifierStakeHistory[tokenAddress].decrease(joinRound, stakeAmount);
+        self.verifierStakeHistoryByVerifierId[tokenAddress][verifierId].decrease(joinRound, stakeAmount);
     }
 
     function _emitVerifierApplicationSubmitted(

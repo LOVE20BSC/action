@@ -226,6 +226,11 @@ library GroupActionStorage {
         // tokenAddress => providerId => groupId => action ids with outstanding quota grants
         mapping(address => mapping(uint256 => mapping(uint256 => Uint256Set.Storage)))
             quotaActionIdsByProviderIdByGroupId;
+
+        // tokenAddress => total outstanding verifier collateral across actions, by join round
+        mapping(address => RoundHistoryUint256.History) totalVerifierStakeHistory;
+        // tokenAddress => verifierId => outstanding verifier collateral across actions, by join round
+        mapping(address => mapping(uint256 => RoundHistoryUint256.History)) verifierStakeHistoryByVerifierId;
     }
 
     function generatedActionRewardByGroupId(

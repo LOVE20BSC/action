@@ -250,6 +250,17 @@ interface IGroupActionVerify is IVerificationInfo, IGroupActionVerifyEvents, IGr
         uint256 verifierId
     ) external view returns (uint256);
 
+    function totalVerifierStakeByRound(
+        address tokenAddress,
+        uint256 round
+    ) external view returns (uint256 amount);
+
+    function totalVerifierStakeByRoundByVerifierId(
+        address tokenAddress,
+        uint256 round,
+        uint256 verifierId
+    ) external view returns (uint256 amount);
+
     function verifierApplication(
         address tokenAddress,
         uint256 round,

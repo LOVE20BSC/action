@@ -604,6 +604,23 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return GroupActionVerify.verifierStake(_layout, tokenAddress, actionId, verifierId);
     }
 
+    function totalVerifierStakeByRound(
+        address tokenAddress,
+        uint256 round
+    ) external view returns (uint256 amount) {
+        _checkJoinRound(round);
+        return _layout.totalVerifierStakeHistory[tokenAddress].value(round);
+    }
+
+    function totalVerifierStakeByRoundByVerifierId(
+        address tokenAddress,
+        uint256 round,
+        uint256 verifierId
+    ) external view returns (uint256 amount) {
+        _checkJoinRound(round);
+        return _layout.verifierStakeHistoryByVerifierId[tokenAddress][verifierId].value(round);
+    }
+
     function verifierApplication(
         address tokenAddress,
         uint256 round,

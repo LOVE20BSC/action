@@ -7,6 +7,7 @@ contract MockGroupActionExecutorStake {
     address public memberNFTAddress;
     address public phaseAddress;
     address public voteAddress;
+    address public LAUNCH_ADDRESS;
 
     // tokenAddress => total valid gov govPowerAmount
     mapping(address => uint256) internal _totalGovPower;
@@ -23,6 +24,10 @@ contract MockGroupActionExecutorStake {
 
     function setVoteAddress(address voteAddress_) external {
         voteAddress = voteAddress_;
+    }
+
+    function setLaunchAddress(address launchAddress) external {
+        LAUNCH_ADDRESS = launchAddress;
     }
 
     function MEMBER_NFT_ADDRESS() external view returns (address) {

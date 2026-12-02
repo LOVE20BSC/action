@@ -2,6 +2,7 @@
 pragma solidity =0.8.37;
 
 import {IActionExecutor} from "./IActionExecutor.sol";
+import {IActionParticipationView} from "./IActionParticipation.sol";
 import {IGroupRecipients} from "./IGroupRecipients.sol";
 import {IMemberRewardExecutor, MemberRewardStatus} from "./IMemberRewardExecutor.sol";
 
@@ -122,6 +123,7 @@ interface IGroupServiceExecutorErrors {
 
 interface IGroupServiceExecutor is
     IActionExecutor,
+    IActionParticipationView,
     IMemberRewardExecutor,
     IGroupRecipients,
     IGroupServiceExecutorEvents,
@@ -149,24 +151,6 @@ interface IGroupServiceExecutor is
         address serviceTokenAddress,
         uint256 serviceActionId
     ) external view returns (uint256);
-
-    function joinedAmountByActionId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId
-    ) external view returns (uint256 amount);
-
-    function joinedAmountByMemberId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId
-    ) external view returns (uint256 amount);
-
-    function joinTokenAddress(
-        address tokenAddress,
-        uint256 actionId
-    ) external view returns (address joinedTokenAddress);
 
     function memberRewardDetail(
         address serviceTokenAddress,

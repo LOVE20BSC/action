@@ -142,8 +142,7 @@ library GroupActionManager {
         self.activationStakeByActionId[tokenAddress][actionId] += stakeAmount;
         self.totalActivationStake[tokenAddress] += stakeAmount;
         self.activationStakeByGroupId[tokenAddress][groupId] += stakeAmount;
-        self.totalActivationStakeHistory[tokenAddress].record(round - 1, self.totalActivationStake[tokenAddress]);
-        self.activationStakeHistoryByGroupId[tokenAddress][groupId].record(round - 1, self.activationStakeByGroupId[tokenAddress][groupId]);
+        _recordActivationStake(self, tokenAddress, round, groupId);
         self.tokenAddressesByGroupId[groupId].add(tokenAddress);
         self.actionIdsByGroupId[tokenAddress][groupId].add(actionId);
         self.activeActionIds[tokenAddress].add(actionId);
@@ -182,8 +181,7 @@ library GroupActionManager {
         self.activationStakeByActionId[tokenAddress][actionId] -= stakeAmount;
         self.totalActivationStake[tokenAddress] -= stakeAmount;
         self.activationStakeByGroupId[tokenAddress][groupId] -= stakeAmount;
-        self.totalActivationStakeHistory[tokenAddress].record(round - 1, self.totalActivationStake[tokenAddress]);
-        self.activationStakeHistoryByGroupId[tokenAddress][groupId].record(round - 1, self.activationStakeByGroupId[tokenAddress][groupId]);
+        _recordActivationStake(self, tokenAddress, round, groupId);
         self.actionIdsByGroupId[tokenAddress][groupId].remove(actionId);
         if (self.actionIdsByGroupId[tokenAddress][groupId].count() == 0) {
             self.tokenAddressesByGroupId[groupId].remove(tokenAddress);
@@ -504,6 +502,19 @@ library GroupActionManager {
             prevMaxAccounts: previousConfig.maxAccounts,
             prevDescription: previousConfig.description
         });
+    }
+
+    function _recordActivationStake(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 phase,
+        uint256 groupId
+    ) private {
+        uint256 joinRound = ActionRoundAxis.joinRoundAtPhase(phase);
+        self.totalActivationStakeHistory[tokenAddress].record(joinRound, self.totalActivationStake[tokenAddress]);
+        self.activationStakeHistoryByGroupId[tokenAddress][groupId].record(
+            joinRound, self.activationStakeByGroupId[tokenAddress][groupId]
+        );
     }
 
     function _emitGroupActivated(

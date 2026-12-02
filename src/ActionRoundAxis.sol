@@ -8,8 +8,13 @@ library ActionRoundAxis {
     uint256 private constant OFFSET_JOIN_ROUND = 1;
 
     function joinRound(address phaseAddress) internal view returns (uint256) {
-        uint256 phase = IPhase(phaseAddress).currentPhase();
-        return phase <= OFFSET_JOIN_ROUND ? 0 : phase - OFFSET_JOIN_ROUND;
+        return joinRoundAtPhase(IPhase(phaseAddress).currentPhase());
+    }
+
+    function joinRoundAtPhase(uint256 phase) internal pure returns (uint256) {
+        unchecked {
+            return phase <= OFFSET_JOIN_ROUND ? 0 : phase - OFFSET_JOIN_ROUND;
+        }
     }
 
     function currentJoinRound(address phaseAddress) internal view returns (uint256 round) {

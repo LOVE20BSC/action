@@ -340,9 +340,10 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         uint256 actionId
     ) external view override returns (uint256 amount) {
         _checkJoinRound(round);
-        return IGroupActionExecutor(GROUP_ACTION_EXECUTOR_ADDRESS).totalActivationStakeByRound(
-            _layout.actionTokenAddressByActionId[tokenAddress][actionId], round
-        );
+        address sourceTokenAddress = _layout.actionTokenAddressByActionId[tokenAddress][actionId];
+        IGroupActionExecutor source = IGroupActionExecutor(GROUP_ACTION_EXECUTOR_ADDRESS);
+        return source.totalActivationStakeByRound(sourceTokenAddress, round)
+            + source.totalVerifierStakeByRound(sourceTokenAddress, round);
     }
 
     function joinedAmountByMemberId(
@@ -352,9 +353,10 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         uint256 memberId
     ) external view override returns (uint256 amount) {
         _checkJoinRound(round);
-        return IGroupActionExecutor(GROUP_ACTION_EXECUTOR_ADDRESS).activationStakeByGroupIdByRound(
-            _layout.actionTokenAddressByActionId[tokenAddress][actionId], round, memberId
-        );
+        address sourceTokenAddress = _layout.actionTokenAddressByActionId[tokenAddress][actionId];
+        IGroupActionExecutor source = IGroupActionExecutor(GROUP_ACTION_EXECUTOR_ADDRESS);
+        return source.activationStakeByGroupIdByRound(sourceTokenAddress, round, memberId)
+            + source.totalVerifierStakeByRoundByVerifierId(sourceTokenAddress, round, memberId);
     }
 
     function joinTokenAddress(
