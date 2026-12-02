@@ -1210,7 +1210,7 @@ library GroupServiceMemberRewards {
         ServiceBudget memory service
     ) private {
         if (service.isMinted) return;
-        service.rewardAmount = ProposalReward.mintIfNeeded(
+        service.rewardAmount = ProposalReward.mint(
             protocol.mintAddress, key.tokenAddress, key.round, key.actionId
         );
         service.isMinted = true;

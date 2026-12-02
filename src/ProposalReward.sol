@@ -28,6 +28,15 @@ library ProposalReward {
         bool minted;
         (amount, minted) = settlement(mintAddress, tokenAddress, round, proposalId);
         if (minted || amount == 0) return amount;
+        return mint(mintAddress, tokenAddress, round, proposalId);
+    }
+
+    function mint(
+        address mintAddress,
+        address tokenAddress,
+        uint256 round,
+        uint256 proposalId
+    ) internal returns (uint256 amount) {
         return IMint(mintAddress).mintProposalReward(tokenAddress, round, proposalId, address(this));
     }
 }

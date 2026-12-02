@@ -16,6 +16,29 @@ import time
 # 敏感值哨兵：任何一步把它写进 stdout/stderr 都视为回归。
 SECRET_PASSWORD = "do-not-print-this-password"
 
+ANVIL_PROFILE = "anvil31337_dev"
+ANVIL_CORE_KEYS = (
+    "LOVE20_TOKEN_ADDRESS",
+    "MEMBER_NFT_ADDRESS",
+    "PHASE_ADDRESS",
+    "LAUNCH_ADDRESS",
+    "MINT_ADDRESS",
+    "STAKE_ADDRESS",
+    "SUBMIT_ADDRESS",
+    "VOTE_ADDRESS",
+)
+ANVIL_ACTION_KEYS = (
+    "LP_EXECUTOR_ADDRESS",
+    "GROUP_ACTION_EXECUTOR_ADDRESS",
+    "GROUP_SERVICE_EXECUTOR_ADDRESS",
+    "GROUP_ACTION_JOIN_LIBRARY_ADDRESS",
+    "GROUP_ACTION_MANAGER_LIBRARY_ADDRESS",
+    "GROUP_ACTION_REWARDS_LIBRARY_ADDRESS",
+    "GROUP_ACTION_VERIFY_LIBRARY_ADDRESS",
+    "GROUP_SERVICE_MEMBER_REWARDS_LIBRARY_ADDRESS",
+    "GROUP_SERVICE_RECIPIENTS_LIBRARY_ADDRESS",
+)
+
 
 def fake_tool(tool, args):
     data = json.loads(Path(os.environ["MOCK_DATA"]).read_text())
@@ -302,6 +325,48 @@ def params_required_consistency() -> None:
         assert not missing, (file_name, key, sorted(missing))
 
 
+def parse_params_file(path: Path) -> dict[str, str]:
+    values = {}
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, value = line.split("=", 1)
+        assert key not in values, (path, key)
+        values[key] = value
+    return values
+
+
+def anvil_address_books_match_export() -> None:
+    """Check the committed dev books when the workspace's canonical Anvil export is available."""
+    repo = Path(__file__).resolve().parents[1]
+    deployment_path = repo.parent / "anvil" / "export" / "deployments" / f"{ANVIL_PROFILE}.json"
+    if not deployment_path.is_file():
+        print(f"SKIP  no canonical Anvil export at {deployment_path}")
+        return
+
+    deployment = json.loads(deployment_path.read_text())
+    assert deployment.get("network") == ANVIL_PROFILE, deployment_path
+    assert deployment.get("chainId") == 31337, deployment_path
+    addresses = deployment.get("addresses")
+    assert isinstance(addresses, dict), deployment_path
+
+    profile = repo / "script" / "network" / ANVIL_PROFILE
+    for filename, keys in (
+        ("addresses.core.params", ANVIL_CORE_KEYS),
+        ("addresses.action.params", ANVIL_ACTION_KEYS),
+    ):
+        path = profile / filename
+        expected_values = {key: addresses[key] for key in keys}
+        assert parse_params_file(path) == expected_values, (path, expected_values)
+        lines = path.read_text().splitlines()
+        assert lines[:2] == [
+            f"# Generated from anvil/export/deployments/{ANVIL_PROFILE}.json. Do not edit by hand.",
+            "# Refresh: render ../group-chat/script/network/sync-anvil-addresses.py to a temporary "
+            "directory; copy only the keys listed below.",
+        ], (path, lines[:2])
+
+
 def verifier_skip_never_production() -> None:
     """生产链不能出现在跳过列表：验证默认开启，跳过必须显式且只针对没有浏览器的链。"""
     profile = Path(__file__).resolve().parents[1] / "script/network/verifier.params"
@@ -320,6 +385,7 @@ def main():
     params_loader_cases()
     params_unset_coverage()
     params_required_consistency()
+    anvil_address_books_match_export()
     verifier_skip_never_production()
     action = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix="action-deploy-test-") as directory:
@@ -384,7 +450,11 @@ def main():
                 "LAUNCH_ADDRESS()(address)": "LAUNCH_ADDRESS",
                 "PAIR_FACTORY_ADDRESS()(address)": "PAIR_FACTORY_ADDRESS",
                 "ROUTER_ADDRESS()(address)": "PAIR_FACTORY_ADDRESS"})
-        getters("LAUNCH", {"PAIR_FACTORY_ADDRESS()(address)": "PAIR_FACTORY_ADDRESS"})
+        getters("VOTE", {"MINT_ADDRESS()(address)": "MINT_ADDRESS"})
+        getters("LAUNCH", {
+            "MINT_ADDRESS()(address)": "MINT_ADDRESS",
+            "PAIR_FACTORY_ADDRESS()(address)": "PAIR_FACTORY_ADDRESS"
+        })
         code = {}
         for lib in libraries:
             executor = env[lib["executor"] + "_ADDRESS"].lower()
@@ -586,6 +656,8 @@ def main():
                 ("GROUP_SERVICE_EXECUTOR", "PHASE_ADDRESS()(address)"),
                 ("GROUP_SERVICE_EXECUTOR", "LAUNCH_ADDRESS()(address)"),
                 ("STAKE", "MEMBER_NFT_ADDRESS()(address)"),
+                ("VOTE", "MINT_ADDRESS()(address)"),
+                ("LAUNCH", "MINT_ADDRESS()(address)"),
                 ("LAUNCH", "PAIR_FACTORY_ADDRESS()(address)")]:
             wrong_value = "0x" + "98" * 20 if signature.endswith("(address)") else "false" if signature.endswith("(bool)") else "[999]"
             run("21_check.sh", False, ("test",), BAD_CALL=env[contract + "_ADDRESS"].lower() + "/" + signature, BAD_VALUE=wrong_value)

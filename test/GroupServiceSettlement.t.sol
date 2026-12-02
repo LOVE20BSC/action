@@ -4,7 +4,7 @@ pragma solidity =0.8.37;
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupServiceExecutorErrors, IGroupServiceExecutorEvents} from "../src/interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
-import {ProposalRewardStatus} from "@core/interfaces/IMint.sol";
+import {IMint, ProposalRewardStatus} from "@core/interfaces/IMint.sol";
 import {GroupServiceTestBase, GroupServiceVm} from "./GroupServiceTestBase.sol";
 
 contract GroupServiceSettlementTest is GroupServiceTestBase {
@@ -141,6 +141,14 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _setProposalReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 20);
         _atPhase(MINT_PHASE);
 
+        vm.expectCall(
+            address(mint),
+            abi.encodeCall(
+                IMint.proposalRewardSettlement,
+                (address(token), SERVICE_ROUND, SERVICE_ACTION_ID)
+            ),
+            1
+        );
         vm.prank(GROUP_OWNER);
         require(
             executor.mintMemberReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID) == 200,

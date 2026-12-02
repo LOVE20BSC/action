@@ -15,30 +15,58 @@ script/
 │   └── README.md
 └── network/
     ├── verifier.params            # 开源验证端点与跳过链（所有网络共用一份）
-    └── anvil31337_dev/            # 本地 anvil · dev
+    └── anvil31337_dev/            # 已提交的 canonical Anvil 整栈快照；也可作为本地逐仓部署 profile
         ├── .account               # 账户与私密配置（已 gitignore）
         ├── network.params         # 网络参数
-        ├── addresses.core.params  # core 已部署地址（跨库依赖，从 core 复制）
-        └── addresses.action.params # 本协议已部署地址（3 个 Executor 与 6 个链接库，部署成功后自动写入）
+        ├── addresses.core.params  # canonical 整栈快照中的 Core 地址；逐仓部署时须替换为本次 Core 结果
+        └── addresses.action.params # canonical 整栈快照中的 3 个 Executor 与 6 个链接库；逐仓部署时由本次 Action 部署重写
 ```
 
 ## 部署前准备
 
-### 1. 按依赖顺序部署被依赖方
+### 1. 区分 canonical 整栈与逐仓独立部署
 
 Executor 的可信地址根来自 Core 的 `Mint` 与 `Stake`。`LpExecutor` 和 `GroupActionExecutor` 的构造函数接收 `Mint`，共享的 Executor 基类再从 `Mint` 及其派生合约读取 `SUBMIT_ADDRESS`、`VOTE_ADDRESS`、`STAKE_ADDRESS`、`MEMBER_NFT_ADDRESS`、`PHASE_ADDRESS`。`GroupServiceExecutor` 的构造函数接收 `GroupActionExecutor`，先读取它的 `MINT_ADDRESS()`，再构造同一组 Core 绑定。`Stake` 额外提供 `PAIR_FACTORY_ADDRESS()` 与 `LAUNCH_ADDRESS()`。
 
+仓库提交的 `anvil31337_dev` 地址对来自已经运行的 canonical Anvil 整栈 bootstrap。逐仓独立部署会重新创建 Dex、Core 与 Action，即使还使用同名 profile 和链 ID，得到的 Core 地址也不保证与该 canonical 快照相同。两条流程互斥：
+
+- 复核已提交的 canonical 整栈时，保留提交的 Core/Action 地址对，不执行下面的 Dex/Core 重新部署，也不运行 Action 一键部署去生成另一套地址。`21_check.sh` 按本地产物比对链上 runtime，因此校验前提是 Action 源码、Core/链接依赖与构建配置都对应同一次部署。实际源码以 Anvil 导出的 `provenance.repos` 和同目录 `VERIFIED.md` 为准，可用 `jq '.provenance.repos'` 读取后检出匹配版本，详见 [Anvil export provenance](https://github.com/LOVE20BSC/anvil/blob/main/README.md#pinned-siblings-opt-in-make-bootstrap-pinned1)。
+- 逐仓独立部署时，每个网络（包括本地的 `anvil31337_dev`）都从同一 RPC 上的 Dex → Core → Action 顺序开始，并复制本次 Core 实际写出的地址簿。
+
+仅在逐仓独立部署时，按依赖顺序运行被依赖方。执行 Core 前，按 [Core 部署指南的“配置 DEX 地址”步骤](https://github.com/LOVE20BSC/core/blob/main/script/deploy/README.md#3-配置-dex-地址)把本次 Dex 部署写出的 `addresses.uniswapv2.params` 复制到 Core 的同名网络目录，不复用其他部署或快照中的 Dex 地址：
+
 ```bash
 # 1) dex（core 的依赖）：WETH / Factory / Router
-cd dex && ./script/deploy/one_click_deploy.sh anvil31337_dev
+(cd dex && ./script/deploy/one_click_deploy.sh anvil31337_dev)
+
+# 把本次 Dex 地址簿复制到 Core
+cp dex/script/network/anvil31337_dev/addresses.uniswapv2.params \
+  core/script/network/anvil31337_dev/addresses.uniswapv2.params
 
 # 2) core：8 个核心合约（写入 core/script/network/<net>/addresses.core.params）
-cd core && ./script/deploy/one_click_deploy.sh anvil31337_dev
+(cd core && ./script/deploy/one_click_deploy.sh anvil31337_dev)
 ```
 
-### 2. 复制 core 地址
+### 2. 复制本次独立 Core 地址
 
-把 `core/script/network/anvil31337_dev/addresses.core.params` 复制到 `action/script/network/anvil31337_dev/addresses.core.params`（当前文件已内含来源注释）。core 重新部署后只需重新复制该文件，不得在 action 配置里手工转抄单个地址。
+Core 部署和它的校验步骤通过后，把同一个 `<network>` 中本次 Core 实际写出的文件复制到 Action：
+
+```bash
+cp core/script/network/<network>/addresses.core.params \
+  action/script/network/<network>/addresses.core.params
+```
+
+本地 `anvil31337_dev` 也必须显式复制，不能因为目录同名、链 ID 相同，就沿用仓库提交的 canonical Core 文件：
+
+```bash
+cp core/script/network/anvil31337_dev/addresses.core.params \
+  action/script/network/anvil31337_dev/addresses.core.params
+```
+
+随后只运行 Action 的 `11_deploy.sh` 或一键入口。`addresses.action.params` 必须由这次 Action 部署写出，不能复制 canonical 文件。`21_check.sh` 按本地 Action 构建产物比对 Action 与链接库字节码，因此源码和链接配置也必须对应这次部署。禁止把一份 Core 地址簿与另一份 Action 地址簿混用。
+
+仓库 canonical 快照的刷新是另一条维护流程，必须以完整 Anvil 导出
+`../anvil/export/deployments/anvil31337_dev.json` 为准，不能把逐仓独立部署结果直接当作 canonical。
 
 ### 3. 配置账户信息
 
@@ -83,7 +111,8 @@ new GroupServiceExecutor(GROUP_ACTION_EXECUTOR_ADDRESS)
 
 - `Mint.MEMBER_NFT_ADDRESS()`、`Mint.PHASE_ADDRESS()`、`Mint.VOTE_ADDRESS()`、`Mint.SUBMIT_ADDRESS()` 与 `addresses.core.params` 的记录一致
 - `Stake.MEMBER_NFT_ADDRESS()`、`Stake.PHASE_ADDRESS()`、`Stake.VOTE_ADDRESS()` 与 Mint 派生图一致
-- `Stake.LAUNCH_ADDRESS()` 与 `Mint.LAUNCH_ADDRESS()` 一致，且 `Launch.PAIR_FACTORY_ADDRESS()` 与 `Stake.PAIR_FACTORY_ADDRESS()` 一致
+- `Stake.LAUNCH_ADDRESS()` 与 `Mint.LAUNCH_ADDRESS()` 一致，且该 Launch 与 Vote 的 `MINT_ADDRESS()` 都指回本次选择的 Mint
+- `Launch.PAIR_FACTORY_ADDRESS()` 与 `Stake.PAIR_FACTORY_ADDRESS()` 一致
 - `Vote.STAKE_ADDRESS()`、`Vote.SUBMIT_ADDRESS()`、`Vote.MEMBER_NFT_ADDRESS()`、`Vote.PHASE_ADDRESS()` 以及 `Submit.STAKE_ADDRESS()`、`Submit.MEMBER_NFT_ADDRESS()`、`Submit.PHASE_ADDRESS()` 与共享图一致
 
 缺失合约、地址无代码或任一派生关系不一致时，预检会在广播前失败。`11_deploy.sh` 只做文件、链、账户与密码编排，不重复这些校验。
@@ -101,6 +130,7 @@ new GroupServiceExecutor(GROUP_ACTION_EXECUTOR_ADDRESS)
 `21_check.sh` 再独立读取链上状态，并额外核对：
 
 - `Stake` 的 `MEMBER_NFT_ADDRESS()`、`PHASE_ADDRESS()`、`VOTE_ADDRESS()`、`LAUNCH_ADDRESS()`、`PAIR_FACTORY_ADDRESS()`、`ROUTER_ADDRESS()`
+- `Vote.MINT_ADDRESS()` 与 `Launch.MINT_ADDRESS()` 都指向 `addresses.core.params` 中的 Mint
 - `Launch.PAIR_FACTORY_ADDRESS()` 与 Stake 的配对工厂一致
 - 三个 Executor 的六个共享 getter
 - `LpExecutor.PAIR_FACTORY_ADDRESS()` 与 Stake 的配对工厂一致
@@ -110,6 +140,8 @@ new GroupServiceExecutor(GROUP_ACTION_EXECUTOR_ADDRESS)
 ## 部署流程
 
 ### 一键部署
+
+确认 `addresses.core.params` 已对应目标 RPC 上同一个 Core 部署后，运行：
 
 ```bash
 cd action
@@ -122,7 +154,7 @@ cd action
 2. `21_check.sh` 载入校验文件，校验部署、绑定与运行时字节码
 3. `31_verify.sh` 载入地址文件，对 3 个 Executor 与 6 个链接库做合约开源验证。默认执行，只有 `verifier.params` 的 `VERIFY_SKIP_CHAIN_IDS` 列出的链才跳过
 
-链 ID、core 依赖地址、构造函数绑定或地址文件键集合任一不一致时，部署入口返回失败。`21_check.sh` 失败会恢复上一次已保存的地址文件，已经上链的广播无法撤销。若无旧地址文件，入口会删除本次新地址文件。广播后提取地址失败时，`11_deploy.sh` 保留部署日志并打印 broadcast 产物路径，便于手工恢复地址记录。
+链 ID、core 依赖地址、构造函数绑定或地址文件键集合任一不一致时，部署入口返回失败。广播和地址提取成功后，`11_deploy.sh` 会在 `21_check.sh` 之前写入新的 `addresses.action.params`。入口先备份旧文件，`21_check.sh` 失败时恢复旧文件，若原本没有旧文件则删除新文件，但已经上链的 Executor 和链接库不会回滚。`31_verify.sh` 失败时不会触发这份文件回滚，新地址记录仍会保留。广播后提取地址失败时，`11_deploy.sh` 保留部署日志并打印 broadcast 产物路径，便于手工恢复地址记录。
 
 ### 分步部署
 
@@ -188,6 +220,7 @@ GROUP_SERVICE_RECIPIENTS_LIBRARY_ADDRESS=0x...
 
 - 3 个 Executor 均已部署（`cast code` 非空），运行时代码与构建产物在 immutable 槽回填后逐字节一致
 - Stake 的 `MEMBER_NFT_ADDRESS()`、`PHASE_ADDRESS()`、`VOTE_ADDRESS()`、`LAUNCH_ADDRESS()` 与 core 地址记录一致
+- Stake 引用的 Vote 与 Launch 都通过各自的 `MINT_ADDRESS()` 指回 core 地址记录中的 Mint
 - Stake 的 `PAIR_FACTORY_ADDRESS()`、`ROUTER_ADDRESS()` 有代码，且 `Launch.PAIR_FACTORY_ADDRESS()` 与 Stake 的配对工厂一致
 - 6 个链接库地址均已入账、链上有代码，运行时字节码与构建产物一致
 - `GroupActionExecutor` 与 `GroupServiceExecutor` 的运行时比对分别使用 4 个与 2 个入账库地址
@@ -209,9 +242,12 @@ GROUP_SERVICE_RECIPIENTS_LIBRARY_ADDRESS=0x...
 git submodule update --init --recursive
 forge build
 forge test
-./script/deploy/one_click_deploy.sh anvil31337_dev
 ```
 
-按依赖顺序先跑 `dex`、`core` 的一键部署，再跑本仓入口脚本，确认校验步骤全部通过、工作区无残留改动。
+复核提交的 canonical 快照时，使用其配套 RPC 和已提交的 Core/Action 地址对运行 `21_check.sh`，不要为了测试重新执行任何一键部署。
+
+逐仓独立回归时，先在独立 Anvil 上设置同名 profile，按 `dex → core → Action` 执行。Core 完成后必须按“复制本次独立 Core 地址”一节把实际结果复制过来，再运行 Action 一键入口。以 `21_check.sh`、`31_verify.sh` 和本次地址记录互相对应作为成功判据。
+
+独立 Action 一键部署会主动修改受 Git 跟踪的 `addresses.action.params`，因此不能把部署后工作区仍显示 clean 当作成功判据。应检查并保留这次部署写出的 3 个 Executor 与 6 个链接库地址，确保它们与同一次 Core 和广播产物对应；若只做临时本地验证、需要恢复 canonical 文件，应在保存部署证据后显式选择恢复方式。除预期的地址文件和被 `.gitignore` 忽略的构建/广播产物外，不应再出现其他工作区变化。
 
 公开参数和地址会随仓库发布到 GitHub Pages。`network.params` 的 `RPC_URL` 只填公开节点；验证 API Key、密码和带凭据的私有 RPC 统一写入已忽略的 `.account`，其中 `RPC_URL` 可覆盖公开节点。部署步骤必需 `.account`；只读校验在它存在时读取；验证步骤仅在实际提交验证时要求其中的 `ETHERSCAN_API_KEY`，不接受环境变量补位。

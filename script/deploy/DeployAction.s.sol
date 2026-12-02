@@ -92,6 +92,7 @@ contract DeployAction is Script {
         address launch = stake.LAUNCH_ADDRESS();
         require(launch.code.length != 0, "Stake launchAddress must be a deployed contract");
         require(launch == mint.LAUNCH_ADDRESS(), "Stake launchAddress mismatch");
+        require(ILaunch(launch).MINT_ADDRESS() == config.mint, "Launch mintAddress mismatch");
         require(
             stake.PAIR_FACTORY_ADDRESS().code.length != 0, "Stake pairFactoryAddress must be a deployed contract"
         );
@@ -102,14 +103,13 @@ contract DeployAction is Script {
         require(stake.ROUTER_ADDRESS().code.length != 0, "Stake routerAddress must be a deployed contract");
 
         require(IVote(vote).STAKE_ADDRESS() == config.stake, "Vote stakeAddress mismatch");
+        require(IVote(vote).MINT_ADDRESS() == config.mint, "Vote mintAddress mismatch");
         require(IVote(vote).SUBMIT_ADDRESS() == submit, "Vote submitAddress mismatch");
         require(IVote(vote).MEMBER_NFT_ADDRESS() == memberNFT, "Vote memberNFTAddress mismatch");
         require(IVote(vote).PHASE_ADDRESS() == phase, "Vote phaseAddress mismatch");
         require(ISubmit(submit).STAKE_ADDRESS() == config.stake, "Submit stakeAddress mismatch");
         require(ISubmit(submit).MEMBER_NFT_ADDRESS() == memberNFT, "Submit memberNFTAddress mismatch");
         require(ISubmit(submit).PHASE_ADDRESS() == phase, "Submit phaseAddress mismatch");
-
-
     }
 
     function _deployContracts(address mint)

@@ -183,7 +183,7 @@ abstract contract ExecutorBase is IActionExecutor, IMemberRewardExecutor, Reentr
         uint256 round,
         uint256 actionId
     ) internal returns (uint256 amount) {
-        return ProposalReward.mintIfNeeded(MINT_ADDRESS, tokenAddress, round, actionId);
+        return ProposalReward.mint(MINT_ADDRESS, tokenAddress, round, actionId);
     }
 
     function _mintMemberReward(

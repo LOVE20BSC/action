@@ -123,13 +123,22 @@ contract MockMint {
 
 contract MockLaunch {
     address public pairFactoryAddress;
+    address public mintAddress;
 
     constructor(address pairFactory_) {
         pairFactoryAddress = pairFactory_;
     }
 
+    function setMintAddress(address mintAddress_) external {
+        mintAddress = mintAddress_;
+    }
+
     function PAIR_FACTORY_ADDRESS() external view returns (address) {
         return pairFactoryAddress;
+    }
+
+    function MINT_ADDRESS() external view returns (address) {
+        return mintAddress;
     }
 }
 
@@ -187,12 +196,17 @@ contract MockVote {
     address public submitAddress;
     address public memberNFTAddress;
     address public phaseAddress;
+    address public mintAddress;
 
     function set(address stake_, address submit_, address memberNFT_, address phase_) external {
         stakeAddress = stake_;
         submitAddress = submit_;
         memberNFTAddress = memberNFT_;
         phaseAddress = phase_;
+    }
+
+    function setMintAddress(address mintAddress_) external {
+        mintAddress = mintAddress_;
     }
 
     function STAKE_ADDRESS() external view returns (address) {
@@ -209,6 +223,10 @@ contract MockVote {
 
     function PHASE_ADDRESS() external view returns (address) {
         return phaseAddress;
+    }
+
+    function MINT_ADDRESS() external view returns (address) {
+        return mintAddress;
     }
 }
 
@@ -268,6 +286,8 @@ contract DeployActionTest is Test {
         MockMint(mint).setLaunchAddress(launch);
         MockStake(stake).set(memberNFT, phase, vote, launch, pairFactory, router);
         MockVote(vote).set(stake, submit, memberNFT, phase);
+        MockVote(vote).setMintAddress(mint);
+        MockLaunch(launch).setMintAddress(mint);
         MockSubmit(submit).set(stake, memberNFT, phase);
     }
 
@@ -358,6 +378,20 @@ contract DeployActionTest is Test {
         MockStake(stake).set(memberNFT, phase, vote, address(new MockLaunch(pairFactory)), pairFactory, router);
         DeployAction.ActionConfig memory config = _validConfig();
         vm.expectRevert("Stake launchAddress mismatch");
+        deployer.validateConfigForTest(config);
+    }
+
+    function testRejectsLaunchMintMismatch() public {
+        MockLaunch(launch).setMintAddress(makeAddr("otherMint"));
+        DeployAction.ActionConfig memory config = _validConfig();
+        vm.expectRevert("Launch mintAddress mismatch");
+        deployer.validateConfigForTest(config);
+    }
+
+    function testRejectsVoteMintMismatch() public {
+        MockVote(vote).setMintAddress(makeAddr("otherMint"));
+        DeployAction.ActionConfig memory config = _validConfig();
+        vm.expectRevert("Vote mintAddress mismatch");
         deployer.validateConfigForTest(config);
     }
 

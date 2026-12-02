@@ -5,7 +5,7 @@ import {LpExecutor} from "../src/LpExecutor.sol";
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IMemberRewardExecutor, MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {ILpExecutorErrors} from "../src/interfaces/ILpExecutor.sol";
-import {ProposalRewardStatus} from "@core/interfaces/IMint.sol";
+import {IMint, ProposalRewardStatus} from "@core/interfaces/IMint.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {
     MockLpMemberNFT,
@@ -691,6 +691,11 @@ contract LpExecutorTest is LpExecutorTestBase {
         _fundExecutor(PROPOSAL_REWARD);
 
         uint256 memberBefore = token.balanceOf(MEMBER1);
+        vm.expectCall(
+            address(mint),
+            abi.encodeCall(IMint.proposalRewardSettlement, (address(token), 2, ACTION_ID)),
+            1
+        );
         (uint256 mintAmount, uint256 burnAmount) = _mintMemberReward(2, 1);
 
         require(mintAmount == 200e18, "mint capped by gov ratio");
