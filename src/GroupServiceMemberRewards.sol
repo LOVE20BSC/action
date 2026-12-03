@@ -5,6 +5,7 @@ import {GroupServiceStorage} from "./GroupServiceStorage.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
 import {GroupServiceRecipients} from "./GroupServiceRecipients.sol";
 import {ProposalReward} from "./ProposalReward.sol";
+import {RewardRoundWindow} from "./RewardRoundWindow.sol";
 import {IGroupActionExecutor} from "./interfaces/IGroupActionExecutor.sol";
 import {
     MemberRewardSummary,
@@ -212,8 +213,8 @@ library GroupServiceMemberRewards {
         uint256 groupId,
         uint256 mintRound
     ) external returns (uint256 mintAmount) {
-        _checkCreatedRound(self, key.tokenAddress, key.round, key.actionId);
-        _checkMintRound(key.round, mintRound);
+        _checkCreatedRound(self, key);
+        RewardRoundWindow.checkMintRound(key.round, mintRound);
         ServiceBudget memory service;
         return _mintRequiredRecipientReward(self, protocol, key, sourceActionId, groupId, service);
     }
@@ -226,8 +227,8 @@ library GroupServiceMemberRewards {
         uint256 groupId,
         uint256 mintRound
     ) external returns (uint256 mintAmount) {
-        _checkCreatedRound(self, key.tokenAddress, key.round, key.actionId);
-        _checkMintRound(key.round, mintRound);
+        _checkCreatedRound(self, key);
+        RewardRoundWindow.checkMintRound(key.round, mintRound);
         ServiceBudget memory service;
         return _mintRequiredProviderReward(self, protocol, key, sourceActionId, groupId, service);
     }
@@ -243,8 +244,8 @@ library GroupServiceMemberRewards {
     ) external returns (uint256[] memory mintAmounts) {
         mintAmounts = new uint256[](sourceActionIds.length);
         if (sourceActionIds.length == 0) return mintAmounts;
-        _checkCreatedRound(self, key.tokenAddress, key.round, key.actionId);
-        _checkMintRound(key.round, mintRound);
+        _checkCreatedRound(self, key);
+        RewardRoundWindow.checkMintRound(key.round, mintRound);
         ServiceBudget memory service;
         for (uint256 i = 0; i < sourceActionIds.length; ++i) {
             mintAmounts[i] = _mintRequiredRecipientReward(
@@ -264,8 +265,8 @@ library GroupServiceMemberRewards {
     ) external returns (uint256[] memory mintAmounts) {
         mintAmounts = new uint256[](sourceActionIds.length);
         if (sourceActionIds.length == 0) return mintAmounts;
-        _checkCreatedRound(self, key.tokenAddress, key.round, key.actionId);
-        _checkMintRound(key.round, mintRound);
+        _checkCreatedRound(self, key);
+        RewardRoundWindow.checkMintRound(key.round, mintRound);
         ServiceBudget memory service;
         for (uint256 i = 0; i < sourceActionIds.length; ++i) {
             mintAmounts[i] = _mintRequiredProviderReward(
@@ -380,8 +381,8 @@ library GroupServiceMemberRewards {
         GroupServiceStorage.MemberRewardKey memory key,
         address phaseAddress
     ) private view {
-        _checkCreatedRound(self, key.tokenAddress, key.round, key.actionId);
-        _checkMintRound(key.round, GroupActionRoundAxis.mintRound(phaseAddress));
+        _checkCreatedRound(self, key);
+        RewardRoundWindow.checkMintRound(key.round, GroupActionRoundAxis.mintRound(phaseAddress));
     }
 
     function _emitServiceRewardsDistributed(
@@ -971,31 +972,6 @@ library GroupServiceMemberRewards {
         });
     }
 
-    // forge-lint: disable-next-item(require-revert-in-loop)
-    function _checkCreatedRound(
-        GroupServiceStorage.Layout storage self,
-        address serviceTokenAddress,
-        uint256 round,
-        uint256 serviceActionId
-    ) private view {
-        uint256 createdRound = self.createdRoundByActionId[serviceTokenAddress][serviceActionId];
-        if (createdRound == 0) {
-            revert IActionExecutorErrors.ActionNotCreated(serviceTokenAddress, serviceActionId);
-        }
-        if (round < createdRound) {
-            revert IActionExecutorErrors.RoundBeforeActionCreated(round, createdRound);
-        }
-    }
-
-    // forge-lint: disable-next-item(require-revert-in-loop)
-    function _checkMintRound(
-        uint256 round,
-        uint256 mintRound
-    ) private pure {
-        if (mintRound == 0) revert IActionExecutorErrors.RoundNotStarted(1, 0);
-        if (round > mintRound) revert IActionExecutorErrors.RoundAfterMintWindow(round, mintRound);
-    }
-
     function _mintedRecipientRewards(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.MemberRewardKey memory key,
@@ -1021,13 +997,23 @@ library GroupServiceMemberRewards {
         return GroupServiceStorage.MemberRewardKey(key.tokenAddress, key.round, key.actionId, groupId);
     }
 
+    // forge-lint: disable-next-item(require-revert-in-loop)
+    function _checkCreatedRound(
+        GroupServiceStorage.Layout storage self,
+        GroupServiceStorage.MemberRewardKey memory key
+    ) private view {
+        uint256 createdRound = self.createdRoundByActionId[key.tokenAddress][key.actionId];
+        RewardRoundWindow.checkCreatedRound(key.tokenAddress, key.round, key.actionId, createdRound);
+    }
+
     function _isSettleableRound(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.MemberRewardKey memory key,
         uint256 mintRound
     ) private view returns (bool) {
         uint256 createdRound = self.createdRoundByActionId[key.tokenAddress][key.actionId];
-        return createdRound != 0 && key.round >= createdRound && key.round <= mintRound;
+        if (!RewardRoundWindow.isActionCreatedAtRound(key.round, createdRound)) return false;
+        return RewardRoundWindow.isMintWindowOpen(key.round, mintRound);
     }
 
     function _recipientRewardAmount(

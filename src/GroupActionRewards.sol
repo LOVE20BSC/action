@@ -4,6 +4,7 @@ pragma solidity =0.8.37;
 import {GroupActionStorage} from "./GroupActionStorage.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
 import {ProposalReward} from "./ProposalReward.sol";
+import {RewardRoundWindow} from "./RewardRoundWindow.sol";
 import {IActionExecutorErrors, IActionExecutorEvents} from "./interfaces/IActionExecutor.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -73,9 +74,11 @@ library GroupActionRewards {
         }
         {
             uint256 createdRound = self.createdRoundByActionId[key.tokenAddress][key.actionId];
-            if (createdRound == 0 || key.round < createdRound || key.round > GroupActionRoundAxis.mintRound(phaseAddress)) {
+            if (!RewardRoundWindow.isActionCreatedAtRound(key.round, createdRound)) {
                 return (0, 0, MemberRewardStatus.Unavailable);
             }
+            uint256 mintRound = GroupActionRoundAxis.mintRound(phaseAddress);
+            if (!RewardRoundWindow.isMintWindowOpen(key.round, mintRound)) return (0, 0, MemberRewardStatus.Unavailable);
         }
         uint256 totalScore = self.totalActionFinalScore[key.tokenAddress][key.actionId][key.round];
         if (totalScore == 0 || !self.roundVerified[key.tokenAddress][key.actionId][key.round]) {
@@ -134,11 +137,9 @@ library GroupActionRewards {
         address phaseAddress
     ) private view {
         uint256 createdRound = self.createdRoundByActionId[tokenAddress][actionId];
-        if (createdRound == 0) revert IActionExecutorErrors.ActionNotCreated(tokenAddress, actionId);
-        if (round < createdRound) revert IActionExecutorErrors.RoundBeforeActionCreated(round, createdRound);
+        RewardRoundWindow.checkCreatedRound(tokenAddress, round, actionId, createdRound);
         uint256 mintRound = GroupActionRoundAxis.mintRound(phaseAddress);
-        if (mintRound == 0) revert IActionExecutorErrors.RoundNotStarted(1, 0);
-        if (round > mintRound) revert IActionExecutorErrors.RoundAfterMintWindow(round, mintRound);
+        RewardRoundWindow.checkMintRound(round, mintRound);
         if (self.memberMinted[tokenAddress][actionId][round][memberId]) {
             revert IActionExecutorErrors.RewardAlreadyMinted(tokenAddress, actionId, memberId, round);
         }

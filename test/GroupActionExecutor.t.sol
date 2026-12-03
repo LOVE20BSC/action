@@ -7,6 +7,7 @@ import {IGroupActionExecutorErrors} from "../src/interfaces/IGroupActionExecutor
 import {IMemberRewardExecutor, MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ProposalRewardStatus} from "@core/interfaces/IMint.sol";
+import {IPhase} from "@core/interfaces/IPhase.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 
 contract GroupActionExecutorTest is GroupActionExecutorTestBase {
@@ -23,6 +24,25 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         _atPhase(3);
         require(executor.currentJoinRound() == 2, "join round derived from stake phase");
         require(executor.currentVerifyRound() == 1, "verify round derived from stake phase");
+    }
+
+    function testRoundWindowChecksUseLocalStateBeforeReadingPhase() external {
+        bytes memory phaseCall = abi.encodeCall(IPhase.currentPhase, ());
+        vm.mockCallRevert(address(phase), phaseCall, abi.encodeWithSignature("PhaseUnavailable()"));
+
+        (,, MemberRewardStatus status) =
+            executor.memberReward(address(token), 2, ACTION_ID + 1, MEMBER1_ID);
+        require(status == MemberRewardStatus.Unavailable, "unknown action reads local state");
+
+        vm.prank(MEMBER1);
+        vm.expectRevert(
+            abi.encodeWithSelector(IActionExecutorErrors.ActionNotCreated.selector, address(token), ACTION_ID + 1)
+        );
+        executor.mintMemberReward(address(token), 2, ACTION_ID + 1, MEMBER1_ID);
+
+        vm.prank(MEMBER1);
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.RoundBeforeActionCreated.selector, 1, 2));
+        executor.mintMemberReward(address(token), 1, ACTION_ID, MEMBER1_ID);
     }
 
     function testFullRoundSettleMatchesFinalScore() external {

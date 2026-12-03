@@ -2,6 +2,7 @@
 pragma solidity =0.8.37;
 
 import {GroupConfig} from "./interfaces/IGroupActionManager.sol";
+import {ParticipationIndexes} from "./ParticipationIndexes.sol";
 import {AddressSet} from "@libs/AddressSet.sol";
 import {RoundHistoryString} from "@libs/RoundHistoryString.sol";
 import {RoundHistoryUint256} from "@libs/RoundHistoryUint256.sol";
@@ -232,10 +233,7 @@ library GroupActionStorage {
         // tokenAddress => verifierId => outstanding verifier collateral across actions, by join round
         mapping(address => mapping(uint256 => RoundHistoryUint256.History)) verifierStakeHistoryByVerifierId;
 
-        // tokenAddress => memberId => actions with a positive own or Provider balance
-        mapping(address => mapping(uint256 => Uint256Set.Storage)) joinedActionIdsByMemberId;
-        // tokenAddress => actionId => members with a positive own or Provider balance, by join round
-        mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) memberIdsByActionId;
+        ParticipationIndexes.Storage participationIndexes;
     }
 
     function generatedActionRewardByGroupId(

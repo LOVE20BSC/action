@@ -11,6 +11,7 @@ import {IActionExecutor, IActionExecutorErrors} from "./interfaces/IActionExecut
 import {IMemberRewardExecutor} from "./interfaces/IMemberRewardExecutor.sol";
 import {ActionRoundAxis} from "./ActionRoundAxis.sol";
 import {ProposalReward} from "./ProposalReward.sol";
+import {RewardRoundWindow} from "./RewardRoundWindow.sol";
 
 abstract contract ExecutorBase is IActionExecutor, IMemberRewardExecutor, ReentrancyGuard {
     uint256 private constant MAX_MEMBER_REWARD_BATCH_SIZE = 4;
@@ -137,26 +138,11 @@ abstract contract ExecutorBase is IActionExecutor, IMemberRewardExecutor, Reentr
         address tokenAddress,
         uint256 round,
         uint256 actionId,
-        uint256 memberId,
-        uint256 createdRound,
-        bool alreadyMinted
+        uint256 createdRound
     ) internal view {
-        if (createdRound == 0) {
-            revert IActionExecutorErrors.ActionNotCreated(tokenAddress, actionId);
-        }
-        if (round < createdRound) {
-            revert IActionExecutorErrors.RoundBeforeActionCreated(round, createdRound);
-        }
+        RewardRoundWindow.checkCreatedRound(tokenAddress, round, actionId, createdRound);
         uint256 mintRound = _mintRound();
-        if (mintRound == 0) {
-            revert IActionExecutorErrors.RoundNotStarted(1, 0);
-        }
-        if (round > mintRound) {
-            revert IActionExecutorErrors.RoundAfterMintWindow(round, mintRound);
-        }
-        if (alreadyMinted) {
-            revert IActionExecutorErrors.RewardAlreadyMinted(tokenAddress, actionId, memberId, round);
-        }
+        RewardRoundWindow.checkMintRound(round, mintRound);
     }
 
     function _joinRound() internal view returns (uint256) {
@@ -176,14 +162,6 @@ abstract contract ExecutorBase is IActionExecutor, IMemberRewardExecutor, Reentr
         uint256 actionId
     ) internal view returns (uint256 amount, bool minted) {
         return ProposalReward.settlement(MINT_ADDRESS, tokenAddress, round, actionId);
-    }
-
-    function _mintProposalReward(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId
-    ) internal returns (uint256 amount) {
-        return ProposalReward.mint(MINT_ADDRESS, tokenAddress, round, actionId);
     }
 
     function _mintMemberReward(

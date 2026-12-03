@@ -6,6 +6,7 @@ import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IMemberRewardExecutor, MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {ILpExecutorErrors} from "../src/interfaces/ILpExecutor.sol";
 import {IMint, ProposalRewardStatus} from "@core/interfaces/IMint.sol";
+import {IPhase} from "@core/interfaces/IPhase.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {
     MockLpMemberNFT,
@@ -67,6 +68,25 @@ contract LpExecutorTest is LpExecutorTestBase {
         vm.expectRevert(abi.encodeWithSelector(ILpExecutorErrors.InvalidJoinTokenFactory.selector, address(joinToken), address(emptyFactory)));
         freshFactory.onProposalCreated(address(token), ACTION_ID, _targetData());
         stake.setPairFactoryAddress(address(factory));
+    }
+
+    function testRoundWindowChecksUseLocalStateBeforeReadingPhase() external {
+        bytes memory phaseCall = abi.encodeCall(IPhase.currentPhase, ());
+        vm.mockCallRevert(address(phase), phaseCall, abi.encodeWithSignature("PhaseUnavailable()"));
+
+        (,, MemberRewardStatus status) =
+            lpExecutor.memberReward(address(token), 2, SECOND_ACTION_ID, 1);
+        require(status == MemberRewardStatus.Unavailable, "unknown action reads local state");
+
+        vm.prank(MEMBER1);
+        vm.expectRevert(
+            abi.encodeWithSelector(IActionExecutorErrors.ActionNotCreated.selector, address(token), SECOND_ACTION_ID)
+        );
+        lpExecutor.mintMemberReward(address(token), 2, SECOND_ACTION_ID, 1);
+
+        vm.prank(MEMBER1);
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.RoundBeforeActionCreated.selector, 1, 2));
+        lpExecutor.mintMemberReward(address(token), 1, ACTION_ID, 1);
     }
 
     function testCreateStoresConfig() external view {

@@ -4,6 +4,7 @@ pragma solidity =0.8.37;
 import {GroupActionStorage} from "./GroupActionStorage.sol";
 import {ActionRoundAxis} from "./ActionRoundAxis.sol";
 import {GroupActionManager} from "./GroupActionManager.sol";
+import {ParticipationIndexes} from "./ParticipationIndexes.sol";
 import {IGroupActionExecutorErrors} from "./interfaces/IGroupActionExecutor.sol";
 import {IGroupActionJoinEvents, IGroupActionJoinErrors, JoinInfo} from "./interfaces/IGroupActionJoin.sol";
 import {IGroupActionManagerErrors} from "./interfaces/IGroupActionManager.sol";
@@ -20,6 +21,7 @@ import {RoundHistoryString} from "@libs/RoundHistoryString.sol";
 
 library GroupActionJoin {
     using AddressSet for AddressSet.Storage;
+    using ParticipationIndexes for ParticipationIndexes.Storage;
     using RoundHistoryUint256 for RoundHistoryUint256.History;
     using RoundHistoryUint256Set for RoundHistoryUint256Set.Storage;
     using RoundHistoryString for RoundHistoryString.History;
@@ -342,7 +344,9 @@ library GroupActionJoin {
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory actionIds, uint256 totalCount) {
-        return self.joinedActionIdsByMemberId[tokenAddress][memberId].values(offset, limit, reverse);
+        return ParticipationIndexes.joinedActionIdsByMemberId(
+            self.participationIndexes, tokenAddress, memberId, offset, limit, reverse
+        );
     }
 
     function memberIdsByActionId(
@@ -354,7 +358,9 @@ library GroupActionJoin {
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory memberIds, uint256 totalCount) {
-        return self.memberIdsByActionId[tokenAddress][actionId].valuesByRound(round, offset, limit, reverse);
+        return ParticipationIndexes.memberIdsByActionId(
+            self.participationIndexes, tokenAddress, round, actionId, offset, limit, reverse
+        );
     }
 
     // forge-lint: disable-next-item(missing-events-access-control, require-revert-in-loop)
@@ -793,8 +799,7 @@ library GroupActionJoin {
     ) internal {
         self.joinedRoundHistoryByMemberId[tokenAddress][actionId][memberId].record(round, round);
         self.groupHistoryByMemberId[tokenAddress][actionId][memberId].record(round, groupId);
-        self.joinedActionIdsByMemberId[tokenAddress][memberId].add(actionId);
-        self.memberIdsByActionId[tokenAddress][actionId].add(round, memberId);
+        self.participationIndexes.add(tokenAddress, round, actionId, memberId);
         self.memberIdsByGroupId[tokenAddress][actionId][groupId].add(round, memberId);
         if (self.groupIdsByRound[tokenAddress][actionId].add(round, groupId)) {
             self.joinedActionIdsByGroupId[tokenAddress][groupId].add(round, actionId);
@@ -923,8 +928,7 @@ library GroupActionJoin {
     ) internal {
         self.joinedRoundHistoryByMemberId[tokenAddress][actionId][memberId].record(round, 0);
         self.groupHistoryByMemberId[tokenAddress][actionId][memberId].record(round, 0);
-        self.joinedActionIdsByMemberId[tokenAddress][memberId].remove(actionId);
-        self.memberIdsByActionId[tokenAddress][actionId].remove(round, memberId);
+        self.participationIndexes.remove(tokenAddress, round, actionId, memberId);
         self.memberIdsByGroupId[tokenAddress][actionId][groupId].remove(round, memberId);
         if (self.memberIdsByGroupId[tokenAddress][actionId][groupId].count() == 0) {
             self.groupIdsByRound[tokenAddress][actionId].remove(round, groupId);

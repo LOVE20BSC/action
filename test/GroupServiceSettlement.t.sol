@@ -5,9 +5,80 @@ import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupServiceExecutorErrors, IGroupServiceExecutorEvents} from "../src/interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {IMint, ProposalRewardStatus} from "@core/interfaces/IMint.sol";
+import {IPhase} from "@core/interfaces/IPhase.sol";
 import {GroupServiceTestBase, GroupServiceVm} from "./GroupServiceTestBase.sol";
 
 contract GroupServiceSettlementTest is GroupServiceTestBase {
+    function testGroupServiceEagerRewardEntriesReadPhaseOnce() external {
+        _atPhase(MINT_PHASE);
+        bytes memory phaseCall = abi.encodeCall(IPhase.currentPhase, ());
+        uint256 unknownActionId = SERVICE_ACTION_ID + 1;
+        vm.expectCall(address(phase), phaseCall, 6);
+
+        (uint256 rewardAmount, bool isMinted) = executor.recipientRewardBySourceActionIdByGroupId(
+            address(token), SERVICE_ROUND, unknownActionId, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID
+        );
+        require(rewardAmount == 0 && !isMinted, "unknown recipient reward is empty");
+
+        (rewardAmount, isMinted) = executor.providerRewardBySourceActionIdByGroupId(
+            address(token), SERVICE_ROUND, unknownActionId, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID
+        );
+        require(rewardAmount == 0 && !isMinted, "unknown provider reward is empty");
+
+        vm.prank(MEMBER1);
+        vm.expectRevert(
+            abi.encodeWithSelector(IActionExecutorErrors.ActionNotCreated.selector, address(token), unknownActionId)
+        );
+        executor.mintRecipientRewardBySourceActionIdByGroupId(
+            address(token), SERVICE_ROUND, unknownActionId, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID
+        );
+
+        vm.prank(MEMBER1);
+        vm.expectRevert(
+            abi.encodeWithSelector(IActionExecutorErrors.ActionNotCreated.selector, address(token), unknownActionId)
+        );
+        executor.mintProviderRewardBySourceActionIdByGroupId(
+            address(token), SERVICE_ROUND, unknownActionId, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID
+        );
+
+        (uint256 pending, uint256 minted, MemberRewardStatus status) =
+            executor.recipientReward(address(token), SERVICE_ROUND + 1, unknownActionId, MEMBER1_ID);
+        require(pending == 0 && minted == 0, "future recipient summary is empty");
+        require(status == MemberRewardStatus.Unavailable, "future recipient summary is unavailable");
+
+        (pending, minted, status) = executor.providerReward(
+            address(token), SERVICE_ROUND + 1, unknownActionId, MEMBER1_ID
+        );
+        require(pending == 0 && minted == 0, "future provider summary is empty");
+        require(status == MemberRewardStatus.Unavailable, "future provider summary is unavailable");
+    }
+
+    function testGroupServiceLazyMintChecksLocalWindowBeforeReadingPhase() external {
+        _createServiceAction(SERVICE_ACTION_ID, 0, PRECISION / 2);
+        bytes memory phaseCall = abi.encodeCall(IPhase.currentPhase, ());
+        vm.mockCallRevert(address(phase), phaseCall, abi.encodeWithSignature("PhaseUnavailable()"));
+
+        vm.prank(GROUP_OWNER);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.ActionNotCreated.selector,
+                address(token),
+                SERVICE_ACTION_ID + 1
+            )
+        );
+        executor.mintMemberReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID + 1, GROUP_ID);
+
+        vm.prank(GROUP_OWNER);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.RoundBeforeActionCreated.selector,
+                SERVICE_ROUND - 1,
+                SERVICE_ROUND
+            )
+        );
+        executor.mintMemberReward(address(token), SERVICE_ROUND - 1, SERVICE_ACTION_ID, GROUP_ID);
+    }
+
     function testSettlementSplitsBetweenVerifierAndOwner() external {
         _standardScenario();
 

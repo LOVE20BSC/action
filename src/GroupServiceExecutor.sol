@@ -7,6 +7,7 @@ import {GroupServiceMemberRewards} from "./GroupServiceMemberRewards.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
 import {ExecutorBase} from "./ExecutorBase.sol";
 import {MemberOwner} from "./MemberOwner.sol";
+import {RewardRoundWindow} from "./RewardRoundWindow.sol";
 import {
     IGroupServiceExecutor, GroupServiceCreationParams, MemberRewardSummary
 } from "./interfaces/IGroupServiceExecutor.sol";
@@ -654,7 +655,8 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         uint256 actionId
     ) internal view returns (bool) {
         uint256 createdRound = _layout.createdRoundByActionId[tokenAddress][actionId];
-        return createdRound != 0 && round >= createdRound && round <= _mintRound();
+        if (!RewardRoundWindow.isActionCreatedAtRound(round, createdRound)) return false;
+        return RewardRoundWindow.isMintWindowOpen(round, _mintRound());
     }
 
     function _mintRound() internal view override returns (uint256) {

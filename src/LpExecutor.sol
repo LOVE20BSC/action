@@ -5,9 +5,10 @@ import {ILpExecutor, LpCreationParams} from "./interfaces/ILpExecutor.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
 import {ExecutorBase} from "./ExecutorBase.sol";
 import {LpRoundAxis} from "./LpRoundAxis.sol";
+import {ParticipationIndexes} from "./ParticipationIndexes.sol";
+import {ProposalReward} from "./ProposalReward.sol";
+import {RewardRoundWindow} from "./RewardRoundWindow.sol";
 import {RoundHistoryUint256} from "@libs/RoundHistoryUint256.sol";
-import {RoundHistoryUint256Set} from "@libs/RoundHistoryUint256Set.sol";
-import {Uint256Set} from "@libs/Uint256Set.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
 import {IStake} from "@core/interfaces/IStake.sol";
 import {ILOVE20Token} from "@core/interfaces/ILOVE20Token.sol";
@@ -18,9 +19,8 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 contract LpExecutor is ILpExecutor, ExecutorBase {
+    using ParticipationIndexes for ParticipationIndexes.Storage;
     using RoundHistoryUint256 for RoundHistoryUint256.History;
-    using RoundHistoryUint256Set for RoundHistoryUint256Set.Storage;
-    using Uint256Set for Uint256Set.Storage;
     using SafeERC20 for IERC20;
 
     uint256 internal constant PRECISION = 1e18;
@@ -77,10 +77,7 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
     // tokenAddress => actionId => round => memberId => burned reward
     mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256)))) internal _burnedRewardByMemberId;
 
-    // tokenAddress => memberId => actions with a positive balance
-    mapping(address => mapping(uint256 => Uint256Set.Storage)) internal _joinedActionIdsByMemberId;
-    // tokenAddress => actionId => members with a positive balance, by join round
-    mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) internal _memberIdsByActionId;
+    ParticipationIndexes.Storage internal _participationIndexes;
 
     function govRatioMultiplier(
         address tokenAddress,
@@ -218,8 +215,7 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         memberAmountHistory.record(joinRound, previousAmount + amount);
         _joinedAmountByActionId[tokenAddress][actionId].increase(joinRound, amount);
         if (previousAmount == 0) {
-            _joinedActionIdsByMemberId[tokenAddress][memberId].add(actionId);
-            _memberIdsByActionId[tokenAddress][actionId].add(joinRound, memberId);
+            _participationIndexes.add(tokenAddress, joinRound, actionId, memberId);
         }
     }
 
@@ -307,8 +303,7 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         delete _joinAmountsByMemberId[tokenAddress][actionId][round][memberId];
         _joinedAmountByMemberId[tokenAddress][actionId][memberId].record(round, 0);
         _joinedAmountByActionId[tokenAddress][actionId].decrease(round, memberJoinedAmount);
-        _joinedActionIdsByMemberId[tokenAddress][memberId].remove(actionId);
-        _memberIdsByActionId[tokenAddress][actionId].remove(round, memberId);
+        _participationIndexes.remove(tokenAddress, round, actionId, memberId);
     }
 
     function _emitLpWithdrawn(
@@ -471,7 +466,9 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         uint256 limit,
         bool reverse
     ) external view override returns (uint256[] memory actionIds, uint256 totalCount) {
-        return _joinedActionIdsByMemberId[tokenAddress][memberId].values(offset, limit, reverse);
+        return ParticipationIndexes.joinedActionIdsByMemberId(
+            _participationIndexes, tokenAddress, memberId, offset, limit, reverse
+        );
     }
 
     function memberIdsByActionId(
@@ -483,7 +480,9 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         bool reverse
     ) external view override returns (uint256[] memory memberIds, uint256 totalCount) {
         _checkJoinRound(round);
-        return _memberIdsByActionId[tokenAddress][actionId].valuesByRound(round, offset, limit, reverse);
+        return ParticipationIndexes.memberIdsByActionId(
+            _participationIndexes, tokenAddress, round, actionId, offset, limit, reverse
+        );
     }
 
     function joinTokenAddress(
@@ -499,7 +498,8 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         uint256 actionId
     ) private view returns (bool) {
         uint256 createdRound = _createdRoundByActionId[tokenAddress][actionId];
-        return createdRound != 0 && round >= createdRound && round <= _mintRound();
+        if (!RewardRoundWindow.isActionCreatedAtRound(round, createdRound)) return false;
+        return RewardRoundWindow.isMintWindowOpen(round, _mintRound());
     }
 
     function _totalEffectiveAmount(
@@ -569,22 +569,19 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
             tokenAddress,
             round,
             actionId,
-            memberId,
-            _createdRoundByActionId[tokenAddress][actionId],
-            _memberMinted[tokenAddress][actionId][round][memberId]
+            _createdRoundByActionId[tokenAddress][actionId]
         );
+        if (_memberMinted[tokenAddress][actionId][round][memberId]) {
+            revert RewardAlreadyMinted(tokenAddress, actionId, memberId, round);
+        }
 
         uint256 totalEffectiveAmount = _totalEffectiveAmount(tokenAddress, round, actionId);
         if (totalEffectiveAmount == 0) {
             revert MemberRewardPoolEmpty(tokenAddress, round);
         }
 
-        (uint256 proposalReward, bool proposalRewardMinted) =
-            _proposalReward(tokenAddress, round, actionId);
-        if (!proposalRewardMinted && proposalReward != 0) {
-            // forge-lint: disable-next-line(reentrancy-no-eth)
-            proposalReward = _mintProposalReward(tokenAddress, round, actionId);
-        }
+        uint256 proposalReward =
+            ProposalReward.mintIfNeeded(MINT_ADDRESS, tokenAddress, round, actionId);
         if (proposalReward == 0) {
             revert MemberRewardPoolEmpty(tokenAddress, round);
         }

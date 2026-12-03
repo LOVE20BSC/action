@@ -32,6 +32,11 @@ interface LpExecutorVm {
     function assume(bool condition) external;
     function recordLogs() external;
     function getRecordedLogs() external returns (Log[] memory logs);
+    function mockCallRevert(
+        address callee,
+        bytes calldata data,
+        bytes calldata revertData
+    ) external;
     function roll(uint256 blockNumber) external;
     function getBlockNumber() external view returns (uint256);
 }
