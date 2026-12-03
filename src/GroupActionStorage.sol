@@ -231,6 +231,11 @@ library GroupActionStorage {
         mapping(address => RoundHistoryUint256.History) totalVerifierStakeHistory;
         // tokenAddress => verifierId => outstanding verifier collateral across actions, by join round
         mapping(address => mapping(uint256 => RoundHistoryUint256.History)) verifierStakeHistoryByVerifierId;
+
+        // tokenAddress => memberId => actions with a positive own or Provider balance
+        mapping(address => mapping(uint256 => Uint256Set.Storage)) joinedActionIdsByMemberId;
+        // tokenAddress => actionId => members with a positive own or Provider balance, by join round
+        mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) memberIdsByActionId;
     }
 
     function generatedActionRewardByGroupId(

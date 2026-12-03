@@ -282,17 +282,11 @@ contract GroupActionEventsTest is
         _join(MEMBER1_ID, 100e18, 0);
         _join(MEMBER2_ID, 100e18, PROVIDER_ID);
 
-        vm.expectEmit(true, true, true, true, address(executor));
-        emit GroupActionWithdrawn({
-            tokenAddress: address(token),
-            actionId: ACTION_ID,
-            memberId: MEMBER1_ID,
-            round: 2,
-            groupId: GROUP_ID,
-            providerId: 0,
-            amount: 40e18
-        });
+        vm.recordLogs();
         _withdraw(MEMBER1_ID, 40e18);
+        GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
+        require(logs.length == 1, "partial withdraw has one amount event");
+        _assertWithdrawal(logs[0], MEMBER1_ID, 0, 40e18);
 
         vm.expectEmit(true, true, true, true, address(executor));
         emit ProviderQuotaRemoved({
@@ -356,6 +350,8 @@ contract GroupActionEventsTest is
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
 
         require(logs.length == 2, "withdrawn, exited");
+        _assertExecutorEvent(logs[0], GroupActionWithdrawn.selector, MEMBER1_ID);
+        _assertExecutorEvent(logs[1], GroupActionExited.selector, MEMBER1_ID);
         require(
             logs[0].topics[0]
                 == keccak256("GroupActionWithdrawn(address,uint256,uint256,uint256,uint256,uint256,uint256)"),
@@ -406,6 +402,31 @@ contract GroupActionEventsTest is
 
     function _groupState() private view returns (bool active, uint256 activatedRound, uint256 deactivatedRound) {
         (, active, activatedRound, deactivatedRound) = executor.groupState(address(token), ACTION_ID, GROUP_ID);
+    }
+
+    function _assertWithdrawal(
+        GroupActionExecutorVm.Log memory log,
+        uint256 memberId,
+        uint256 providerId,
+        uint256 amount
+    ) private view {
+        _assertExecutorEvent(log, GroupActionWithdrawn.selector, memberId);
+        require(
+            keccak256(log.data) == keccak256(abi.encode(2, GROUP_ID, providerId, amount)),
+            "withdrawal payload"
+        );
+    }
+
+    function _assertExecutorEvent(
+        GroupActionExecutorVm.Log memory log,
+        bytes32 signature,
+        uint256 indexedId
+    ) private view {
+        require(log.emitter == address(executor), "executor emitter");
+        require(log.topics.length == 4 && log.topics[0] == signature, "event signature");
+        require(log.topics[1] == bytes32(uint256(uint160(address(token)))), "community topic");
+        require(log.topics[2] == bytes32(ACTION_ID), "action topic");
+        require(log.topics[3] == bytes32(indexedId), "indexed member or group");
     }
 
     function testGroupLifecycleEvents() external {

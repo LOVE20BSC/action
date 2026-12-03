@@ -63,7 +63,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     }
 
     function currentVerifyRound() external view returns (uint256) {
-        return GroupActionRoundAxis.currentVerifyRound(PHASE_ADDRESS);
+        return GroupActionRoundAxis.currentVerifyRoundAtPhase(_currentPhase());
     }
 
     function generatedActionRewardByGroupId(
@@ -376,6 +376,28 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return GroupActionJoin.memberIdsByGroupId(_layout, tokenAddress, round, actionId, groupId, offset, limit, reverse);
     }
 
+    function joinedActionIdsByMemberId(
+        address tokenAddress,
+        uint256 memberId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view override returns (uint256[] memory actionIds, uint256 totalCount) {
+        return GroupActionJoin.joinedActionIdsByMemberId(_layout, tokenAddress, memberId, offset, limit, reverse);
+    }
+
+    function memberIdsByActionId(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view override returns (uint256[] memory memberIds, uint256 totalCount) {
+        _checkJoinRound(round);
+        return GroupActionJoin.memberIdsByActionId(_layout, tokenAddress, round, actionId, offset, limit, reverse);
+    }
+
     // forge-lint: disable-next-item(missing-events-access-control)
     function addProviderQuota(
         address tokenAddress,
@@ -567,7 +589,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         address tokenAddress, uint256 actionId, uint256 applicationId, uint256 offset, uint256 limit, bool reverse
     ) external view returns (uint256[] memory rounds, uint256 totalCount) {
         return GroupActionVerify.verifierElectedRounds(_layout, tokenAddress, actionId, applicationId,
-            GroupActionVerify.ApplicationPage({round: IPhase(PHASE_ADDRESS).currentPhase(), offset: offset, limit: limit, reverse: reverse}));
+            GroupActionVerify.ApplicationPage({round: _currentPhase(), offset: offset, limit: limit, reverse: reverse}));
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
@@ -891,8 +913,12 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         );
     }
 
+    function _currentPhase() private view returns (uint256) {
+        return IPhase(PHASE_ADDRESS).currentPhase();
+    }
+
     function _mintRound() internal view override returns (uint256) {
-        return GroupActionRoundAxis.mintRound(PHASE_ADDRESS);
+        return GroupActionRoundAxis.mintRoundAtPhase(_currentPhase());
     }
 
     function _mintMemberRewards(

@@ -174,10 +174,10 @@ library GroupActionJoin {
         }
         uint256 groupId = self.groupHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
 
-        _withdrawOwnAmount(self, tokenAddress, round, actionId, groupId, memberId, ownAmount, amount);
-
-        if (ownAmount - amount == 0 && self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() == 0) {
-            _finalizeExit(self, tokenAddress, round, actionId, groupId, memberId);
+        if (
+            _withdrawOwnAmount(self, tokenAddress, round, actionId, groupId, memberId, ownAmount, amount)
+        ) {
+            _emitGroupActionExited(tokenAddress, round, actionId, groupId, memberId);
         }
     }
 
@@ -217,13 +217,24 @@ library GroupActionJoin {
             revert IGroupActionJoinErrors.NotJoined(tokenAddress, actionId, memberId);
         }
 
+        bool membershipCleared = false;
         if (ownAmount != 0) {
-            _withdrawOwnAmount(self, tokenAddress, round, actionId, groupId, memberId, ownAmount, ownAmount);
+            membershipCleared = _withdrawOwnAmount(
+                self,
+                tokenAddress,
+                round,
+                actionId,
+                groupId,
+                memberId,
+                ownAmount,
+                ownAmount
+            );
         }
-
-        _restoreProviders(self, tokenAddress, round, actionId, groupId, memberId);
-
-        _finalizeExit(self, tokenAddress, round, actionId, groupId, memberId);
+        if (!membershipCleared) {
+            _restoreProviders(self, tokenAddress, round, actionId, groupId, memberId);
+            _clearMembership(self, tokenAddress, round, actionId, groupId, memberId);
+        }
+        _emitGroupActionExited(tokenAddress, round, actionId, groupId, memberId);
     }
 
     function _restoreProviders(
@@ -323,6 +334,29 @@ library GroupActionJoin {
         return self.memberIdsByGroupId[tokenAddress][actionId][groupId].valuesByRound(round, offset, limit, reverse);
     }
 
+    function joinedActionIdsByMemberId(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 memberId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory actionIds, uint256 totalCount) {
+        return self.joinedActionIdsByMemberId[tokenAddress][memberId].values(offset, limit, reverse);
+    }
+
+    function memberIdsByActionId(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory memberIds, uint256 totalCount) {
+        return self.memberIdsByActionId[tokenAddress][actionId].valuesByRound(round, offset, limit, reverse);
+    }
+
     // forge-lint: disable-next-item(missing-events-access-control, require-revert-in-loop)
     function addProviderQuota(
         GroupActionStorage.Layout storage self,
@@ -411,13 +445,41 @@ library GroupActionJoin {
         }
 
         uint256 round = ActionRoundAxis.currentJoinRound(protocol.phaseAddress);
+        _removeProviderQuota(self, tokenAddress, round, actionId, groupId, providerId, memberIds);
+    }
+
+    function _removeProviderQuota(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 providerId,
+        uint256[] calldata memberIds
+    ) private {
+        uint256[] memory exitedMemberIds = new uint256[](memberIds.length);
+        uint256 exitedCount = 0;
         uint256 totalRefund = 0;
         for (uint256 i = 0; i < memberIds.length; i++) {
-            totalRefund +=
-                _revokeQuota(self, tokenAddress, round, actionId, groupId, providerId, memberIds[i]);
+            uint256 memberId = memberIds[i];
+            (uint256 refundable, bool membershipEnds) =
+                _revokeQuota(self, tokenAddress, round, actionId, groupId, providerId, memberId);
+            totalRefund += refundable;
+            if (membershipEnds) {
+                exitedMemberIds[exitedCount] = memberId;
+                exitedCount++;
+            }
+        }
+
+        for (uint256 i = 0; i < exitedCount; i++) {
+            _clearMembership(self, tokenAddress, round, actionId, groupId, exitedMemberIds[i]);
         }
 
         _pushJoinToken(self, tokenAddress, actionId, totalRefund);
+
+        for (uint256 i = 0; i < exitedCount; i++) {
+            _emitGroupActionExited(tokenAddress, round, actionId, groupId, exitedMemberIds[i]);
+        }
     }
 
     function _revokeQuota(
@@ -428,7 +490,7 @@ library GroupActionJoin {
         uint256 groupId,
         uint256 providerId,
         uint256 memberId
-    ) private returns (uint256 refundable) {
+    ) private returns (uint256 refundable, bool membershipEnds) {
         uint256 used;
         (refundable, used) = _removeQuota(self, tokenAddress, round, actionId, groupId, providerId, memberId);
 
@@ -458,7 +520,7 @@ library GroupActionJoin {
             used != 0 && self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() == 0
                 && self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() == 0
         ) {
-            _finalizeExit(self, tokenAddress, round, actionId, groupId, memberId);
+            membershipEnds = true;
         }
     }
 
@@ -731,6 +793,8 @@ library GroupActionJoin {
     ) internal {
         self.joinedRoundHistoryByMemberId[tokenAddress][actionId][memberId].record(round, round);
         self.groupHistoryByMemberId[tokenAddress][actionId][memberId].record(round, groupId);
+        self.joinedActionIdsByMemberId[tokenAddress][memberId].add(actionId);
+        self.memberIdsByActionId[tokenAddress][actionId].add(round, memberId);
         self.memberIdsByGroupId[tokenAddress][actionId][groupId].add(round, memberId);
         if (self.groupIdsByRound[tokenAddress][actionId].add(round, groupId)) {
             self.joinedActionIdsByGroupId[tokenAddress][groupId].add(round, actionId);
@@ -821,11 +885,21 @@ library GroupActionJoin {
         uint256 memberId,
         uint256 ownAmount,
         uint256 amount
-    ) internal {
-        self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].record(round, ownAmount - amount);
+    ) internal returns (bool membershipCleared) {
+        uint256 ownAmountAfter = ownAmount - amount;
+        self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].record(round, ownAmountAfter);
         self.joinedAmountByGroupId[tokenAddress][actionId][groupId].decrease(round, amount);
         self.joinedAmountByActionId[tokenAddress][actionId].decrease(round, amount);
 
+        // Load-bearing: refund-token views may run during _pushJoinToken, so a fully zero own branch
+        // must publish cleared action and group relations before the external transfer.
+        if (
+            ownAmountAfter == 0
+                && self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() == 0
+        ) {
+            _clearMembership(self, tokenAddress, round, actionId, groupId, memberId);
+            membershipCleared = true;
+        }
         _pushJoinToken(self, tokenAddress, actionId, amount);
 
         emit IGroupActionJoinEvents.GroupActionWithdrawn({
@@ -839,7 +913,7 @@ library GroupActionJoin {
         });
     }
 
-    function _finalizeExit(
+    function _clearMembership(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
         uint256 round,
@@ -849,6 +923,8 @@ library GroupActionJoin {
     ) internal {
         self.joinedRoundHistoryByMemberId[tokenAddress][actionId][memberId].record(round, 0);
         self.groupHistoryByMemberId[tokenAddress][actionId][memberId].record(round, 0);
+        self.joinedActionIdsByMemberId[tokenAddress][memberId].remove(actionId);
+        self.memberIdsByActionId[tokenAddress][actionId].remove(round, memberId);
         self.memberIdsByGroupId[tokenAddress][actionId][groupId].remove(round, memberId);
         if (self.memberIdsByGroupId[tokenAddress][actionId][groupId].count() == 0) {
             self.groupIdsByRound[tokenAddress][actionId].remove(round, groupId);
@@ -870,7 +946,15 @@ library GroupActionJoin {
         if (tokenCount == 0) {
             self.joinedTokenAddressesByGroupIdByMemberId[groupId][memberId].remove(tokenAddress);
         }
+    }
 
+    function _emitGroupActionExited(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 memberId
+    ) private {
         emit IGroupActionJoinEvents.GroupActionExited({
             tokenAddress: tokenAddress,
             actionId: actionId,

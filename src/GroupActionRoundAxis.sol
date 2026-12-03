@@ -9,17 +9,27 @@ library GroupActionRoundAxis {
     uint256 private constant OFFSET_MINT_ROUND = 3;
 
     function verifyRound(address phaseAddress) internal view returns (uint256) {
-        uint256 phase = IPhase(phaseAddress).currentPhase();
+        return verifyRoundAtPhase(IPhase(phaseAddress).currentPhase());
+    }
+
+    function verifyRoundAtPhase(uint256 phase) internal pure returns (uint256) {
         return phase <= OFFSET_VERIFY_ROUND ? 0 : phase - OFFSET_VERIFY_ROUND;
     }
 
-    function currentVerifyRound(address phaseAddress) internal view returns (uint256 round) {
-        round = verifyRound(phaseAddress);
+    function currentVerifyRound(address phaseAddress) internal view returns (uint256) {
+        return currentVerifyRoundAtPhase(IPhase(phaseAddress).currentPhase());
+    }
+
+    function currentVerifyRoundAtPhase(uint256 phase) internal pure returns (uint256 round) {
+        round = verifyRoundAtPhase(phase);
         if (round == 0) revert IActionExecutorErrors.RoundNotStarted(1, 0);
     }
 
     function mintRound(address phaseAddress) internal view returns (uint256) {
-        uint256 phase = IPhase(phaseAddress).currentPhase();
+        return mintRoundAtPhase(IPhase(phaseAddress).currentPhase());
+    }
+
+    function mintRoundAtPhase(uint256 phase) internal pure returns (uint256) {
         return phase <= OFFSET_MINT_ROUND ? 0 : phase - OFFSET_MINT_ROUND;
     }
 }

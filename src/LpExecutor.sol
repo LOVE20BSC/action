@@ -6,6 +6,8 @@ import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
 import {ExecutorBase} from "./ExecutorBase.sol";
 import {LpRoundAxis} from "./LpRoundAxis.sol";
 import {RoundHistoryUint256} from "@libs/RoundHistoryUint256.sol";
+import {RoundHistoryUint256Set} from "@libs/RoundHistoryUint256Set.sol";
+import {Uint256Set} from "@libs/Uint256Set.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
 import {IStake} from "@core/interfaces/IStake.sol";
 import {ILOVE20Token} from "@core/interfaces/ILOVE20Token.sol";
@@ -17,6 +19,8 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 contract LpExecutor is ILpExecutor, ExecutorBase {
     using RoundHistoryUint256 for RoundHistoryUint256.History;
+    using RoundHistoryUint256Set for RoundHistoryUint256Set.Storage;
+    using Uint256Set for Uint256Set.Storage;
     using SafeERC20 for IERC20;
 
     uint256 internal constant PRECISION = 1e18;
@@ -72,6 +76,11 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
 
     // tokenAddress => actionId => round => memberId => burned reward
     mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256)))) internal _burnedRewardByMemberId;
+
+    // tokenAddress => memberId => actions with a positive balance
+    mapping(address => mapping(uint256 => Uint256Set.Storage)) internal _joinedActionIdsByMemberId;
+    // tokenAddress => actionId => members with a positive balance, by join round
+    mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) internal _memberIdsByActionId;
 
     function govRatioMultiplier(
         address tokenAddress,
@@ -204,8 +213,14 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         _deductionByRound[tokenAddress][actionId][joinRound] += deductionAdded;
         _joinBlocksByMemberId[tokenAddress][actionId][joinRound][memberId].push(block.number);
         _joinAmountsByMemberId[tokenAddress][actionId][joinRound][memberId].push(amount);
-        _joinedAmountByMemberId[tokenAddress][actionId][memberId].increase(joinRound, amount);
+        RoundHistoryUint256.History storage memberAmountHistory = _joinedAmountByMemberId[tokenAddress][actionId][memberId];
+        uint256 previousAmount = memberAmountHistory.value(joinRound);
+        memberAmountHistory.record(joinRound, previousAmount + amount);
         _joinedAmountByActionId[tokenAddress][actionId].increase(joinRound, amount);
+        if (previousAmount == 0) {
+            _joinedActionIdsByMemberId[tokenAddress][memberId].add(actionId);
+            _memberIdsByActionId[tokenAddress][actionId].add(joinRound, memberId);
+        }
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
@@ -292,6 +307,8 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         delete _joinAmountsByMemberId[tokenAddress][actionId][round][memberId];
         _joinedAmountByMemberId[tokenAddress][actionId][memberId].record(round, 0);
         _joinedAmountByActionId[tokenAddress][actionId].decrease(round, memberJoinedAmount);
+        _joinedActionIdsByMemberId[tokenAddress][memberId].remove(actionId);
+        _memberIdsByActionId[tokenAddress][actionId].remove(round, memberId);
     }
 
     function _emitLpWithdrawn(
@@ -445,6 +462,28 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
     ) external view returns (uint256 amount) {
         _checkJoinRound(round);
         return _joinedAmountByMemberId[tokenAddress][actionId][memberId].value(round);
+    }
+
+    function joinedActionIdsByMemberId(
+        address tokenAddress,
+        uint256 memberId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view override returns (uint256[] memory actionIds, uint256 totalCount) {
+        return _joinedActionIdsByMemberId[tokenAddress][memberId].values(offset, limit, reverse);
+    }
+
+    function memberIdsByActionId(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view override returns (uint256[] memory memberIds, uint256 totalCount) {
+        _checkJoinRound(round);
+        return _memberIdsByActionId[tokenAddress][actionId].valuesByRound(round, offset, limit, reverse);
     }
 
     function joinTokenAddress(

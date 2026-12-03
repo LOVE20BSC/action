@@ -3,6 +3,7 @@ pragma solidity =0.8.37;
 
 import {IActionExecutor} from "./IActionExecutor.sol";
 import {IActionParticipation} from "./IActionParticipation.sol";
+import {IActionParticipationIndexes} from "./IActionParticipationIndexes.sol";
 import {IMemberRewardExecutor, MemberRewardStatus} from "./IMemberRewardExecutor.sol";
 
 struct LpCreationParams {
@@ -81,7 +82,8 @@ interface ILpExecutor is
     IMemberRewardExecutor,
     ILpExecutorErrors,
     ILpExecutorEvents,
-    IActionParticipation
+    IActionParticipation,
+    IActionParticipationIndexes
 {
     function PAIR_FACTORY_ADDRESS() external view returns (address);
 

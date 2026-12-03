@@ -37,6 +37,10 @@ Core 的接口以 `core` 代码库为准：生产代码通过 `@core/` 别名（
 
 三个内置 Executor 在 [`IActionParticipation.sol`](src/interfaces/IActionParticipation.sol) 中共享 `IActionParticipationView` 的三项只读能力：`joinedAmountByActionId`、`joinedAmountByMemberId` 与 `joinTokenAddress`。`IActionParticipation` 继承该视图并增加 `exit`，因此只有 LP 与 GroupAction 继承完整接口并另行提供各自参与写入，GroupService 只实现共享的只读能力，不提供服务参与写入。
 
+LP 与 GroupAction 各自通过 `IActionParticipationIndexes` 提供参与分页。`joinedActionIdsByMemberId` 返回成员在该社区仍有正余额的行动，包含本轮无票的行动。`memberIdsByActionId` 返回目标加入轮在该行动持有正余额的成员。GroupAction 覆盖该行动的所有链群，自有资金和 Provider 资金均计入。当前加入轮反映最新状态，已结束的轮次保留该轮结束时的快照。轮 0 为空，查询未来加入轮会回滚。 [IActionParticipationIndexes](src/interfaces/IActionParticipationIndexes.sol)
+
+两种分页均返回真实总数，`limit = 0` 可只取总数，越界返回空页。`reverse` 按存储顺序反向读取。删除时可能将末尾元素移入空位。翻阅当前行动列表时固定在同一区块。翻阅按轮成员列表时可固定在同一区块，也可查询同一个已结束的加入轮。
+
 `IGroupServiceExecutor` 的 `joinedAmountByActionId` 汇总来源社区全部 GroupAction 在来源加入轮仍未释放的链群激活质押和验证者申请押金。`joinedAmountByMemberId` 对传入的 `memberId` 汇总同一来源社区中角色身份为 `groupId` 的激活质押与角色身份为 `verifierId` 的申请押金。`groupId` 与 `verifierId` 都是 MemberNFT 的 `memberId`，同一身份兼任两种角色或涉及多个来源行动时，实际锁定金额相加。
 
 两类锁定资金都使用来源社区代币，也就是服务的 `actionTokenAddress`。`joinTokenAddress` 返回该社区代币，并非来源 GroupAction 的成员参与资产。来源行动若使用 LP token 等不同资产，须用来源社区 `tokenAddress` 与来源 `actionId` 调用来源 `IGroupActionExecutor.joinTokenAddress(sourceTokenAddress, sourceActionId)`，服务行动 ID 不能代替来源行动 ID。

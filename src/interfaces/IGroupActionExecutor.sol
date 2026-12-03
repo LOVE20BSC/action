@@ -6,6 +6,7 @@ import {IGroupActionJoin} from "./IGroupActionJoin.sol";
 import {IGroupActionVerify} from "./IGroupActionVerify.sol";
 import {IGroupActionManager} from "./IGroupActionManager.sol";
 import {IActionExecutor} from "./IActionExecutor.sol";
+import {IActionParticipationIndexes} from "./IActionParticipationIndexes.sol";
 import {IMemberRewardExecutor} from "./IMemberRewardExecutor.sol";
 
 struct GroupActionCreationParams {
@@ -61,6 +62,7 @@ interface IGroupActionExecutor is
     IGroupActionVerify,
     IGroupActionManager,
     IActionExecutor,
+    IActionParticipationIndexes,
     IMemberRewardExecutor,
     IGroupActionExecutorEvents,
     IGroupActionExecutorErrors
