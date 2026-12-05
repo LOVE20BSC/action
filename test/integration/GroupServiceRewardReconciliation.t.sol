@@ -178,6 +178,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
                 activationMinGovRatio: 0,
                 verifierStakeAmount: 0,
                 verifierPunishmentRatio: 0.9e18,
+                providerTraceDepth: 2,
                 verificationKeys: new string[](0),
                 verificationDescriptions: new string[](0)
             })
@@ -193,7 +194,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         token.approve(address(group), type(uint256).max);
 
         bytes memory serviceData =
-            abi.encode(GroupServiceCreationParams(address(token), 0.5e18, 0.5e18, 0.6e18));
+            abi.encode(GroupServiceCreationParams(address(token), 0.5e18, 0.5e18, _single(0.6e18)));
         serviceAction =
             _submitActionProposal(actorId, "Group Service", address(service), serviceData);
 

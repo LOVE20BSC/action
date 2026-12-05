@@ -194,22 +194,23 @@ contract GroupServiceEventsTest is GroupServiceTestBase, IGroupServiceExecutorEv
         _atPhase(CREATION_PHASE);
         vm.recordLogs();
         // A child action token keeps `tokenAddress` and `actionTokenAddress` distinguishable.
-        _createServiceActionOn(address(token), address(childToken), SERVICE_ACTION_ID, 2e18, PRECISION / 2, PRECISION / 5);
+        uint256[] memory ratios = _ratios(PRECISION / 5, 0, PRECISION / 10);
+        _createServiceActionOn(address(token), address(childToken), SERVICE_ACTION_ID, 2e18, PRECISION / 2, ratios);
         GroupServiceVm.Log[] memory logs = vm.getRecordedLogs();
         require(logs.length == 1, "single creation event");
         require(logs[0].emitter == address(executor), "emitter is the executor");
         require(
-            logs[0].topics[0] == keccak256("ServiceActionCreated(address,uint256,address,uint256,uint256,uint256)"),
+            logs[0].topics[0] == keccak256("ServiceActionCreated(address,uint256,address,uint256,uint256,uint256[])"),
             "creation signature"
         );
         require(logs[0].topics[1] == bytes32(uint256(uint160(address(token)))), "token topic");
         require(logs[0].topics[2] == bytes32(SERVICE_ACTION_ID), "action topic");
-        (address actionTokenAddress, uint256 govRatioMultiplier, uint256 publicVerifierRatio, uint256 providerRatio) =
-            abi.decode(logs[0].data, (address, uint256, uint256, uint256));
+        (address actionTokenAddress, uint256 govRatioMultiplier, uint256 publicVerifierRatio, uint256[] memory providerRatios) =
+            abi.decode(logs[0].data, (address, uint256, uint256, uint256[]));
         require(actionTokenAddress == address(childToken), "action token");
         require(govRatioMultiplier == 2e18, "gov ratio multiplier");
         require(publicVerifierRatio == PRECISION / 2, "public verifier ratio");
-        require(providerRatio == PRECISION / 5, "fixed Provider ratio");
+        require(keccak256(abi.encode(providerRatios)) == keccak256(abi.encode(ratios)), "all Provider ratios");
     }
 
     function _prepareCappedTwoActionScenario() internal {

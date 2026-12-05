@@ -104,7 +104,9 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         uint256[] memory groupIds = _ids(GROUP_ID, GROUP_OWNER_B_ID, GROUP_ID);
         vm.expectCall(
             address(groupAction),
-            abi.encodeCall(IGroupActionExecutor.totalGeneratedActionRewardByGroupId, (address(token), SERVICE_ROUND, GROUP_ID)),
+            abi.encodeCall(
+                IGroupActionExecutor.totalGeneratedActionRewardByGroupId, (address(token), SERVICE_ROUND, GROUP_ID)
+            ),
             1
         );
         vm.prank(MEMBER1);
@@ -133,7 +135,9 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
 
         vm.expectCall(
             address(groupAction),
-            abi.encodeCall(IGroupActionExecutor.totalGeneratedActionRewardByGroupId, (address(token), SERVICE_ROUND, GROUP_ID)),
+            abi.encodeCall(
+                IGroupActionExecutor.totalGeneratedActionRewardByGroupId, (address(token), SERVICE_ROUND, GROUP_ID)
+            ),
             1
         );
         (uint256 firstAmount, bool firstMinted) = executor.providerRewardBySourceActionIdByGroupId(
@@ -173,8 +177,10 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
 
         vm.mockCallRevert(
             address(groupAction),
-            abi.encodeCall(IGroupActionExecutor.totalGeneratedActionRewardByGroupId, (address(token), SERVICE_ROUND, GROUP_ID)),
-            abi.encodeWithSignature("Error(string)", "unexpected repeat of source aggregation")
+            abi.encodeCall(
+                IGroupActionExecutor.totalGeneratedActionRewardByGroupId, (address(token), SERVICE_ROUND, GROUP_ID)
+            ),
+            abi.encodeWithSignature("Error(string)", "unexpected repeat of source reward total lookup")
         );
         (uint256 ownerBudget,) = executor.groupOwnerRewardBudget(address(token), SERVICE_ROUND, SERVICE_ACTION_ID_B, GROUP_ID);
         require(ownerBudget == 75, "another proposal reuses the source total with its own ratios");

@@ -27,6 +27,7 @@
 - 每个链群激活时所需质押的社区代币数量，以及链群 owner（该链群对应的身份 NFT）需要达到的最低治理占比。
 - 每个人的参与上限怎样计算。
 - 每份验证者申请所需质押的社区代币数量，以及最高扣罚比例。
+- 提案参数 `providerTraceDepth` 指定验证时追溯 Provider 归属的层数，取值为 0 至 `MAX_PROVIDER_LAYERS`（当前为 7）。第 1 层是直接 Provider，之后每层是上一层 Provider 的 Provider。深度为 0 时，各层行动激励都归属该链群 owner。
 - 成员需要提供哪些验证资料；如果要求填写资料，首次加入时要填全。
 
 治理占比是相应成员身份的治理票占社区治理总票数的比例。以上条件创建后固定，链群 owner 不能事后更改。最高扣罚比例必须大于 0、小于 100%。
@@ -99,9 +100,15 @@
 
 每个链群对应的激励份额，也由链群内这些计算结果加总后，占整个行动的比例决定。
 
-验证时会将外部 Provider 带来的行动者的全部最终得分计入该 Provider。所有行动者的最终得分都计入全群总分。行动者可以自行铸造参与激励，Provider 可以按已验证的成果自行铸造链群服务激励。 [链群服务的 Provider 激励](GROUP_SERVICE.md#5-链群-owner-怎样分账)
+提前验证时，协议以被验证轮加入期结束时的同群首次归属为准，按行动配置的深度逐层归集 Provider 得分。若 A 首次归属 P，P 首次归属 Q，Q 首次归属 R，A 的最终得分分别计入 P、Q、R 所在层。缺少下一跳、遇到重复身份或到达链群 owner 时，从该层起归属链群 owner。超出行动配置深度的层也按本群总分归属 owner。验证者只需提交评分。全群总分按行动者逐人加总，供行动者领取参与激励。 [链群服务的 Provider 激励](GROUP_SERVICE.md#provider-市场激励)
 
-所有参与链群都验证完成，而且总分不为零，这轮才满足激励代币的铸造条件。全部评分都是零，即使已经完整提交，也没有可铸造的激励代币。`providerScore` 在来源行动完成当轮验证并记入正数行动激励后提供有效分数，归属群主的分数也由该接口查询。指定 Provider 在某项行动和链群归属的激励等于行动总激励乘以该 Provider 的分数，再除以 `totalActionFinalScore`，结果按代币最小单位向下取整。
+所有参与链群都验证完成，而且总分不为零，这轮才满足激励代币的铸造条件。全部评分都是零，即使已经完整提交，也没有可铸造的激励代币。`providerScoreAtLayer` 查询指定层的归属得分，直接层的索引是 `0`。每层的归属激励按「行动总激励 × 该层归属得分 ÷ `totalActionFinalScore`」计算，并向下取整。
+
+`providerGeneratedActionRewardsByGroupId` 返回行动配置的 `traceDepth` 和长度为 `MAX_PROVIDER_LAYERS` 的金额数组。数组各项与 `providerGeneratedActionRewardByGroupIdByLayer` 的对应层一致。超出行动追溯深度的各层，链群的行动激励全额归属群主。查询群主时传 `providerId = groupId`。`totalGeneratedActionRewardByGroupId` 只返回链群整轮行动激励总额。`totalProviderGeneratedActionRewardsByGroupId` 按层汇总指定 Provider 的整轮归属，`totalProviderGeneratedActionRewardByGroupIdByLayer` 返回其中指定层的金额。
+
+按需查询用 `providerGeneratedActionRewardsByGroupIdByLayers` 和 `totalProviderGeneratedActionRewardsByGroupIdByLayers`。金额与 `layers` 按下标对应，超出协议上限的层返回零。整轮查询逐行动计算归属并求和。
+
+验证期结束后，任意地址可调用 `prepareGeneratedGroupActionRewardStats` 分批汇总链群总额和指定 Provider 的整轮归属。`maxActions` 限制本次处理的行动数，可以设为 `1`，传 `0` 读取 `(processedActionCount, totalActionCount)`。整轮查询可使用已汇总部分并即时计算剩余归属。外部 Provider 的候选行动更少时，查询会遍历较短的候选列表。两条查询路径返回的金额相同。
 
 当前没有候补验证者。**当选者没有按时完成全部验证，该行动这一轮的所有参与者都无法铸造激励代币。** 下一轮可以选举其他验证者，但不能回头补救已经过期的轮次。
 

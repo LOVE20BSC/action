@@ -357,10 +357,8 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         require(
             executor.totalGeneratedActionReward(address(token), 2) == PROPOSAL_REWARD, "round reward counted once"
         );
-        require(
-            executor.totalGeneratedActionRewardByGroupId(address(token), 2, GROUP_ID) == PROPOSAL_REWARD,
-            "group action counted once after a multi-batch verification"
-        );
+        uint256 groupReward = executor.totalGeneratedActionRewardByGroupId(address(token), 2, GROUP_ID);
+        require(groupReward == PROPOSAL_REWARD, "group action counted once after a multi-batch verification");
         require(
             executor.totalGeneratedActionRewardByVerifierId(address(token), 2, VERIFIER_ID) == PROPOSAL_REWARD,
             "verifier reward counted once"

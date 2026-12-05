@@ -44,6 +44,8 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
     constructor() {
         phase = new MockGroupActionPhase();
         phase.setCurrentPhase(3);
+        phase.setPhaseInfo(3, 3000, 1000);
+        phase.setPhaseInfo(4, 4000, 1000);
         memberNFT = new MockGroupActionMemberNFT();
 
         _protocol.mintAddress = address(this);

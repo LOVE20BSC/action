@@ -57,6 +57,15 @@ abstract contract ExecutorCoreIntegrationFixture {
     address internal member2 = address(0x1002);
 
     function _setUpProtocol(uint256 submitMinRatio, uint256 proposalMinVoteRatio) internal {
+        _setUpProtocol(submitMinRatio, proposalMinVoteRatio, 50_000, 1_000_000);
+    }
+
+    function _setUpProtocol(
+        uint256 submitMinRatio,
+        uint256 proposalMinVoteRatio,
+        uint256 launchAmount,
+        uint256 maxSupply
+    ) internal {
         phase = new Phase(PHASE_ORIGIN, BLOCKS_PER_PHASE, 3600, 10, 50);
         factory = new MockUniswapV2Factory();
         router = new MockUniswapV2Router();
@@ -79,8 +88,8 @@ abstract contract ExecutorCoreIntegrationFixture {
                 launchCountThresholdRatio: 1e16,
                 maxLaunchCount: 1000,
                 tokenSymbolLength: 4,
-                launchAmount: 50_000,
-                maxSupply: 1_000_000,
+                launchAmount: launchAmount,
+                maxSupply: maxSupply,
                 name: "TestCommunity",
                 symbol: "TEST"
             })
@@ -397,6 +406,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
             activationMinGovRatio: 0,
             verifierStakeAmount: 0,
             verifierPunishmentRatio: 9e17,
+            providerTraceDepth: 2,
             verificationKeys: new string[](0),
             verificationDescriptions: new string[](0)
         });
@@ -468,6 +478,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
             activationMinGovRatio: 0,
             verifierStakeAmount: 0,
             verifierPunishmentRatio: 9e17,
+            providerTraceDepth: 2,
             verificationKeys: new string[](0),
             verificationDescriptions: new string[](0)
         });
@@ -477,7 +488,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
             2,
             "Service action",
             address(service),
-            abi.encode(GroupServiceCreationParams(address(token), 0, 5e17, 0))
+            abi.encode(GroupServiceCreationParams(address(token), 0, 5e17, new uint256[](0)))
         );
 
         vm.prank(member2);
@@ -557,6 +568,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
             activationMinGovRatio: 0,
             verifierStakeAmount: 0,
             verifierPunishmentRatio: 9e17,
+            providerTraceDepth: 2,
             verificationKeys: new string[](0),
             verificationDescriptions: new string[](0)
         });

@@ -139,12 +139,13 @@ interface IGroupActionVerifyErrors {
 }
 
 interface IGroupActionVerify is IVerificationInfo, IGroupActionVerifyEvents, IGroupActionVerifyErrors {
-    function providerScore(
+    function providerScoreAtLayer(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 groupId,
-        uint256 providerId
+        uint256 providerId,
+        uint256 layer
     ) external view returns (uint256 score, uint256 groupFinalScore);
 
     function groupIdsWithProviderRewardByProviderId(

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
+import {MAX_PROVIDER_LAYERS} from "./ProviderIncentives.sol";
 import {ActionRoundAxis} from "./ActionRoundAxis.sol";
 import {GroupActionStorage} from "./GroupActionStorage.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
@@ -34,6 +35,7 @@ library GroupActionVerify {
     using Uint256Set for Uint256Set.Storage;
 
     uint256 private constant VERIFIER_VOTE_DATA_BYTES = 32;
+    uint256 private constant PROVIDER_TRACE_PATH_LENGTH = MAX_PROVIDER_LAYERS + 1;
 
     struct Penalty {
         uint256 amount;
@@ -47,6 +49,14 @@ library GroupActionVerify {
         uint256 groupId;
         uint256 verifierId;
         uint256 startIndex;
+    }
+
+    struct ProviderTrace {
+        uint256 groupId;
+        uint256 currentProviderId;
+        uint256 verifyStartBlock;
+        uint256 pathLength;
+        uint256[PROVIDER_TRACE_PATH_LENGTH] path;
     }
 
     struct VoteRecord {
@@ -154,7 +164,7 @@ library GroupActionVerify {
         address tokenAddress,
         uint256 round,
         uint256 actionId
-    ) external view returns (uint256 verifierId, uint256 applicationId, uint256 voteAmount) {
+    ) internal view returns (uint256 verifierId, uint256 applicationId, uint256 voteAmount) {
         applicationId = self.electedApplicationId[tokenAddress][actionId][round];
         verifierId = self.applicationVerifierId[tokenAddress][actionId][applicationId];
         voteAmount = self.voteAmountByApplicationId[tokenAddress][actionId][round][applicationId];
@@ -319,13 +329,21 @@ library GroupActionVerify {
             || self.withdrawnApplicationActionIds[tokenAddress][verifierId][round].count() != 0;
     }
 
-    function verifierStake(
+    function totalVerifierStakeByRound(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
-        uint256 actionId,
+        uint256 round
+    ) external view returns (uint256) {
+        return self.totalVerifierStakeHistory[tokenAddress].value(round);
+    }
+
+    function totalVerifierStakeByRoundByVerifierId(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 round,
         uint256 verifierId
     ) external view returns (uint256) {
-        return self.verifierStakeByVerifierId[tokenAddress][actionId][verifierId];
+        return self.verifierStakeHistoryByVerifierId[tokenAddress][verifierId].value(round);
     }
 
     function verifierApplication(
@@ -592,18 +610,25 @@ library GroupActionVerify {
         GroupActionStorage.Layout storage self,
         OriginSubmission memory submission,
         uint256 round,
-        uint256 verifiedCount,
+        address phaseAddress,
         uint256 memberCount,
         uint256[] calldata originScores
     ) internal returns (bool groupVerified) {
-        (uint256[] memory memberIds, ) =
-            _memberIds(self, submission.tokenAddress, round, submission.actionId, submission.groupId, verifiedCount, originScores.length);
-        uint256 batchTotal = _scoreMembers(self, submission, round, memberIds, originScores);
+        (uint256[] memory memberIds,) = _memberIds(
+            self,
+            submission.tokenAddress,
+            round,
+            submission.actionId,
+            submission.groupId,
+            submission.startIndex,
+            originScores.length
+        );
+        uint256 batchTotal = _scoreMembers(self, submission, round, phaseAddress, memberIds, originScores);
         uint256 groupScore =
             self.finalScoreByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId] + batchTotal;
         self.finalScoreByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId] = groupScore;
         self.totalActionFinalScore[submission.tokenAddress][submission.actionId][round] += batchTotal;
-        uint256 newVerifiedCount = verifiedCount + originScores.length;
+        uint256 newVerifiedCount = submission.startIndex + originScores.length;
         self.verifiedMemberCountByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId] = newVerifiedCount;
         groupVerified = _markGroupVerified(self, submission.tokenAddress, round, submission.actionId, newVerifiedCount, memberCount);
         if (groupVerified && groupScore != 0) {
@@ -615,36 +640,93 @@ library GroupActionVerify {
         GroupActionStorage.Layout storage self,
         OriginSubmission memory submission,
         uint256 round,
+        address phaseAddress,
         uint256[] memory memberIds,
         uint256[] calldata originScores
     ) private returns (uint256 batchTotal) {
+        uint256 traceDepth = self.providerTraceDepthByActionId[submission.tokenAddress][submission.actionId];
+        uint256 verifyStartBlock = traceDepth > 1 ? GroupActionRoundAxis.verifyStartBlock(phaseAddress, round) : 0;
         for (uint256 i = 0; i < originScores.length; i++) {
             uint256 score = _scoreMember(self, submission.tokenAddress, round, submission.actionId, memberIds[i], originScores[i]);
             batchTotal += score;
-            if (score != 0) {
-                _recordProviderScore(self, submission, round, memberIds[i], score);
+            if (score != 0 && traceDepth != 0) {
+                _recordProviderScores(self, submission, round, verifyStartBlock, memberIds[i], score, traceDepth);
+            }
+        }
+        if (batchTotal != 0 && traceDepth < MAX_PROVIDER_LAYERS) {
+            // Untraced layers give the owner the group's score without storing a score per layer.
+            GroupActionStorage.ProviderScores storage scores =
+                self.providerScoresByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId];
+            _recordPositiveProvider(self, submission, round, scores, submission.groupId);
+        }
+    }
+
+    function _recordProviderScores(
+        GroupActionStorage.Layout storage self,
+        OriginSubmission memory submission,
+        uint256 round,
+        uint256 verifyStartBlock,
+        uint256 memberId,
+        uint256 score,
+        uint256 traceDepth
+    ) private {
+        ProviderTrace memory trace;
+        trace.groupId = submission.groupId;
+        // The member already belongs to the closed join-round snapshot, which fixes the first hop.
+        trace.currentProviderId = self.providerAttribution[trace.groupId][memberId].providerId;
+        if (trace.currentProviderId == 0) trace.currentProviderId = trace.groupId;
+        trace.verifyStartBlock = verifyStartBlock;
+        trace.path[0] = memberId;
+        trace.pathLength = 1;
+        GroupActionStorage.ProviderScores storage scores =
+            self.providerScoresByGroupId[submission.tokenAddress][submission.actionId][round][trace.groupId];
+        for (uint256 layer = 0; layer < traceDepth; ++layer) {
+            scores.scoreByProviderIdAtLayer[layer][trace.currentProviderId] += score;
+            _recordPositiveProvider(self, submission, round, scores, trace.currentProviderId);
+            if (layer + 1 < traceDepth && trace.currentProviderId != trace.groupId) {
+                trace.path[trace.pathLength++] = trace.currentProviderId;
+                trace.currentProviderId = _nextProviderId(self, trace);
             }
         }
     }
 
-    function _recordProviderScore(
+    function _recordPositiveProvider(
         GroupActionStorage.Layout storage self,
         OriginSubmission memory submission,
         uint256 round,
-        uint256 memberId,
-        uint256 score
+        GroupActionStorage.ProviderScores storage scores,
+        uint256 providerId
     ) private {
-        uint256 providerId = self.providerAttribution[submission.groupId][memberId].providerId;
-        if (providerId == 0) providerId = submission.groupId;
-        GroupActionStorage.ProviderScores storage scores =
-            self.providerScoresByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId];
-        uint256 previousScore = scores.scoreByProviderId[providerId];
-        if (previousScore == 0) {
-            if (providerId != submission.groupId) _recordProviderRewardSource(self, submission, round, providerId);
-            self.providerIdsByGroupIdByActionId[submission.tokenAddress][round][submission.actionId][submission.groupId]
-                .push(providerId);
+        if (scores.providerRecorded[providerId]) return;
+        scores.providerRecorded[providerId] = true;
+        self.providerIdsByGroupIdByActionId[submission.tokenAddress][round][submission.actionId][submission.groupId]
+            .push(providerId);
+        if (providerId != submission.groupId) _recordProviderRewardSource(self, submission, round, providerId);
+    }
+
+    function _nextProviderId(
+        GroupActionStorage.Layout storage self,
+        ProviderTrace memory trace
+    ) private view returns (uint256) {
+        GroupActionStorage.ProviderAttribution storage currentAttribution =
+            self.providerAttribution[trace.groupId][trace.currentProviderId];
+        uint256 upstreamId = currentAttribution.providerId;
+        if (upstreamId == 0 || currentAttribution.joinedBlock >= trace.verifyStartBlock) {
+            return trace.groupId;
         }
-        scores.scoreByProviderId[providerId] = previousScore + score;
+        if (_containsProvider(trace.path, trace.pathLength, upstreamId)) return trace.groupId;
+        return upstreamId;
+    }
+
+    function _containsProvider(
+        uint256[PROVIDER_TRACE_PATH_LENGTH] memory providerPath,
+        uint256 providerPathLength,
+        uint256 providerId
+    ) private pure returns (bool) {
+        for (uint256 i = 0; i < providerPathLength; ++i) {
+            if (providerPath[i] == providerId) return true;
+        }
+        return false;
     }
 
     function _recordProviderRewardSource(
@@ -820,7 +902,7 @@ library GroupActionVerify {
                 );
             }
 
-            groupVerified = _scoreBatch(self, submission, round, verifiedCount, memberCount, originScores);
+            groupVerified = _scoreBatch(self, submission, round, protocol.phaseAddress, memberCount, originScores);
         }
 
         if (groupVerified && self.roundVerified[submission.tokenAddress][submission.actionId][round]) {

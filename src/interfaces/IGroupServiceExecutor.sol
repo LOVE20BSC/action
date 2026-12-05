@@ -16,7 +16,7 @@ struct GroupServiceCreationParams {
     address actionTokenAddress;
     uint256 govRatioMultiplier;
     uint256 publicVerifierRatio;
-    uint256 providerIncentiveRatio;
+    uint256[] providerIncentiveRatios;
 }
 
 interface IGroupServiceExecutorEvents {
@@ -26,7 +26,7 @@ interface IGroupServiceExecutorEvents {
         address actionTokenAddress,
         uint256 govRatioMultiplier,
         uint256 publicVerifierRatio,
-        uint256 providerIncentiveRatio
+        uint256[] providerIncentiveRatios
     );
     event RecipientPaid(
         address indexed serviceTokenAddress,
@@ -70,7 +70,19 @@ interface IGroupServiceExecutorEvents {
 interface IGroupServiceExecutorErrors {
     error ZeroActionTokenAddress();
     error InvalidRatioForPublicVerifier(uint256 value);
-    error InvalidProviderIncentiveRatio(uint256 ratio);
+    error TooManyProviderIncentiveRatios(
+        uint256 count,
+        uint256 maxCount
+    );
+    error ProviderIncentiveRatioExceeded(
+        uint256 layer,
+        uint256 ratio,
+        uint256 maxRatio
+    );
+    error TotalProviderIncentiveRatioExceeded(
+        uint256 totalRatio,
+        uint256 maxTotalRatio
+    );
     error ActionTokenParentMismatch(
         address actionTokenAddress,
         address serviceTokenAddress,
@@ -80,7 +92,6 @@ interface IGroupServiceExecutorErrors {
         uint256 length,
         uint256 expectedLength
     );
-    error InvalidCreationDataEncoding();
     error UnexpectedVoteData();
     error GroupNotExist(uint256 groupId);
     error NotGroupOwner(uint256 groupId);
@@ -131,6 +142,7 @@ interface IGroupServiceExecutor is
 {
     function GROUP_ACTION_EXECUTOR_ADDRESS() external view returns (address);
     function LAUNCH_ADDRESS() external view returns (address);
+    function MAX_PROVIDER_LAYERS() external view returns (uint256);
     function currentVerifyRound() external view returns (uint256);
 
     function govRatioMultiplier(
@@ -147,10 +159,10 @@ interface IGroupServiceExecutor is
         uint256 serviceActionId
     ) external view returns (uint256);
 
-    function providerIncentiveRatio(
+    function providerIncentiveRatios(
         address serviceTokenAddress,
         uint256 serviceActionId
-    ) external view returns (uint256);
+    ) external view returns (uint256[] memory ratios);
 
     function memberRewardDetail(
         address serviceTokenAddress,

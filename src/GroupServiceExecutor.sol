@@ -2,6 +2,7 @@
 pragma solidity =0.8.37;
 
 import {GroupServiceStorage} from "./GroupServiceStorage.sol";
+import {MAX_PROVIDER_LAYERS as PROVIDER_LAYER_LIMIT} from "./ProviderIncentives.sol";
 import {GroupServiceRecipients} from "./GroupServiceRecipients.sol";
 import {GroupServiceMemberRewards} from "./GroupServiceMemberRewards.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
@@ -9,7 +10,9 @@ import {ExecutorBase} from "./ExecutorBase.sol";
 import {MemberOwner} from "./MemberOwner.sol";
 import {RewardRoundWindow} from "./RewardRoundWindow.sol";
 import {
-    IGroupServiceExecutor, GroupServiceCreationParams, MemberRewardSummary
+    IGroupServiceExecutor,
+    GroupServiceCreationParams,
+    MemberRewardSummary
 } from "./interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
 import {IGroupActionExecutor} from "./interfaces/IGroupActionExecutor.sol";
@@ -21,8 +24,9 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
     uint256 public constant PRECISION = GroupServiceStorage.PRECISION;
     uint256 public constant MAX_RECIPIENTS_PER_ACTION = GroupServiceStorage.MAX_RECIPIENTS_PER_ACTION;
     uint256 public constant MAX_RECIPIENT_ACTIONS_PER_TOKEN_GROUP = GroupServiceStorage.MAX_RECIPIENT_ACTIONS_PER_TOKEN_GROUP;
+    uint256 public constant MAX_PROVIDER_LAYERS = PROVIDER_LAYER_LIMIT;
 
-    uint256 private constant CREATION_DATA_BYTES = 128;
+    uint256 private constant CREATION_DATA_MIN_BYTES = 192;
 
     GroupServiceStorage.Layout internal _layout;
 
@@ -84,11 +88,11 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         return _layout.publicVerifierRatioByActionId[serviceTokenAddress][serviceActionId];
     }
 
-    function providerIncentiveRatio(
+    function providerIncentiveRatios(
         address serviceTokenAddress,
         uint256 serviceActionId
-    ) external view returns (uint256) {
-        return _layout.providerIncentiveRatioByActionId[serviceTokenAddress][serviceActionId];
+    ) external view returns (uint256[] memory) {
+        return _layout.providerIncentiveRatiosByActionId[serviceTokenAddress][serviceActionId];
     }
 
     function recipientRewardBySourceActionIdByGroupId(
@@ -572,6 +576,20 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         );
     }
 
+    // forge-lint: disable-next-item(require-revert-in-loop)
+    function _checkProviderIncentiveRatios(uint256[] memory ratios) private pure {
+        if (ratios.length > MAX_PROVIDER_LAYERS) {
+            revert TooManyProviderIncentiveRatios(ratios.length, MAX_PROVIDER_LAYERS);
+        }
+        uint256 totalRatio = 0;
+        for (uint256 layer = 0; layer < ratios.length; ++layer) {
+            uint256 ratio = ratios[layer];
+            if (ratio > PRECISION) revert ProviderIncentiveRatioExceeded(layer, ratio, PRECISION);
+            totalRatio += ratio;
+        }
+        if (totalRatio > PRECISION) revert TotalProviderIncentiveRatioExceeded(totalRatio, PRECISION);
+    }
+
     // forge-lint: disable-next-item(missing-events-access-control)
     function onProposalCreated(
         address tokenAddress,
@@ -582,23 +600,17 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         if (_layout.actionTokenAddressByActionId[tokenAddress][serviceActionId] != address(0)) {
             revert AlreadyCreated(tokenAddress, serviceActionId);
         }
-        if (creationData.length != CREATION_DATA_BYTES) {
-            revert InvalidCreationDataLength(creationData.length, CREATION_DATA_BYTES);
-        }
-        if (abi.decode(creationData, (uint256)) > type(uint160).max) {
-            revert InvalidCreationDataEncoding();
+        if (creationData.length < CREATION_DATA_MIN_BYTES) {
+            revert InvalidCreationDataLength(creationData.length, CREATION_DATA_MIN_BYTES);
         }
         GroupServiceCreationParams memory params = abi.decode(creationData, (GroupServiceCreationParams));
-
         if (params.actionTokenAddress == address(0)) {
             revert ZeroActionTokenAddress();
         }
         if (params.publicVerifierRatio == 0 || params.publicVerifierRatio >= PRECISION) {
             revert InvalidRatioForPublicVerifier(params.publicVerifierRatio);
         }
-        if (params.providerIncentiveRatio > PRECISION) {
-            revert InvalidProviderIncentiveRatio(params.providerIncentiveRatio);
-        }
+        _checkProviderIncentiveRatios(params.providerIncentiveRatios);
         if (params.actionTokenAddress != tokenAddress) {
             address parentTokenAddress = ILaunch(LAUNCH_ADDRESS).parentToken(params.actionTokenAddress);
             if (parentTokenAddress != tokenAddress) {
@@ -609,7 +621,7 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         _layout.actionTokenAddressByActionId[tokenAddress][serviceActionId] = params.actionTokenAddress;
         _layout.govRatioMultiplierByActionId[tokenAddress][serviceActionId] = params.govRatioMultiplier;
         _layout.publicVerifierRatioByActionId[tokenAddress][serviceActionId] = params.publicVerifierRatio;
-        _layout.providerIncentiveRatioByActionId[tokenAddress][serviceActionId] = params.providerIncentiveRatio;
+        _layout.providerIncentiveRatiosByActionId[tokenAddress][serviceActionId] = params.providerIncentiveRatios;
         _layout.createdRoundByActionId[tokenAddress][serviceActionId] = IPhase(PHASE_ADDRESS).currentPhase();
 
         emit ServiceActionCreated({
@@ -618,7 +630,7 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
             actionTokenAddress: params.actionTokenAddress,
             govRatioMultiplier: params.govRatioMultiplier,
             publicVerifierRatio: params.publicVerifierRatio,
-            providerIncentiveRatio: params.providerIncentiveRatio
+            providerIncentiveRatios: params.providerIncentiveRatios
         });
     }
 

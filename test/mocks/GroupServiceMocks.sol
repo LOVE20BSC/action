@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
+import {MAX_PROVIDER_LAYERS} from "../../src/ProviderIncentives.sol";
 import {RoundHistoryUint256} from "@libs/RoundHistoryUint256.sol";
 import {Uint256Set} from "@libs/Uint256Set.sol";
 import {Pagination} from "@libs/Pagination.sol";
@@ -139,13 +140,14 @@ contract MockGroupServiceGroupActionExecutor {
     // first round in which the application stands
     mapping(address => mapping(uint256 => uint256)) internal _applicationSinceRound;
     mapping(address => mapping(uint256 => mapping(uint256 => VerifiedAction))) internal _verifiedAction;
+    mapping(address => mapping(uint256 => uint256)) internal _providerTraceDepthByActionId;
     mapping(address => mapping(uint256 => uint256)) internal _roundReward;
     mapping(address => mapping(uint256 => mapping(uint256 => uint256))) internal _verifierWeight;
     mapping(address => mapping(uint256 => mapping(uint256 => Uint256Set.Storage))) internal _joinedActions;
     bool internal _groupSliceReadsBlocked;
     struct MarketScores {
-        uint256 externalProviderScore;
-        mapping(uint256 => uint256) scoreByProviderId;
+        mapping(uint256 => uint256) totalAssignedScoreByLayer;
+        mapping(uint256 => mapping(uint256 => uint256)) scoreByLayerByProviderId;
     }
 
     mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => MarketScores)))) internal _markets;
@@ -169,6 +171,14 @@ contract MockGroupServiceGroupActionExecutor {
 
     function setJoinTokenAddress(address tokenAddress, uint256 actionId, address joinTokenAddressValue) external {
         _joinTokenAddress[tokenAddress][actionId] = joinTokenAddressValue;
+    }
+
+    function setProviderTraceDepth(address tokenAddress, uint256 actionId, uint256 depth) external {
+        _providerTraceDepthByActionId[tokenAddress][actionId] = depth;
+    }
+
+    function providerTraceDepth(address tokenAddress, uint256 actionId) external view returns (uint256) {
+        return _providerTraceDepthByActionId[tokenAddress][actionId];
     }
 
     function joinTokenAddress(address tokenAddress, uint256 actionId) external view returns (address) {
@@ -242,36 +252,83 @@ contract MockGroupServiceGroupActionExecutor {
         uint256 externalScore, uint256 providerId, uint256 individualScore
     ) external {
         MarketScores storage scores = _markets[tokenAddress][actionId][round][groupId];
-        scores.externalProviderScore = externalScore;
-        if (providerId != groupId && scores.scoreByProviderId[providerId] == 0 && individualScore != 0) {
-            uint256[] storage actionIds = _providerActionIds[tokenAddress][round][providerId][groupId];
-            if (actionIds.length == 0) _providerGroupIds[tokenAddress][round][providerId].push(groupId);
-            actionIds.push(actionId);
+        _providerTraceDepthByActionId[tokenAddress][actionId] = 1;
+        scores.totalAssignedScoreByLayer[0] = externalScore;
+        scores.scoreByLayerByProviderId[0][providerId] = individualScore;
+        if (providerId != groupId && individualScore != 0) {
+            _recordProviderSource(tokenAddress, round, actionId, groupId, providerId);
         }
-        scores.scoreByProviderId[providerId] = individualScore;
     }
 
-    function providerScore(address tokenAddress, uint256 round, uint256 actionId, uint256 groupId, uint256 providerId)
-        external view returns (uint256 score, uint256 groupFinalScore)
-    {
-        groupFinalScore = _verifiedAction[tokenAddress][actionId][round].scoreByGroupId[groupId];
+    function setMarketScoresAtLayer(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 layer,
+        uint256 providerId,
+        uint256 individualScore
+    ) external {
         MarketScores storage scores = _markets[tokenAddress][actionId][round][groupId];
-        score = providerId == groupId ? groupFinalScore - scores.externalProviderScore : scores.scoreByProviderId[providerId];
+        scores.scoreByLayerByProviderId[layer][providerId] = individualScore;
+        scores.totalAssignedScoreByLayer[layer] += individualScore;
+        if (providerId != groupId && individualScore != 0) {
+            _recordProviderSource(tokenAddress, round, actionId, groupId, providerId);
+        }
     }
 
-    function generatedActionRewardByGroupIdByProviderId(
+    function _recordProviderSource(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 groupId,
         uint256 providerId
-    ) public view returns (uint256 attributedRewardAmount) {
+    ) private {
+        uint256[] storage actionIds = _providerActionIds[tokenAddress][round][providerId][groupId];
+        if (actionIds.length == 0) _providerGroupIds[tokenAddress][round][providerId].push(groupId);
+        for (uint256 i = 0; i < actionIds.length; ++i) {
+            if (actionIds[i] == actionId) return;
+        }
+        actionIds.push(actionId);
+    }
+
+    function providerScoreAtLayer(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 providerId,
+        uint256 layer
+    ) external view returns (uint256 score, uint256 groupFinalScore) {
+        uint256 depth = _providerTraceDepthByActionId[tokenAddress][actionId];
+        groupFinalScore = _verifiedAction[tokenAddress][actionId][round].scoreByGroupId[groupId];
+        if (layer >= MAX_PROVIDER_LAYERS) return (0, groupFinalScore);
+        if (layer >= depth) return (providerId == groupId ? groupFinalScore : 0, groupFinalScore);
+        MarketScores storage scores = _markets[tokenAddress][actionId][round][groupId];
+        score = providerId == groupId
+            ? groupFinalScore - scores.totalAssignedScoreByLayer[layer]
+            : scores.scoreByLayerByProviderId[layer][providerId];
+    }
+
+    function _providerRewardAtLayer(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 providerId,
+        uint256 layer
+    ) private view returns (uint256) {
         VerifiedAction storage action = _verifiedAction[tokenAddress][actionId][round];
         if (action.reward == 0 || action.totalScore == 0) return 0;
         MarketScores storage scores = _markets[tokenAddress][actionId][round][groupId];
+        uint256 groupScore = action.scoreByGroupId[groupId];
+        if (layer >= MAX_PROVIDER_LAYERS) return 0;
+        if (layer >= _providerTraceDepthByActionId[tokenAddress][actionId]) {
+            return providerId == groupId ? Math.mulDiv(action.reward, groupScore, action.totalScore) : 0;
+        }
         uint256 score = providerId == groupId
-            ? action.scoreByGroupId[groupId] - scores.externalProviderScore
-            : scores.scoreByProviderId[providerId];
+            ? groupScore - scores.totalAssignedScoreByLayer[layer]
+            : scores.scoreByLayerByProviderId[layer][providerId];
         return Math.mulDiv(action.reward, score, action.totalScore);
     }
 
@@ -325,6 +382,10 @@ contract MockGroupServiceGroupActionExecutor {
         return sinceRound != 0 && round >= sinceRound;
     }
 
+    function generatedActionReward(address tokenAddress, uint256 round, uint256 actionId) external view returns (uint256) {
+        return _verifiedAction[tokenAddress][actionId][round].reward;
+    }
+
     function generatedActionRewardByGroupId(
         address tokenAddress,
         uint256 round,
@@ -341,47 +402,69 @@ contract MockGroupServiceGroupActionExecutor {
         return score == 0 ? 0 : Math.mulDiv(action.reward, score, action.totalScore);
     }
 
-    function totalGeneratedActionRewardByGroupId(address tokenAddress, uint256 round, uint256 groupId)
-        external
-        view
-        returns (uint256 weight)
-    {
-        (weight,) = _groupRewardWeights(tokenAddress, round, groupId, false);
-    }
-
-    function totalGeneratedActionRewardByGroupIdByProviderId(
+    function providerGeneratedActionRewardByGroupIdByLayer(
         address tokenAddress,
         uint256 round,
+        uint256 actionId,
         uint256 groupId,
-        uint256 providerId
-    ) external view returns (uint256 attributedRewardAmount) {
-        uint256[] storage actionIds = _joinedActions[tokenAddress][round][groupId].items;
-        for (uint256 i = 0; i < actionIds.length; ++i) {
-            attributedRewardAmount += generatedActionRewardByGroupIdByProviderId(
-                tokenAddress, round, actionIds[i], groupId, providerId
-            );
+        uint256 providerId,
+        uint256 layer
+    ) external view returns (uint256) {
+        return _providerRewardAtLayer(tokenAddress, round, actionId, groupId, providerId, layer);
+    }
+
+    function providerGeneratedActionRewardsByGroupIdByLayers(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 providerId,
+        uint256[] calldata layers
+    ) external view returns (uint256[] memory rewardAmounts) {
+        rewardAmounts = new uint256[](layers.length);
+        for (uint256 i; i < layers.length; ++i) {
+            rewardAmounts[i] = _providerRewardAtLayer(tokenAddress, round, actionId, groupId, providerId, layers[i]);
         }
     }
 
-    function groupRewardWeights(address tokenAddress, uint256 round, uint256 groupId)
-        external view returns (uint256 totalWeight, uint256 ownerProviderWeight)
-    {
-        return _groupRewardWeights(tokenAddress, round, groupId, true);
+    function totalGeneratedActionRewardByGroupId(
+        address tokenAddress,
+        uint256 round,
+        uint256 groupId
+    ) external view returns (uint256 rewardAmount) {
+        uint256[] storage actionIds = _joinedActions[tokenAddress][round][groupId].items;
+        for (uint256 i; i < actionIds.length; ++i) {
+            rewardAmount += generatedActionRewardByGroupId(tokenAddress, round, actionIds[i], groupId);
+        }
     }
 
-    function _groupRewardWeights(address tokenAddress, uint256 round, uint256 groupId, bool includeOwnerProviderWeight)
-        private view returns (uint256 totalWeight, uint256 ownerProviderWeight)
-    {
+    function totalProviderGeneratedActionRewardByGroupIdByLayer(
+        address tokenAddress,
+        uint256 round,
+        uint256 groupId,
+        uint256 providerId,
+        uint256 layer
+    ) external view returns (uint256 rewardAmount) {
         uint256[] storage actionIds = _joinedActions[tokenAddress][round][groupId].items;
-        for (uint256 i = 0; i < actionIds.length; ++i) {
-            uint256 actionId = actionIds[i];
-            uint256 weight = generatedActionRewardByGroupId(tokenAddress, round, actionId, groupId);
-            totalWeight += weight;
-            if (includeOwnerProviderWeight && weight != 0) {
-                VerifiedAction storage action = _verifiedAction[tokenAddress][actionId][round];
-                uint256 score = action.scoreByGroupId[groupId];
-                uint256 externalScore = _markets[tokenAddress][actionId][round][groupId].externalProviderScore;
-                ownerProviderWeight += Math.mulDiv(action.reward, score - externalScore, action.totalScore);
+        for (uint256 i; i < actionIds.length; ++i) {
+            rewardAmount += _providerRewardAtLayer(tokenAddress, round, actionIds[i], groupId, providerId, layer);
+        }
+    }
+
+    function totalProviderGeneratedActionRewardsByGroupIdByLayers(
+        address tokenAddress,
+        uint256 round,
+        uint256 groupId,
+        uint256 providerId,
+        uint256[] calldata layers
+    ) external view returns (uint256[] memory rewardAmounts) {
+        rewardAmounts = new uint256[](layers.length);
+        uint256[] storage actionIds = _joinedActions[tokenAddress][round][groupId].items;
+        for (uint256 i; i < actionIds.length; ++i) {
+            for (uint256 j; j < layers.length; ++j) {
+                rewardAmounts[j] += _providerRewardAtLayer(
+                    tokenAddress, round, actionIds[i], groupId, providerId, layers[j]
+                );
             }
         }
     }

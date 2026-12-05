@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
+import {MAX_PROVIDER_LAYERS as PROVIDER_LAYER_LIMIT} from "./ProviderIncentives.sol";
 import {GroupActionStorage} from "./GroupActionStorage.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
 import {GroupActionRewards} from "./GroupActionRewards.sol";
-import {Pagination} from "@libs/Pagination.sol";
-import {RoundHistoryUint256} from "@libs/RoundHistoryUint256.sol";
 import {GroupActionManager} from "./GroupActionManager.sol";
 import {GroupActionJoin} from "./GroupActionJoin.sol";
 import {GroupActionVerify} from "./GroupActionVerify.sol";
@@ -19,8 +18,7 @@ import {IPhase} from "@core/interfaces/IPhase.sol";
 import {LowLevelCall} from "@openzeppelin/contracts/utils/LowLevelCall.sol";
 
 contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
-    using GroupActionStorage for GroupActionStorage.Layout;
-    using RoundHistoryUint256 for RoundHistoryUint256.History;
+    uint256 public constant MAX_PROVIDER_LAYERS = PROVIDER_LAYER_LIMIT;
 
     GroupActionStorage.Layout internal _layout;
 
@@ -62,6 +60,10 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return _layout.verifierPunishmentRatioByActionId[tokenAddress][actionId];
     }
 
+    function providerTraceDepth(address tokenAddress, uint256 actionId) external view returns (uint256) {
+        return _layout.providerTraceDepthByActionId[tokenAddress][actionId];
+    }
+
     function currentVerifyRound() external view returns (uint256) {
         return GroupActionRoundAxis.currentVerifyRoundAtPhase(_currentPhase());
     }
@@ -72,22 +74,20 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 actionId,
         uint256 groupId
     ) external view returns (uint256) {
-        return _layout.generatedActionRewardByGroupId(tokenAddress, round, actionId, groupId);
+        return GroupActionStorage.generatedActionRewardByGroupId(_layout, tokenAddress, round, actionId, groupId);
     }
 
-    function providerScore(
+    function providerScoreAtLayer(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 groupId,
-        uint256 providerId
+        uint256 providerId,
+        uint256 layer
     ) external view returns (uint256 score, uint256 groupFinalScore) {
-        groupFinalScore = _groupFinalScoreForReward(tokenAddress, round, actionId, groupId);
-        if (groupFinalScore != 0) {
-            GroupActionStorage.ProviderScores storage providerScores =
-                _layout.providerScoresByGroupId[tokenAddress][actionId][round][groupId];
-            score = providerScores.scoreByProviderId[providerId];
-        }
+        return GroupActionRewards.providerScoreAtLayer(
+            _layout, tokenAddress, round, actionId, groupId, providerId, layer
+        );
     }
 
     function providerIdsWithPositiveScoreByActionIdByGroupId(
@@ -99,8 +99,8 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory providerIds, uint256 totalCount) {
-        return Pagination.paginate(
-            _layout.providerIdsByGroupIdByActionId[tokenAddress][round][actionId][groupId], offset, limit, reverse
+        return GroupActionRewards.providerIdsWithPositiveScoreByActionIdByGroupId(
+            _layout, tokenAddress, round, actionId, groupId, offset, limit, reverse
         );
     }
 
@@ -112,8 +112,8 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
-        return Pagination.paginate(
-            _layout.providerGroupIdsByProviderId[tokenAddress][round][providerId], offset, limit, reverse
+        return GroupActionRewards.groupIdsWithProviderRewardByProviderId(
+            _layout, tokenAddress, round, providerId, offset, limit, reverse
         );
     }
 
@@ -126,22 +126,9 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory actionIds, uint256 totalCount) {
-        return Pagination.paginate(
-            _layout.providerActionIdsByGroupIdByProviderId[tokenAddress][round][providerId][groupId],
-            offset,
-            limit,
-            reverse
+        return GroupActionRewards.actionIdsWithProviderRewardByGroupIdByProviderId(
+            _layout, tokenAddress, round, groupId, providerId, offset, limit, reverse
         );
-    }
-
-    function _groupFinalScoreForReward(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 groupId
-    ) private view returns (uint256) {
-        if (_layout.generatedActionReward[tokenAddress][actionId][round] == 0) return 0;
-        return _layout.finalScoreByGroupId[tokenAddress][actionId][round][groupId];
     }
 
     function generatedActionReward(
@@ -164,39 +151,104 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 round,
         uint256 groupId
     ) external view returns (uint256 rewardAmount) {
-        uint256[] storage actionIds = _layout.verifiedActionIdsByGroupId[tokenAddress][round][groupId];
-        for (uint256 i = 0; i < actionIds.length; ++i) {
-            rewardAmount += _layout.generatedActionRewardByGroupId(tokenAddress, round, actionIds[i], groupId);
-        }
+        return GroupActionRewards.totalGeneratedActionRewardByGroupId(_layout, tokenAddress, round, groupId);
     }
 
-    function totalGeneratedActionRewardByGroupIdByProviderId(
+    function totalProviderGeneratedActionRewardsByGroupId(
         address tokenAddress,
         uint256 round,
         uint256 groupId,
         uint256 providerId
-    ) external view returns (uint256 attributedRewardAmount) {
-        uint256[] storage actionIds = _layout.verifiedActionIdsByGroupId[tokenAddress][round][groupId];
-        return
-            _layout.totalGeneratedActionRewardByGroupIdByProviderId(tokenAddress, round, groupId, providerId, actionIds);
+    ) external view returns (uint256[] memory rewardsByLayer) {
+        return GroupActionRewards.totalProviderGeneratedActionRewardsByGroupId(
+            _layout, tokenAddress, round, groupId, providerId
+        );
     }
 
-    function generatedActionRewardByGroupIdByProviderId(
+    function totalProviderGeneratedActionRewardByGroupIdByLayer(
+        address tokenAddress,
+        uint256 round,
+        uint256 groupId,
+        uint256 providerId,
+        uint256 layer
+    ) external view returns (uint256 attributedRewardAmount) {
+        return GroupActionRewards.totalProviderGeneratedActionRewardByGroupIdByLayer(
+            _layout, tokenAddress, round, groupId, providerId, layer
+        );
+    }
+
+    function totalProviderGeneratedActionRewardsByGroupIdByLayers(
+        address tokenAddress,
+        uint256 round,
+        uint256 groupId,
+        uint256 providerId,
+        uint256[] calldata layers
+    ) external view returns (uint256[] memory rewardAmounts) {
+        return GroupActionRewards.totalProviderGeneratedActionRewardsByGroupIdByLayers(
+            _layout, tokenAddress, round, groupId, providerId, layers
+        );
+    }
+
+    function providerGeneratedActionRewardsByGroupId(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 groupId,
         uint256 providerId
-    ) external view returns (uint256 attributedRewardAmount) {
-        return _layout.generatedActionRewardByGroupIdByProviderId(tokenAddress, round, actionId, groupId, providerId);
+    ) external view returns (uint256 traceDepth, uint256[] memory rewardsByLayer) {
+        return GroupActionRewards.providerGeneratedActionRewardsByGroupId(
+            _layout, tokenAddress, round, actionId, groupId, providerId
+        );
     }
 
-    function totalGeneratedActionRewardByProviderId(address tokenAddress, uint256 round, uint256 providerId)
-        external
-        view
-        returns (uint256 attributedRewardAmount)
-    {
-        return GroupActionRewards.totalGeneratedActionRewardByProviderId(_layout, tokenAddress, round, providerId);
+    function providerGeneratedActionRewardByGroupIdByLayer(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 providerId,
+        uint256 layer
+    ) external view returns (uint256 attributedRewardAmount) {
+        return GroupActionRewards.providerGeneratedActionRewardByGroupIdByLayer(
+            _layout, tokenAddress, round, actionId, groupId, providerId, layer
+        );
+    }
+
+    function providerGeneratedActionRewardsByGroupIdByLayers(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 providerId,
+        uint256[] calldata layers
+    ) external view returns (uint256[] memory rewardAmounts) {
+        return GroupActionRewards.providerGeneratedActionRewardsByGroupIdByLayers(
+            _layout, tokenAddress, round, actionId, groupId, providerId, layers
+        );
+    }
+
+    // forge-lint: disable-next-item(missing-events-access-control)
+    function prepareGeneratedGroupActionRewardStats(
+        address tokenAddress,
+        uint256 round,
+        uint256 groupId,
+        uint256 providerId,
+        uint256 maxActions
+    ) external returns (uint256 processedActionCount, uint256 totalActionCount) {
+        return GroupActionRewards.prepareGeneratedGroupActionRewardStats(
+            _layout, PHASE_ADDRESS, tokenAddress, round, groupId, providerId, maxActions
+        );
+    }
+
+    function totalGeneratedActionRewardByProviderIdByLayer(
+        address tokenAddress,
+        uint256 round,
+        uint256 providerId,
+        uint256 layer
+    ) external view returns (uint256 attributedRewardAmount) {
+        return GroupActionRewards.totalGeneratedActionRewardByProviderIdByLayer(
+            _layout, tokenAddress, round, providerId, layer
+        );
     }
 
     function groupIdsWithQuotaByProviderId(
@@ -555,7 +607,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 round,
         uint256 actionId
     ) external view returns (uint256 score) {
-        return GroupActionVerify.totalActionFinalScore(_layout, tokenAddress, round, actionId);
+        return _layout.totalActionFinalScore[tokenAddress][actionId][round];
     }
 
     function verifiedMemberCount(
@@ -564,7 +616,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 actionId,
         uint256 groupId
     ) external view returns (uint256) {
-        return GroupActionVerify.verifiedMemberCount(_layout, tokenAddress, round, actionId, groupId);
+        return _layout.verifiedMemberCountByGroupId[tokenAddress][actionId][round][groupId];
     }
 
     function isRoundVerified(
@@ -572,7 +624,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 round,
         uint256 actionId
     ) external view returns (bool) {
-        return GroupActionVerify.isRoundVerified(_layout, tokenAddress, round, actionId);
+        return _layout.roundVerified[tokenAddress][actionId][round];
     }
 
     function verifier(
@@ -623,7 +675,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 actionId,
         uint256 verifierId
     ) external view returns (uint256) {
-        return GroupActionVerify.verifierStake(_layout, tokenAddress, actionId, verifierId);
+        return _layout.verifierStakeByVerifierId[tokenAddress][actionId][verifierId];
     }
 
     function totalVerifierStakeByRound(
@@ -631,7 +683,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 round
     ) external view returns (uint256 amount) {
         _checkJoinRound(round);
-        return _layout.totalVerifierStakeHistory[tokenAddress].value(round);
+        return GroupActionVerify.totalVerifierStakeByRound(_layout, tokenAddress, round);
     }
 
     function totalVerifierStakeByRoundByVerifierId(
@@ -640,7 +692,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 verifierId
     ) external view returns (uint256 amount) {
         _checkJoinRound(round);
-        return _layout.verifierStakeHistoryByVerifierId[tokenAddress][verifierId].value(round);
+        return GroupActionVerify.totalVerifierStakeByRoundByVerifierId(_layout, tokenAddress, round, verifierId);
     }
 
     function verifierApplication(
@@ -827,25 +879,25 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     }
 
     function activationStakeByActionId(address tokenAddress, uint256 actionId) external view returns (uint256) {
-        return GroupActionManager.activationStakeByActionId(_layout, tokenAddress, actionId);
+        return _layout.activationStakeByActionId[tokenAddress][actionId];
     }
 
     function totalActivationStake(address tokenAddress) external view returns (uint256) {
-        return GroupActionManager.totalActivationStake(_layout, tokenAddress);
+        return _layout.totalActivationStake[tokenAddress];
     }
 
     function totalActivationStakeByRound(address tokenAddress, uint256 round) external view returns (uint256) {
         _checkJoinRound(round);
-        return _layout.totalActivationStakeHistory[tokenAddress].value(round);
+        return GroupActionManager.totalActivationStakeByRound(_layout, tokenAddress, round);
     }
 
     function activationStakeByGroupIdByRound(address tokenAddress, uint256 round, uint256 groupId) external view returns (uint256) {
         _checkJoinRound(round);
-        return _layout.activationStakeHistoryByGroupId[tokenAddress][groupId].value(round);
+        return GroupActionManager.activationStakeByGroupIdByRound(_layout, tokenAddress, round, groupId);
     }
 
     function activationStakeByGroupId(address tokenAddress, uint256 groupId) external view returns (uint256) {
-        return GroupActionManager.activationStakeByGroupId(_layout, tokenAddress, groupId);
+        return _layout.activationStakeByGroupId[tokenAddress][groupId];
     }
 
     function tokenAddressesByGroupId(
@@ -886,7 +938,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 actionId
     ) external view returns (uint256 amount) {
         _checkJoinRound(round);
-        return _layout.joinedAmountByActionId[tokenAddress][actionId].value(round);
+        return GroupActionJoin.joinedAmountByActionId(_layout, tokenAddress, round, actionId);
     }
 
     function joinedAmountByMemberId(
@@ -896,7 +948,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 memberId
     ) external view returns (uint256 amount) {
         _checkJoinRound(round);
-        return _layout.memberAmountAt(tokenAddress, round, actionId, memberId);
+        return GroupActionJoin.joinedAmountByMemberId(_layout, tokenAddress, round, actionId, memberId);
     }
 
     function memberReward(
@@ -906,10 +958,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 memberId
     ) external view returns (uint256 pendingAmount, uint256 mintedAmount, MemberRewardStatus status) {
         return GroupActionRewards.memberReward(
-            _layout,
-            MINT_ADDRESS,
-            PHASE_ADDRESS,
-            GroupActionRewards.MemberRewardKey({tokenAddress: tokenAddress, round: round, actionId: actionId, memberId: memberId})
+            _layout, MINT_ADDRESS, PHASE_ADDRESS, tokenAddress, round, actionId, memberId
         );
     }
 
@@ -927,10 +976,9 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256[] calldata actionIds,
         uint256 memberId
     ) internal override returns (uint256[] memory mintAmounts) {
-        GroupActionRewards.MemberRewardBatch memory batch = GroupActionRewards.MemberRewardBatch({
-            tokenAddress: tokenAddress, memberId: memberId, rounds: rounds, actionIds: actionIds
-        });
-        return GroupActionRewards.mintMemberRewards(_layout, MINT_ADDRESS, PHASE_ADDRESS, batch);
+        return GroupActionRewards.mintMemberRewards(
+            _layout, MINT_ADDRESS, PHASE_ADDRESS, tokenAddress, rounds, actionIds, memberId
+        );
     }
 
     function _mintMemberReward(
@@ -940,10 +988,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 memberId
     ) internal override returns (uint256 mintAmount, uint256 burnAmount) {
         mintAmount = GroupActionRewards.mintMemberReward(
-            _layout,
-            MINT_ADDRESS,
-            PHASE_ADDRESS,
-            GroupActionRewards.MemberRewardKey({tokenAddress: tokenAddress, round: round, actionId: actionId, memberId: memberId})
+            _layout, MINT_ADDRESS, PHASE_ADDRESS, tokenAddress, round, actionId, memberId
         );
         burnAmount = 0;
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
+import {MAX_PROVIDER_LAYERS} from "./ProviderIncentives.sol";
 import {GroupActionStorage} from "./GroupActionStorage.sol";
 import {ActionRoundAxis} from "./ActionRoundAxis.sol";
 import {MemberOwner} from "./MemberOwner.sol";
@@ -29,12 +30,6 @@ library GroupActionManager {
     using RoundHistoryString for RoundHistoryString.History;
     using SafeERC20 for IERC20;
     using Uint256Set for Uint256Set.Storage;
-
-    struct GroupRewardScope {
-        address tokenAddress;
-        uint256 round;
-        uint256 groupId;
-    }
 
     modifier onlyGroupOwner(
         GroupActionStorage.Layout storage self,
@@ -70,6 +65,9 @@ library GroupActionManager {
         bytes calldata creationData
     ) external {
         GroupActionCreationParams memory data = abi.decode(creationData, (GroupActionCreationParams));
+        if (data.providerTraceDepth > MAX_PROVIDER_LAYERS) {
+            revert IGroupActionExecutorErrors.ProviderTraceDepthExceeded(data.providerTraceDepth, MAX_PROVIDER_LAYERS);
+        }
         if (data.joinTokenAddress == address(0)) {
             revert IGroupActionExecutorErrors.ZeroJoinTokenAddress();
         }
@@ -102,6 +100,7 @@ library GroupActionManager {
         self.activationMinGovRatioByActionId[tokenAddress][actionId] = data.activationMinGovRatio;
         self.requiredVerifierStakeByActionId[tokenAddress][actionId] = data.verifierStakeAmount;
         self.verifierPunishmentRatioByActionId[tokenAddress][actionId] = data.verifierPunishmentRatio;
+        self.providerTraceDepthByActionId[tokenAddress][actionId] = data.providerTraceDepth;
 
         self.createdRoundByActionId[tokenAddress][actionId] = IPhase(protocol.phaseAddress).currentPhase();
 
@@ -272,7 +271,7 @@ library GroupActionManager {
         address tokenAddress,
         uint256 actionId,
         uint256 groupId
-    ) external view returns (bool) {
+    ) internal view returns (bool) {
         return self.groupState[tokenAddress][actionId][groupId].active;
     }
 
@@ -285,27 +284,21 @@ library GroupActionManager {
         return _maxJoinAmount(self, protocol, tokenAddress, actionId);
     }
 
-    function activationStakeByActionId(
+    function totalActivationStakeByRound(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
-        uint256 actionId
+        uint256 round
     ) external view returns (uint256) {
-        return self.activationStakeByActionId[tokenAddress][actionId];
+        return self.totalActivationStakeHistory[tokenAddress].value(round);
     }
 
-    function totalActivationStake(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress
-    ) external view returns (uint256) {
-        return self.totalActivationStake[tokenAddress];
-    }
-
-    function activationStakeByGroupId(
+    function activationStakeByGroupIdByRound(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
+        uint256 round,
         uint256 groupId
     ) external view returns (uint256) {
-        return self.activationStakeByGroupId[tokenAddress][groupId];
+        return self.activationStakeHistoryByGroupId[tokenAddress][groupId].value(round);
     }
 
     function tokenAddressesByGroupId(
@@ -343,7 +336,7 @@ library GroupActionManager {
         GroupActionStorage.Layout storage self,
         address tokenAddress,
         uint256 memberId
-    ) external view returns (bool) {
+    ) internal view returns (bool) {
         return self.actionIdsByGroupId[tokenAddress][memberId].count() != 0;
     }
 
@@ -473,6 +466,7 @@ library GroupActionManager {
             activationMinGovRatio: self.activationMinGovRatioByActionId[tokenAddress][actionId],
             verifierStakeAmount: self.requiredVerifierStakeByActionId[tokenAddress][actionId],
             verifierPunishmentRatio: self.verifierPunishmentRatioByActionId[tokenAddress][actionId],
+            providerTraceDepth: self.providerTraceDepthByActionId[tokenAddress][actionId],
             verificationKeys: self.verificationKeysByActionId[tokenAddress][actionId],
             verificationDescriptions: self.verificationDescriptionsByActionId[tokenAddress][actionId]
         });

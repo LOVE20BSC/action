@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
+import {MAX_PROVIDER_LAYERS} from "./ProviderIncentives.sol";
 import {GroupConfig} from "./interfaces/IGroupActionManager.sol";
 import {ParticipationIndexes} from "./ParticipationIndexes.sol";
 import {AddressSet} from "@libs/AddressSet.sol";
@@ -45,7 +46,21 @@ library GroupActionStorage {
     }
 
     struct ProviderScores {
-        mapping(uint256 => uint256) scoreByProviderId;
+        // layer => provider id => score, including the group owner's fallback score.
+        mapping(uint256 => mapping(uint256 => uint256)) scoreByProviderIdAtLayer;
+        // One positive-score entry per Provider across all configured layers.
+        mapping(uint256 => bool) providerRecorded;
+    }
+
+    struct ProviderActionRewardStats {
+        uint256 processedActionCount;
+        uint256[MAX_PROVIDER_LAYERS] rewardsByLayer;
+    }
+
+    struct GroupActionRewardStats {
+        uint256 processedActionCount;
+        uint256 rewardAmount;
+        mapping(uint256 => ProviderActionRewardStats) byProviderId;
     }
 
     struct Layout {
@@ -214,12 +229,12 @@ library GroupActionStorage {
         mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => ProviderScores)))) providerScoresByGroupId;
         // tokenAddress => round => groupId => actions for which the group finished verification with a positive score
         mapping(address => mapping(uint256 => mapping(uint256 => uint256[]))) verifiedActionIdsByGroupId;
-        // tokenAddress => round => providerId => other groups with positive Provider scores
+        // tokenAddress => round => providerId => other groups with positive direct or indirect Provider scores
         mapping(address => mapping(uint256 => mapping(uint256 => uint256[]))) providerGroupIdsByProviderId;
-        // tokenAddress => round => providerId => groupId => actions with positive external Provider scores
+        // tokenAddress => round => providerId => groupId => actions with positive direct or indirect Provider scores
         mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256[]))))
             providerActionIdsByGroupIdByProviderId;
-        // tokenAddress => round => actionId => groupId => positive-score provider ids
+        // tokenAddress => round => actionId => groupId => positive-score Provider ids across layers
         mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256[]))))
             providerIdsByGroupIdByActionId;
         // tokenAddress => providerId => group ids with outstanding quota grants
@@ -234,6 +249,11 @@ library GroupActionStorage {
         mapping(address => mapping(uint256 => RoundHistoryUint256.History)) verifierStakeHistoryByVerifierId;
 
         ParticipationIndexes.Storage participationIndexes;
+
+        // tokenAddress => actionId => configured number of Provider trace layers.
+        mapping(address => mapping(uint256 => uint256)) providerTraceDepthByActionId;
+        // tokenAddress => round => groupId => reward stats for the processed actions in a closed round.
+        mapping(address => mapping(uint256 => mapping(uint256 => GroupActionRewardStats))) groupActionRewardStats;
     }
 
     function generatedActionRewardByGroupId(
@@ -244,42 +264,20 @@ library GroupActionStorage {
         uint256 groupId
     ) internal view returns (uint256) {
         uint256 groupFinalScore = self.finalScoreByGroupId[tokenAddress][actionId][round][groupId];
-        if (groupFinalScore == 0) return 0;
-
-        uint256 proposalReward = self.generatedActionReward[tokenAddress][actionId][round];
-        if (proposalReward == 0) return 0;
-
-        return Math.mulDiv(proposalReward, groupFinalScore, self.totalActionFinalScore[tokenAddress][actionId][round]);
+        return generatedActionRewardFromScore(self, tokenAddress, round, actionId, groupFinalScore);
     }
 
-    function generatedActionRewardByGroupIdByProviderId(
+    function generatedActionRewardFromScore(
         Layout storage self,
         address tokenAddress,
         uint256 round,
         uint256 actionId,
-        uint256 groupId,
-        uint256 providerId
+        uint256 score
     ) internal view returns (uint256) {
+        if (score == 0) return 0;
         uint256 actionReward = self.generatedActionReward[tokenAddress][actionId][round];
         if (actionReward == 0) return 0;
-        uint256 providerScore = self.providerScoresByGroupId[tokenAddress][actionId][round][groupId]
-            .scoreByProviderId[providerId];
-        return Math.mulDiv(actionReward, providerScore, self.totalActionFinalScore[tokenAddress][actionId][round]);
-    }
-
-    function totalGeneratedActionRewardByGroupIdByProviderId(
-        Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 groupId,
-        uint256 providerId,
-        uint256[] storage actionIds
-    ) internal view returns (uint256 attributedRewardAmount) {
-        for (uint256 i = 0; i < actionIds.length; ++i) {
-            attributedRewardAmount += generatedActionRewardByGroupIdByProviderId(
-                self, tokenAddress, round, actionIds[i], groupId, providerId
-            );
-        }
+        return Math.mulDiv(actionReward, score, self.totalActionFinalScore[tokenAddress][actionId][round]);
     }
 
     function memberAmountAt(

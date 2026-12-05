@@ -4,6 +4,7 @@ pragma solidity =0.8.37;
 import {ExecutorCoreIntegrationFixture} from "./ExecutorCoreIntegration.t.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
+import {MAX_PROVIDER_LAYERS} from "../../src/ProviderIncentives.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {GroupServiceCreationParams} from "../../src/interfaces/IGroupServiceExecutor.sol";
 import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
@@ -53,8 +54,9 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         _advancePhase();
         _setRecipient();
         _score(actionC, OWNER_ID, OWNER_SCORE_C);
+        uint256 pendingWeight = group.totalGeneratedActionRewardByGroupId(address(token), round, OWNER_ID);
         require(
-            group.totalGeneratedActionRewardByGroupId(address(token), round, OWNER_ID) == 0,
+            pendingWeight == 0,
             "action weight awaits verification of every group"
         );
         _score(actionC, VERIFIER_ID, 100 - OWNER_SCORE_C);
@@ -159,6 +161,7 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
             activationMinGovRatio: 0,
             verifierStakeAmount: 0,
             verifierPunishmentRatio: 9e17,
+            providerTraceDepth: 2,
             verificationKeys: new string[](0),
             verificationDescriptions: new string[](0)
         }));
@@ -166,7 +169,7 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         actionB = _submitActionProposal(VERIFIER_ID, "Source B", address(group), groupData);
         actionC = _submitActionProposal(_newProposer("Carol"), "Source C", address(group), groupData);
 
-        GroupServiceCreationParams memory params = GroupServiceCreationParams(address(token), 0, 5e17, 0);
+        GroupServiceCreationParams memory params = GroupServiceCreationParams(address(token), 0, 5e17, new uint256[](0));
         bytes memory serviceData = abi.encode(params);
         serviceActionId =
             _submitActionProposal(_newProposer("David"), "Service A", address(service), serviceData);
@@ -246,12 +249,13 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
     }
 
     function _assertGroupWeight() private view {
-        require(
-            group.totalGeneratedActionRewardByGroupId(address(token), round, OWNER_ID) == expectedWeight,
-            "only this group's verified shares counted once"
-        );
+        uint256 groupReward = group.totalGeneratedActionRewardByGroupId(address(token), round, OWNER_ID);
+        uint256[] memory ownerRewards =
+            group.totalProviderGeneratedActionRewardsByGroupId(address(token), round, OWNER_ID, OWNER_ID);
+        require(groupReward == expectedWeight, "only this group's verified shares counted once");
+        require(ownerRewards.length == MAX_PROVIDER_LAYERS && ownerRewards[0] == expectedWeight, "owner layer total");
         uint256 ownerProviderReward =
-            group.totalGeneratedActionRewardByGroupIdByProviderId(address(token), round, OWNER_ID, OWNER_ID);
+            group.totalProviderGeneratedActionRewardByGroupIdByLayer(address(token), round, OWNER_ID, OWNER_ID, 0);
         require(ownerProviderReward == expectedWeight, "all scores attributed to owner");
     }
 

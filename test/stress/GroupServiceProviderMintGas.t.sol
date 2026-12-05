@@ -69,12 +69,12 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
 
     function _createActions() private {
         bytes memory groupData = abi.encode(
-            GroupActionCreationParams(address(token), 0, 1e18, 0, 0, 0.9e18, new string[](0), new string[](0))
+            GroupActionCreationParams(address(token), 0, 1e18, 0, 0, 0.9e18, 1, new string[](0), new string[](0))
         );
         sourceAction =
             _submitActionProposal(OWNER_ID, "One source", address(group), groupData);
         bytes memory serviceData =
-            abi.encode(GroupServiceCreationParams(address(token), 0, 0.5e18, 0.5e18));
+            abi.encode(GroupServiceCreationParams(address(token), 0, 0.5e18, _single(0.5e18)));
         serviceAction = _submitActionProposal(
             TARGET_PROVIDER_ID, "One service", address(service), serviceData
         );
@@ -94,16 +94,16 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
 
         {
             (uint256 targetScore, uint256 groupScore) =
-                group.providerScore(address(token), round, sourceAction, OWNER_ID, TARGET_PROVIDER_ID);
+                group.providerScoreAtLayer(address(token), round, sourceAction, OWNER_ID, TARGET_PROVIDER_ID, 0);
             (uint256 ownerScore, uint256 ownerGroupScore) =
-                group.providerScore(address(token), round, sourceAction, OWNER_ID, OWNER_ID);
+                group.providerScoreAtLayer(address(token), round, sourceAction, OWNER_ID, OWNER_ID, 0);
             require(groupScore == 100_000 && ownerGroupScore == groupScore, "group score held constant");
             require(ownerScore == 48_000 && targetScore == 20_000, "Provider scores held constant");
         }
         if (distinctProviders) {
             for (uint256 i; i < count; ++i) {
                 (uint256 score,) =
-                    group.providerScore(address(token), round, sourceAction, OWNER_ID, extraProviders[i]);
+                    group.providerScoreAtLayer(address(token), round, sourceAction, OWNER_ID, extraProviders[i], 0);
                 require(score == 2_000, "each extra Provider has a score");
             }
         }

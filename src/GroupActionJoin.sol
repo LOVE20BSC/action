@@ -299,6 +299,25 @@ library GroupActionJoin {
         return self.joinedAmountByGroupId[tokenAddress][actionId][groupId].value(round);
     }
 
+    function joinedAmountByMemberId(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 memberId
+    ) external view returns (uint256) {
+        return GroupActionStorage.memberAmountAt(self, tokenAddress, round, actionId, memberId);
+    }
+
+    function joinedAmountByActionId(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId
+    ) external view returns (uint256) {
+        return self.joinedAmountByActionId[tokenAddress][actionId].value(round);
+    }
+
     function groupIdsByRound(
         GroupActionStorage.Layout storage self,
         address tokenAddress,

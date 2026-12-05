@@ -25,11 +25,11 @@ contract GroupActionEventsTest is
         vm.recordLogs();
         _createAction(ACTION_2);
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
-        require(logs.length == 1, "single creation event");
+        require(logs.length == 1, "one creation event");
         require(logs[0].emitter == address(executor), "emitter is the executor");
         require(
             logs[0].topics[0]
-                == keccak256("GroupActionCreated(address,uint256,address,uint256,uint256,uint256,uint256,uint256,string[],string[])"),
+                == keccak256("GroupActionCreated(address,uint256,address,uint256,uint256,uint256,uint256,uint256,uint256,string[],string[])"),
             "creation signature"
         );
         require(logs[0].topics[1] == bytes32(uint256(uint160(address(token)))), "token topic");
@@ -41,15 +41,17 @@ contract GroupActionEventsTest is
             uint256 activationMinGovRatio,
             uint256 verifierStakeAmount,
             uint256 verifierPunishmentRatio,
+            uint256 providerTraceDepth,
             string[] memory keys,
             string[] memory descriptions
-        ) = abi.decode(logs[0].data, (address, uint256, uint256, uint256, uint256, uint256, string[], string[]));
+        ) = abi.decode(logs[0].data, (address, uint256, uint256, uint256, uint256, uint256, uint256, string[], string[]));
         require(joinTokenAddress == address(joinToken), "join token");
         require(activationStakeAmount == ACTIVATION_STAKE, "activation stake");
         require(maxJoinAmountRatio == PRECISION, "max join ratio");
         require(activationMinGovRatio == 0, "activation min gov ratio");
         require(verifierStakeAmount == VERIFIER_STAKE, "verifier stake");
         require(verifierPunishmentRatio == 9e17, "verifier punishment ratio");
+        require(providerTraceDepth == 2, "default provider trace depth");
         require(keys.length == 0 && descriptions.length == 0, "empty schema");
     }
 
@@ -69,6 +71,7 @@ contract GroupActionEventsTest is
             activationMinGovRatio: 0,
             verifierStakeAmount: VERIFIER_STAKE,
             verifierPunishmentRatio: 9e17,
+            providerTraceDepth: 2,
             verificationKeys: keys,
             verificationDescriptions: descriptions
         });
@@ -784,6 +787,7 @@ contract GroupActionEventsTest is
             activationMinGovRatio: 0,
             verifierStakeAmount: VERIFIER_STAKE,
             verifierPunishmentRatio: 9e17,
+            providerTraceDepth: 2,
             verificationKeys: keys,
             verificationDescriptions: descriptions
         });

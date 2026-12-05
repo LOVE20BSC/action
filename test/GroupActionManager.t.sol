@@ -2,6 +2,7 @@
 pragma solidity =0.8.37;
 
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
+import {MAX_PROVIDER_LAYERS} from "../src/ProviderIncentives.sol";
 import {GroupActionCreationParams, IGroupActionExecutorErrors} from "../src/interfaces/IGroupActionExecutor.sol";
 import {IGroupActionManagerErrors} from "../src/interfaces/IGroupActionManager.sol";
 import {GroupConfig} from "../src/interfaces/IGroupActionManager.sol";
@@ -341,6 +342,28 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidVerifierPunishmentRatio.selector, PRECISION + 1));
         executor.onProposalCreated(address(token), 24, abi.encode(params));
+    }
+
+    function testProviderTraceDepthSupportsZeroThroughTheLayerLimit() external {
+        require(executor.providerTraceDepth(address(token), ACTION_ID) == 2, "fixture trace depth");
+        require(executor.MAX_PROVIDER_LAYERS() == MAX_PROVIDER_LAYERS, "shared layer limit");
+        _createActionWith(ACTION_2, _targetDataWithTraceDepth(MAX_PROVIDER_LAYERS));
+        require(executor.providerTraceDepth(address(token), ACTION_2) == MAX_PROVIDER_LAYERS, "layer limit is accepted");
+        _createActionWith(ACTION_2 + 1, _targetDataWithTraceDepth(0));
+        require(executor.providerTraceDepth(address(token), ACTION_2 + 1) == 0, "zero layers are supported");
+        (uint256 depth, uint256[] memory rewards) =
+            executor.providerGeneratedActionRewardsByGroupId(address(token), CREATION_PHASE, ACTION_2 + 1, GROUP_ID, GROUP_ID);
+        require(depth == 0 && rewards.length == MAX_PROVIDER_LAYERS, "reward array spans the protocol layer range");
+        for (uint256 layer; layer < rewards.length; ++layer) {
+            require(rewards[layer] == 0, "action without generated reward has zero attribution at every layer");
+        }
+        vm.prank(address(submit));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IGroupActionExecutorErrors.ProviderTraceDepthExceeded.selector, MAX_PROVIDER_LAYERS + 1, MAX_PROVIDER_LAYERS
+            )
+        );
+        executor.onProposalCreated(address(token), ACTION_2 + 2, _targetDataWithTraceDepth(MAX_PROVIDER_LAYERS + 1));
     }
 
     function testOnProposalCreatedReverts() external {

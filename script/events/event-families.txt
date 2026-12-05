@@ -17,6 +17,7 @@ ProviderQuotaAdded action.quota
 ProviderQuotaRemoved action.quota
 ProviderQuotaRestored action.quota
 OriginScoresSubmitted action.verification
+GroupActionRewardStatsPrepared action.verification
 VerifierApplicationSubmitted action.verification
 VerifierApplicationDescriptionUpdated action.verification
 VerifierApplicationPunished action.verification

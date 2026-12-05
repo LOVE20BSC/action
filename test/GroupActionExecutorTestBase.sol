@@ -138,6 +138,12 @@ abstract contract GroupActionExecutorTestBase {
         return abi.encode(_groupCreationParams());
     }
 
+    function _targetDataWithTraceDepth(uint256 providerTraceDepth) internal view returns (bytes memory) {
+        GroupActionCreationParams memory params = _groupCreationParams();
+        params.providerTraceDepth = providerTraceDepth;
+        return abi.encode(params);
+    }
+
     function _groupCreationParams() internal view returns (GroupActionCreationParams memory) {
         return GroupActionCreationParams({
             joinTokenAddress: address(joinToken),
@@ -146,6 +152,7 @@ abstract contract GroupActionExecutorTestBase {
             activationMinGovRatio: 0,
             verifierStakeAmount: VERIFIER_STAKE,
             verifierPunishmentRatio: 9e17,
+            providerTraceDepth: 2,
             verificationKeys: new string[](0),
             verificationDescriptions: new string[](0)
         });
@@ -165,6 +172,7 @@ abstract contract GroupActionExecutorTestBase {
             activationMinGovRatio: minGovRatio,
             verifierStakeAmount: verifierStake,
             verifierPunishmentRatio: 9e17,
+            providerTraceDepth: 2,
             verificationKeys: new string[](0),
             verificationDescriptions: new string[](0)
         }));

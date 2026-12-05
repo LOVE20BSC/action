@@ -4,10 +4,25 @@ pragma solidity =0.8.37;
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupServiceExecutor, IGroupServiceExecutorErrors} from "../src/interfaces/IGroupServiceExecutor.sol";
 import {GroupServiceStorage} from "../src/GroupServiceStorage.sol";
+import {MAX_PROVIDER_LAYERS} from "../src/ProviderIncentives.sol";
 import {MockGroupServiceToken} from "./mocks/GroupServiceMocks.sol";
 import {GroupServiceTestBase} from "./GroupServiceTestBase.sol";
 
 contract GroupServiceConstructorTest is GroupServiceTestBase {
+    function testSubmitCreationPayloadStoresOrderedProviderRatios() external {
+        uint256[] memory ratios = _ratios(PRECISION / 5, 0, PRECISION / 10);
+        // Encode one dynamic tuple: outer offset, four fields, then the array tail.
+        bytes memory creationData = abi.encode(
+            uint256(32), address(token), uint256(0), PRECISION / 2, uint256(128), ratios.length, ratios[0], ratios[1], ratios[2]
+        );
+
+        vm.prank(address(submit));
+        executor.onProposalCreated(address(token), SERVICE_ACTION_ID, creationData);
+
+        uint256[] memory stored = executor.providerIncentiveRatios(address(token), SERVICE_ACTION_ID);
+        require(keccak256(abi.encode(stored)) == keccak256(abi.encode(ratios)), "ratio positions are preserved");
+    }
+
     function testConstructorStoresAddressesAndDerivesDependencies() external view {
         require(executor.MINT_ADDRESS() == address(mint), "mint stored");
         require(executor.SUBMIT_ADDRESS() == address(submit), "submit derived");
@@ -77,8 +92,8 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
             "verifier ratio bound"
         );
         require(
-            executor.providerIncentiveRatio(address(token), SERVICE_ACTION_ID) == 0,
-            "Provider ratio defaults to the creation parameter"
+            executor.providerIncentiveRatios(address(token), SERVICE_ACTION_ID).length == 0,
+            "empty Provider configuration is stored"
         );
 
     }
@@ -183,8 +198,8 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
             "original verifier ratio retained"
         );
         require(
-            executor.providerIncentiveRatio(address(token), SERVICE_ACTION_ID) == 0,
-            "original Provider ratio retained"
+            executor.providerIncentiveRatios(address(token), SERVICE_ACTION_ID).length == 0,
+            "original Provider configuration retained"
         );
     }
 
@@ -220,45 +235,81 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
         );
     }
 
-    function testOnProposalCreatedStoresProviderIncentiveRatio() external {
-        uint256 providerIncentiveRatio = PRECISION / 5;
-        bytes memory creationData = abi.encode(address(token), 0, PRECISION / 2, providerIncentiveRatio);
-
-        vm.prank(address(submit));
-        executor.onProposalCreated(address(token), SERVICE_ACTION_ID, creationData);
-
-        (bool success, bytes memory returnData) = address(executor).staticcall(
-            abi.encodeWithSignature("providerIncentiveRatio(address,uint256)", address(token), SERVICE_ACTION_ID)
+    function testProviderRatioRejectsAValueAbovePrecisionAtAnyLayer() external {
+        _expectCreateRevert(
+            address(token),
+            _serviceTargetData(address(token), 0, PRECISION / 2, _ratios(PRECISION + 1)),
+            abi.encodeWithSelector(IGroupServiceExecutorErrors.ProviderIncentiveRatioExceeded.selector, 0, PRECISION + 1, PRECISION)
         );
-        require(success, "service action exposes its fixed Provider ratio");
-        require(abi.decode(returnData, (uint256)) == providerIncentiveRatio, "creation ratio is stored");
+        _expectCreateRevert(
+            address(token),
+            _serviceTargetData(address(token), 0, PRECISION / 2, _ratios(PRECISION / 3, type(uint256).max)),
+            abi.encodeWithSelector(
+                IGroupServiceExecutorErrors.ProviderIncentiveRatioExceeded.selector, 1, type(uint256).max, PRECISION
+            )
+        );
     }
 
-    function testOnProposalCreatedRejectsProviderRatioAboveOneHundredPercent() external {
-        bytes memory creationData = abi.encode(address(token), 0, PRECISION / 2, PRECISION + 1);
-        vm.expectRevert(abi.encodeWithSignature("InvalidProviderIncentiveRatio(uint256)", PRECISION + 1));
-        vm.prank(address(submit));
-        executor.onProposalCreated(address(token), SERVICE_ACTION_ID, creationData);
+    function testProviderRatiosCanAllocateTheWholeOwnerBudget() external {
+        uint256[] memory ratios = _ratios(PRECISION / 5, PRECISION - PRECISION / 5);
+        _createServiceActionOn(address(token), address(token), SERVICE_ACTION_ID, 0, PRECISION / 2, ratios);
+        uint256[] memory stored = executor.providerIncentiveRatios(address(token), SERVICE_ACTION_ID);
+        require(stored.length == 2 && stored[0] == ratios[0] && stored[1] == ratios[1], "full budget allocated");
     }
 
-    function testOnProposalCreatedAcceptsZeroAndFullProviderRatios() external {
+    function testProviderRatioArraySupportsZeroAndTheLayerLimit() external {
+        require(executor.MAX_PROVIDER_LAYERS() == MAX_PROVIDER_LAYERS, "shared layer limit");
+        uint256[] memory emptyRatios = new uint256[](0);
         vm.prank(address(submit));
         executor.onProposalCreated(
-            address(token), SERVICE_ACTION_ID, abi.encode(address(token), 0, PRECISION / 2, 0)
+            address(token), SERVICE_ACTION_ID, _serviceTargetData(address(token), 0, PRECISION / 2, emptyRatios)
         );
+        require(executor.providerIncentiveRatios(address(token), SERVICE_ACTION_ID).length == 0, "empty configuration");
+
+        uint256[] memory ratios = new uint256[](MAX_PROVIDER_LAYERS);
+        uint256 ratio = PRECISION / MAX_PROVIDER_LAYERS;
+        for (uint256 i = 0; i < ratios.length; ++i) ratios[i] = ratio;
         vm.prank(address(submit));
         executor.onProposalCreated(
-            address(token), SERVICE_ACTION_ID + 1, abi.encode(address(token), 0, PRECISION / 2, PRECISION)
+            address(token), SERVICE_ACTION_ID + 1, _serviceTargetData(address(token), 0, PRECISION / 2, ratios)
+        );
+        uint256[] memory storedRatios = executor.providerIncentiveRatios(address(token), SERVICE_ACTION_ID + 1);
+        require(storedRatios.length == MAX_PROVIDER_LAYERS, "maximum configuration stored");
+        for (uint256 i = 0; i < storedRatios.length; ++i) {
+            require(storedRatios[i] == ratio, "ratio stored by layer");
+        }
+    }
+
+    function testProviderRatioArrayRejectsMoreThanTheLayerLimitAndCombinedBudgetOverflow() external {
+        uint256[] memory tooManyRatios = new uint256[](MAX_PROVIDER_LAYERS + 1);
+        _expectCreateRevert(
+            address(token),
+            _serviceTargetData(address(token), 0, PRECISION / 2, tooManyRatios),
+            abi.encodeWithSelector(
+                IGroupServiceExecutorErrors.TooManyProviderIncentiveRatios.selector, tooManyRatios.length, MAX_PROVIDER_LAYERS
+            )
         );
 
-        (bool zeroSuccess, bytes memory zeroData) = address(executor).staticcall(
-            abi.encodeWithSignature("providerIncentiveRatio(address,uint256)", address(token), SERVICE_ACTION_ID)
+        uint256[] memory ratios = new uint256[](3);
+        ratios[0] = PRECISION / 2;
+        ratios[1] = PRECISION / 3;
+        ratios[2] = PRECISION / 4;
+        _expectCreateRevert(
+            address(token),
+            _serviceTargetData(address(token), 0, PRECISION / 2, ratios),
+            abi.encodeWithSelector(
+                IGroupServiceExecutorErrors.TotalProviderIncentiveRatioExceeded.selector, PRECISION + PRECISION / 12, PRECISION
+            )
         );
-        (bool fullSuccess, bytes memory fullData) = address(executor).staticcall(
-            abi.encodeWithSignature("providerIncentiveRatio(address,uint256)", address(token), SERVICE_ACTION_ID + 1)
-        );
-        require(zeroSuccess && abi.decode(zeroData, (uint256)) == 0, "zero market ratio is valid");
-        require(fullSuccess && abi.decode(fullData, (uint256)) == PRECISION, "full market ratio is valid");
+    }
+
+    function testProviderRatiosAllowAZeroOrFullSingleLayer() external {
+        _createServiceAction(SERVICE_ACTION_ID, 0, PRECISION / 2, 0);
+        _createServiceAction(SERVICE_ACTION_ID + 1, 0, PRECISION / 2, PRECISION);
+        uint256[] memory zeroRatio = executor.providerIncentiveRatios(address(token), SERVICE_ACTION_ID);
+        uint256[] memory fullRatio = executor.providerIncentiveRatios(address(token), SERVICE_ACTION_ID + 1);
+        require(zeroRatio.length == 1 && zeroRatio[0] == 0, "zero ratio is valid");
+        require(fullRatio.length == 1 && fullRatio[0] == PRECISION, "full ratio is valid");
     }
 
     function testOnProposalCreatedAcceptsDirectParentToken() external {
@@ -278,22 +329,18 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
     }
 
     function testOnProposalCreatedRejectsInvalidCreationData() external {
+        _expectCreateRevert(
+            address(token),
+            new bytes(191),
+            abi.encodeWithSelector(IGroupServiceExecutorErrors.InvalidCreationDataLength.selector, 191, 192)
+        );
+
         uint256 invalidTokenWord = (uint256(1) << 160) | uint160(address(token));
-        _expectCreateRevert(
-            address(token),
-            new bytes(127),
-            abi.encodeWithSelector(IGroupServiceExecutorErrors.InvalidCreationDataLength.selector, 127, 128)
-        );
-        _expectCreateRevert(
-            address(token),
-            new bytes(129),
-            abi.encodeWithSelector(IGroupServiceExecutorErrors.InvalidCreationDataLength.selector, 129, 128)
-        );
-        _expectCreateRevert(
-            address(token),
-            abi.encode(invalidTokenWord, 0, PRECISION - 1, 0),
-            abi.encodeWithSelector(IGroupServiceExecutorErrors.InvalidCreationDataEncoding.selector)
-        );
+        bytes memory malformedTuple = abi.encode(uint256(32), invalidTokenWord, 0, PRECISION / 2, uint256(128), 0);
+        vm.prank(address(submit));
+        vm.expectRevert();
+        executor.onProposalCreated(address(token), SERVICE_ACTION_ID, malformedTuple);
+
         _expectCreateRevert(
             address(token),
             _serviceTargetData(address(0), 0, PRECISION),
@@ -313,11 +360,6 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
             address(token),
             _serviceTargetData(address(token), 0, 0),
             abi.encodeWithSelector(IGroupServiceExecutorErrors.InvalidRatioForPublicVerifier.selector, 0)
-        );
-        _expectCreateRevert(
-            address(token),
-            _serviceTargetData(address(token), 0, PRECISION - 1, PRECISION + 1),
-            abi.encodeWithSelector(IGroupServiceExecutorErrors.InvalidProviderIncentiveRatio.selector, PRECISION + 1)
         );
     }
 

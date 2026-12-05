@@ -33,8 +33,8 @@ library GroupServiceStorage {
         mapping(address => mapping(uint256 => uint256)) govRatioMultiplierByActionId;
         // serviceTokenAddress => serviceActionId => ratio for the public verifier (1e18 precision)
         mapping(address => mapping(uint256 => uint256)) publicVerifierRatioByActionId;
-        // serviceTokenAddress => serviceActionId => fixed Provider ratio (1e18 precision)
-        mapping(address => mapping(uint256 => uint256)) providerIncentiveRatioByActionId;
+        // serviceTokenAddress => serviceActionId => Provider ratios in layer order (1e18 precision)
+        mapping(address => mapping(uint256 => uint256[])) providerIncentiveRatiosByActionId;
         // serviceTokenAddress => serviceActionId => creation vote round
         mapping(address => mapping(uint256 => uint256)) createdRoundByActionId;
         // serviceTokenAddress => serviceActionId => round => memberId => settled verifier reward

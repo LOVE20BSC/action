@@ -16,6 +16,7 @@ struct GroupActionCreationParams {
     uint256 activationMinGovRatio;
     uint256 verifierStakeAmount;
     uint256 verifierPunishmentRatio;
+    uint256 providerTraceDepth;
     string[] verificationKeys;
     string[] verificationDescriptions;
 }
@@ -30,8 +31,17 @@ interface IGroupActionExecutorEvents {
         uint256 activationMinGovRatio,
         uint256 verifierStakeAmount,
         uint256 verifierPunishmentRatio,
+        uint256 providerTraceDepth,
         string[] verificationKeys,
         string[] verificationDescriptions
+    );
+    event GroupActionRewardStatsPrepared(
+        address indexed tokenAddress,
+        uint256 indexed groupId,
+        uint256 indexed round,
+        uint256 providerId,
+        uint256 processedActionCount,
+        uint256 totalActionCount
     );
 }
 
@@ -41,6 +51,10 @@ interface IGroupActionExecutorErrors {
     error InvalidMaxJoinAmountRatio(uint256 value);
     error InvalidActivationMinGovRatio(uint256 value);
     error InvalidVerifierPunishmentRatio(uint256 value);
+    error ProviderTraceDepthExceeded(
+        uint256 traceDepth,
+        uint256 maxTraceDepth
+    );
     error InvalidGroupActionCreationData(uint256 length);
     error InvalidVoteDataLength(
         uint256 length,
@@ -77,6 +91,10 @@ interface IGroupActionExecutor is
 
     function verifierPunishmentRatio(address tokenAddress, uint256 actionId) external view returns (uint256);
 
+    function MAX_PROVIDER_LAYERS() external view returns (uint256);
+
+    function providerTraceDepth(address tokenAddress, uint256 actionId) external view returns (uint256);
+
     function currentVerifyRound() external view returns (uint256);
 
     function generatedActionRewardByGroupId(
@@ -92,13 +110,31 @@ interface IGroupActionExecutor is
         uint256 actionId
     ) external view returns (uint256);
 
-    function generatedActionRewardByGroupIdByProviderId(
+    function providerGeneratedActionRewardsByGroupId(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 groupId,
         uint256 providerId
+    ) external view returns (uint256 traceDepth, uint256[] memory rewardsByLayer);
+
+    function providerGeneratedActionRewardByGroupIdByLayer(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 providerId,
+        uint256 layer
     ) external view returns (uint256 attributedRewardAmount);
+
+    function providerGeneratedActionRewardsByGroupIdByLayers(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 providerId,
+        uint256[] calldata layers
+    ) external view returns (uint256[] memory rewardAmounts);
 
     function totalGeneratedActionReward(
         address tokenAddress,
@@ -111,17 +147,43 @@ interface IGroupActionExecutor is
         uint256 groupId
     ) external view returns (uint256 rewardAmount);
 
-    function totalGeneratedActionRewardByGroupIdByProviderId(
+    function totalProviderGeneratedActionRewardsByGroupId(
         address tokenAddress,
         uint256 round,
         uint256 groupId,
         uint256 providerId
+    ) external view returns (uint256[] memory rewardsByLayer);
+
+    function totalProviderGeneratedActionRewardByGroupIdByLayer(
+        address tokenAddress,
+        uint256 round,
+        uint256 groupId,
+        uint256 providerId,
+        uint256 layer
     ) external view returns (uint256 attributedRewardAmount);
 
-    function totalGeneratedActionRewardByProviderId(address tokenAddress, uint256 round, uint256 providerId)
-        external
-        view
-        returns (uint256 attributedRewardAmount);
+    function totalProviderGeneratedActionRewardsByGroupIdByLayers(
+        address tokenAddress,
+        uint256 round,
+        uint256 groupId,
+        uint256 providerId,
+        uint256[] calldata layers
+    ) external view returns (uint256[] memory rewardAmounts);
+
+    function prepareGeneratedGroupActionRewardStats(
+        address tokenAddress,
+        uint256 round,
+        uint256 groupId,
+        uint256 providerId,
+        uint256 maxActions
+    ) external returns (uint256 processedActionCount, uint256 totalActionCount);
+
+    function totalGeneratedActionRewardByProviderIdByLayer(
+        address tokenAddress,
+        uint256 round,
+        uint256 providerId,
+        uint256 layer
+    ) external view returns (uint256 attributedRewardAmount);
 
     function totalGeneratedActionRewardByVerifierId(
         address tokenAddress,

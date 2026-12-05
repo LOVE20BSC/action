@@ -3,7 +3,10 @@ pragma solidity =0.8.37;
 
 import {GroupServiceExecutor} from "../src/GroupServiceExecutor.sol";
 import {MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
-import {GroupServiceCreationParams, MemberRewardSummary} from "../src/interfaces/IGroupServiceExecutor.sol";
+import {
+    GroupServiceCreationParams,
+    MemberRewardSummary
+} from "../src/interfaces/IGroupServiceExecutor.sol";
 import {ProposalRewardStatus} from "@core/interfaces/IMint.sol";
 
 struct TestServiceRewardDetails {
@@ -153,6 +156,9 @@ abstract contract GroupServiceTestBase {
         if (memberId == GROUP_ID) return GROUP_OWNER;
         if (memberId == VERIFIER_ID) return VERIFIER;
         if (memberId == GROUP_OWNER_B_ID) return GROUP_OWNER_B;
+        if (memberId == 8) return address(0x1008);
+        if (memberId == 9) return address(0x1009);
+        if (memberId == 10) return address(0x1010);
         revert("unknown member");
     }
 
@@ -172,6 +178,21 @@ abstract contract GroupServiceTestBase {
         out[0] = a;
         out[1] = b;
         out[2] = c;
+    }
+
+    function _ids(uint256 a, uint256 b, uint256 c, uint256 d, uint256 e, uint256 f, uint256 g)
+        internal
+        pure
+        returns (uint256[] memory out)
+    {
+        out = new uint256[](7);
+        out[0] = a;
+        out[1] = b;
+        out[2] = c;
+        out[3] = d;
+        out[4] = e;
+        out[5] = f;
+        out[6] = g;
     }
 
     function _amounts(uint256 a) internal pure returns (uint256[] memory out) {
@@ -208,17 +229,17 @@ abstract contract GroupServiceTestBase {
         pure
         returns (bytes memory)
     {
-        return _serviceTargetData(actionTokenAddress, govRatioMultiplier, publicVerifierRatio, 0);
+        return _serviceTargetData(actionTokenAddress, govRatioMultiplier, publicVerifierRatio, new uint256[](0));
     }
 
     function _serviceTargetData(
         address actionTokenAddress,
         uint256 govRatioMultiplier,
         uint256 publicVerifierRatio,
-        uint256 providerIncentiveRatio
+        uint256[] memory providerIncentiveRatios
     ) internal pure returns (bytes memory) {
         return abi.encode(
-            GroupServiceCreationParams(actionTokenAddress, govRatioMultiplier, publicVerifierRatio, providerIncentiveRatio)
+            GroupServiceCreationParams(actionTokenAddress, govRatioMultiplier, publicVerifierRatio, providerIncentiveRatios)
         );
     }
 
@@ -231,7 +252,7 @@ abstract contract GroupServiceTestBase {
         uint256 publicVerifierRatio
     ) internal {
         _createServiceActionOn(
-            serviceTokenAddress, actionTokenAddress, actionId, govRatioMultiplier, publicVerifierRatio, 0
+            serviceTokenAddress, actionTokenAddress, actionId, govRatioMultiplier, publicVerifierRatio, new uint256[](0)
         );
     }
 
@@ -243,11 +264,25 @@ abstract contract GroupServiceTestBase {
         uint256 publicVerifierRatio,
         uint256 providerIncentiveRatio
     ) internal {
+        _createServiceActionOn(
+            serviceTokenAddress, actionTokenAddress, actionId, govRatioMultiplier, publicVerifierRatio,
+            _ratios(providerIncentiveRatio)
+        );
+    }
+
+    function _createServiceActionOn(
+        address serviceTokenAddress,
+        address actionTokenAddress,
+        uint256 actionId,
+        uint256 govRatioMultiplier,
+        uint256 publicVerifierRatio,
+        uint256[] memory ratios
+    ) internal {
         vm.prank(address(submit));
         executor.onProposalCreated(
             serviceTokenAddress,
             actionId,
-            _serviceTargetData(actionTokenAddress, govRatioMultiplier, publicVerifierRatio, providerIncentiveRatio)
+            _serviceTargetData(actionTokenAddress, govRatioMultiplier, publicVerifierRatio, ratios)
         );
     }
 

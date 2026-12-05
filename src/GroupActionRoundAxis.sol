@@ -25,6 +25,10 @@ library GroupActionRoundAxis {
         if (round == 0) revert IActionExecutorErrors.RoundNotStarted(1, 0);
     }
 
+    function verifyStartBlock(address phaseAddress, uint256 round) internal view returns (uint256 startBlock) {
+        (startBlock,) = IPhase(phaseAddress).phaseInfo(round + OFFSET_VERIFY_ROUND);
+    }
+
     function mintRound(address phaseAddress) internal view returns (uint256) {
         return mintRoundAtPhase(IPhase(phaseAddress).currentPhase());
     }

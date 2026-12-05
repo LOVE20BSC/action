@@ -250,7 +250,7 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
             actionTokenAddress: actionTokenAddress,
             govRatioMultiplier: 0,
             publicVerifierRatio: PRECISION / 2,
-            providerIncentiveRatio: 0
+            providerIncentiveRatios: new uint256[](0)
         })));
     }
 }
