@@ -464,9 +464,9 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
     }
 
     function _verifyActions(uint256[] memory sourceActionIds, uint256 groupId, bool withProvider) private {
-        uint256[] memory scores = new uint256[](withProvider ? 2 : 1);
+        uint256[] memory scores = new uint256[](withProvider ? MAX_PROVIDER_LAYERS + 2 : 1);
         scores[0] = 100;
-        if (withProvider) scores[1] = 100;
+        if (withProvider) scores[scores.length - 1] = 100;
         vm.startPrank(member1);
         for (uint256 i; i < sourceActionIds.length; ++i) {
             group.submitOriginScores(address(sourceToken), sourceActionIds[i], MEMBER_ID, groupId, 0, scores);
@@ -475,44 +475,54 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
     }
 
     function _joinProviderActors(uint256[] memory sourceActionIds) private {
-        _recordUpstreamAttribution(sourceActionIds[0]);
+        uint256[MAX_PROVIDER_LAYERS] memory providers;
+        providers[0] = PROVIDER_ID;
         vm.prank(member1);
-        sourceToken.transfer(member2, sourceActionIds.length);
+        sourceToken.transfer(member2, 2 * sourceActionIds.length);
         vm.startPrank(member2);
         (uint256 actorId,) = memberNFT.mint("ProviderActor");
         sourceToken.approve(address(group), type(uint256).max);
         vm.stopPrank();
+        vm.startPrank(member1);
+        for (uint256 layer = 1; layer < MAX_PROVIDER_LAYERS; ++layer) {
+            (providers[layer],) = memberNFT.mint(string.concat("UpstreamProvider", vm.toString(layer)));
+        }
+        vm.stopPrank();
 
+        _joinFirstProviderChain(sourceActionIds[0], providers);
         uint256[] memory actorIds = new uint256[](1);
         actorIds[0] = actorId;
         uint256[] memory amounts = new uint256[](1);
         amounts[0] = 1;
-        for (uint256 i = 0; i < sourceActionIds.length; ++i) {
+        for (uint256 i; i < sourceActionIds.length; ++i) {
             uint256 sourceActionId = sourceActionIds[i];
-            vm.prank(member2);
+            if (i != 0) {
+                for (uint256 layer = MAX_PROVIDER_LAYERS; layer != 0; --layer) {
+                    vm.prank(layer == 1 ? member2 : member1);
+                    group.join(address(sourceToken), sourceActionId, MEMBER_ID, providers[layer - 1], 1, 0, new string[](0));
+                }
+            }
+            vm.startPrank(member2);
             group.addProviderQuota(address(sourceToken), sourceActionId, MEMBER_ID, PROVIDER_ID, actorIds, amounts);
-            vm.prank(member2);
             group.join(address(sourceToken), sourceActionId, MEMBER_ID, actorId, 1, PROVIDER_ID, new string[](0));
+            vm.stopPrank();
         }
     }
 
-    function _recordUpstreamAttribution(uint256 sourceActionId) private {
+    function _joinFirstProviderChain(uint256 sourceActionId, uint256[MAX_PROVIDER_LAYERS] memory providers) private {
+        vm.prank(member1);
+        group.join(address(sourceToken), sourceActionId, MEMBER_ID, providers[MAX_PROVIDER_LAYERS - 1], 1, 0, new string[](0));
         uint256[] memory memberIds = new uint256[](1);
-        memberIds[0] = PROVIDER_ID;
         uint256[] memory amounts = new uint256[](1);
         amounts[0] = 1;
-
-        for (uint256 layer = 1; layer < MAX_PROVIDER_LAYERS; ++layer) {
-            vm.startPrank(member1);
-            (uint256 upstreamId,) = memberNFT.mint(string.concat("UpstreamProvider", vm.toString(layer)));
-            group.addProviderQuota(address(sourceToken), sourceActionId, MEMBER_ID, upstreamId, memberIds, amounts);
-            vm.stopPrank();
-
+        for (uint256 layer = MAX_PROVIDER_LAYERS - 1; layer != 0; --layer) {
+            memberIds[0] = providers[layer - 1];
+            vm.prank(member1);
+            group.addProviderQuota(address(sourceToken), sourceActionId, MEMBER_ID, providers[layer], memberIds, amounts);
             vm.startPrank(layer == 1 ? member2 : member1);
-            group.join(address(sourceToken), sourceActionId, MEMBER_ID, memberIds[0], 1, upstreamId, new string[](0));
-            group.exit(address(sourceToken), sourceActionId, memberIds[0]);
+            group.join(address(sourceToken), sourceActionId, MEMBER_ID, memberIds[0], 1, providers[layer], new string[](0));
+            group.join(address(sourceToken), sourceActionId, MEMBER_ID, memberIds[0], 1, 0, new string[](0));
             vm.stopPrank();
-            memberIds[0] = upstreamId;
         }
     }
 

@@ -119,7 +119,17 @@ interface IGroupActionJoinErrors {
         uint256 memberIdsLength,
         uint256 amountsLength
     );
+    error GroupOwnerExternalQuotaRejected(
+        uint256 groupId,
+        uint256 providerId
+    );
     error QuotaMemberIsProvider(uint256 providerId);
+    error QuotaMemberIsGroupOwner(uint256 groupId);
+    error ProviderNotInGroup(
+        uint256 groupId,
+        uint256 providerId,
+        uint256 actionId
+    );
     error ZeroGroupId();
     error ZeroQuotaAmount(uint256 memberId);
     error QuotaNotGranted(

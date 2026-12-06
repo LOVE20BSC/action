@@ -36,6 +36,7 @@ library GroupActionVerify {
 
     uint256 private constant VERIFIER_VOTE_DATA_BYTES = 32;
     uint256 private constant PROVIDER_TRACE_PATH_LENGTH = MAX_PROVIDER_LAYERS + 1;
+    uint256 private constant PROVIDER_OWN_CACHE_SIZE = 16;
 
     struct Penalty {
         uint256 amount;
@@ -57,6 +58,25 @@ library GroupActionVerify {
         uint256 verifyStartBlock;
         uint256 pathLength;
         uint256[PROVIDER_TRACE_PATH_LENGTH] path;
+    }
+
+    struct ProviderOwn {
+        uint256 providerId;
+        uint256 amount;
+    }
+
+    struct BatchScoring {
+        uint256 round;
+        uint256 traceDepth;
+        uint256 verifyStartBlock;
+        ProviderOwn[PROVIDER_OWN_CACHE_SIZE] providerOwnCache;
+    }
+
+    struct ScoredMember {
+        uint256 memberId;
+        uint256 amount;
+        uint256 originScore;
+        uint256 weighted;
     }
 
     struct VoteRecord {
@@ -644,49 +664,118 @@ library GroupActionVerify {
         uint256[] memory memberIds,
         uint256[] calldata originScores
     ) private returns (uint256 batchTotal) {
-        uint256 traceDepth = self.providerTraceDepthByActionId[submission.tokenAddress][submission.actionId];
-        uint256 verifyStartBlock = traceDepth > 1 ? GroupActionRoundAxis.verifyStartBlock(phaseAddress, round) : 0;
-        for (uint256 i = 0; i < originScores.length; i++) {
-            uint256 score = _scoreMember(self, submission.tokenAddress, round, submission.actionId, memberIds[i], originScores[i]);
-            batchTotal += score;
-            if (score != 0 && traceDepth != 0) {
-                _recordProviderScores(self, submission, round, verifyStartBlock, memberIds[i], score, traceDepth);
+        BatchScoring memory batch;
+        batch.round = round;
+        batch.traceDepth = self.providerTraceDepthByActionId[submission.tokenAddress][submission.actionId];
+        if (batch.traceDepth > 1) batch.verifyStartBlock = GroupActionRoundAxis.verifyStartBlock(phaseAddress, round);
+
+        uint256[MAX_PROVIDER_LAYERS] memory ownerRemainder;
+        GroupActionStorage.ProviderScores storage scores =
+            self.providerScoresByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId];
+        ScoredMember memory member;
+        for (uint256 i = 0; i < originScores.length; ++i) {
+            member.memberId = memberIds[i];
+            member.originScore = originScores[i];
+            (member.weighted, member.amount) = _scoreMember(
+                self, submission.tokenAddress, round, submission.actionId, member.memberId, member.originScore
+            );
+            batchTotal += member.weighted;
+            if (member.weighted != 0 && batch.traceDepth != 0) {
+                _recordProviderScores(self, submission, batch, scores, member, ownerRemainder);
             }
         }
-        if (batchTotal != 0 && traceDepth < MAX_PROVIDER_LAYERS) {
-            // Untraced layers give the owner the group's score without storing a score per layer.
-            GroupActionStorage.ProviderScores storage scores =
-                self.providerScoresByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId];
-            _recordPositiveProvider(self, submission, round, scores, submission.groupId);
-        }
+        if (batchTotal != 0) _recordOwnerScores(self, submission, batch, scores, ownerRemainder);
     }
 
     function _recordProviderScores(
         GroupActionStorage.Layout storage self,
         OriginSubmission memory submission,
-        uint256 round,
-        uint256 verifyStartBlock,
-        uint256 memberId,
-        uint256 score,
-        uint256 traceDepth
+        BatchScoring memory batch,
+        GroupActionStorage.ProviderScores storage scores,
+        ScoredMember memory member,
+        uint256[MAX_PROVIDER_LAYERS] memory ownerRemainder
     ) private {
         ProviderTrace memory trace;
         trace.groupId = submission.groupId;
-        // The member already belongs to the closed join-round snapshot, which fixes the first hop.
-        trace.currentProviderId = self.providerAttribution[trace.groupId][memberId].providerId;
+        // Load-bearing: the member already belongs to the closed join-round snapshot, which fixes the first hop.
+        trace.currentProviderId = self.providerAttribution[trace.groupId][member.memberId].providerId;
         if (trace.currentProviderId == 0) trace.currentProviderId = trace.groupId;
-        trace.verifyStartBlock = verifyStartBlock;
-        trace.path[0] = memberId;
+        trace.verifyStartBlock = batch.verifyStartBlock;
+        trace.path[0] = member.memberId;
         trace.pathLength = 1;
-        GroupActionStorage.ProviderScores storage scores =
-            self.providerScoresByGroupId[submission.tokenAddress][submission.actionId][round][trace.groupId];
-        for (uint256 layer = 0; layer < traceDepth; ++layer) {
-            scores.scoreByProviderIdAtLayer[layer][trace.currentProviderId] += score;
-            _recordPositiveProvider(self, submission, round, scores, trace.currentProviderId);
-            if (layer + 1 < traceDepth && trace.currentProviderId != trace.groupId) {
-                trace.path[trace.pathLength++] = trace.currentProviderId;
+        for (uint256 layer = 0; layer < batch.traceDepth; ++layer) {
+            uint256 providerId = trace.currentProviderId;
+            if (providerId == trace.groupId) {
+                ownerRemainder[layer] += member.weighted;
+            } else {
+                uint256 own = _effectiveProviderOwn(self, submission, batch, providerId);
+                uint256 providerScore = Math.min(member.amount, own) * member.originScore;
+                if (providerScore != 0) {
+                    scores.scoreByProviderIdAtLayer[layer][providerId] += providerScore;
+                    _recordPositiveProvider(self, submission, batch.round, scores, providerId);
+                }
+                ownerRemainder[layer] += member.weighted - providerScore;
+            }
+            if (layer + 1 < batch.traceDepth && providerId != trace.groupId) {
+                trace.path[trace.pathLength++] = providerId;
                 trace.currentProviderId = _nextProviderId(self, trace);
             }
+        }
+    }
+
+    function _effectiveProviderOwn(
+        GroupActionStorage.Layout storage self,
+        OriginSubmission memory submission,
+        BatchScoring memory batch,
+        uint256 providerId
+    ) private view returns (uint256 own) {
+        uint256 slot = providerId % PROVIDER_OWN_CACHE_SIZE;
+        uint256 insertSlot = PROVIDER_OWN_CACHE_SIZE;
+        for (uint256 probe = 0; probe < PROVIDER_OWN_CACHE_SIZE; ++probe) {
+            ProviderOwn memory entry = batch.providerOwnCache[slot];
+            if (entry.providerId == providerId) return entry.amount;
+            if (entry.providerId == 0) {
+                insertSlot = slot;
+                break;
+            }
+            slot = slot + 1 == PROVIDER_OWN_CACHE_SIZE ? 0 : slot + 1;
+        }
+
+        // Load-bearing: own history has no group key. Both histories must be read at the verified round.
+        if (self.groupHistoryByMemberId[submission.tokenAddress][submission.actionId][providerId].value(batch.round)
+            == submission.groupId)
+        {
+            own = self.ownAmountHistoryByMemberId[submission.tokenAddress][submission.actionId][providerId].value(batch.round);
+        }
+        if (insertSlot != PROVIDER_OWN_CACHE_SIZE) {
+            ProviderOwn memory entry = batch.providerOwnCache[insertSlot];
+            entry.providerId = providerId;
+            entry.amount = own;
+        }
+    }
+
+    function _recordOwnerScores(
+        GroupActionStorage.Layout storage self,
+        OriginSubmission memory submission,
+        BatchScoring memory batch,
+        GroupActionStorage.ProviderScores storage scores,
+        uint256[MAX_PROVIDER_LAYERS] memory ownerRemainder
+    ) private {
+        bool ownerRecorded = false;
+        uint256 groupId = submission.groupId;
+        for (uint256 layer = 0; layer < batch.traceDepth; ++layer) {
+            uint256 remainder = ownerRemainder[layer];
+            if (remainder == 0) continue;
+            if (!ownerRecorded) {
+                _recordPositiveProvider(self, submission, batch.round, scores, groupId);
+                ownerRecorded = true;
+            }
+            // Load-bearing: providerScoreAtLayer reads the final discounted scores, including this remainder.
+            scores.scoreByProviderIdAtLayer[layer][groupId] += remainder;
+        }
+        if (!ownerRecorded && batch.traceDepth < MAX_PROVIDER_LAYERS) {
+            // Untraced layers give the owner the group's score without storing a score per layer.
+            _recordPositiveProvider(self, submission, batch.round, scores, groupId);
         }
     }
 
@@ -770,12 +859,13 @@ library GroupActionVerify {
         uint256 actionId,
         uint256 memberId,
         uint256 score
-    ) internal returns (uint256 weighted) {
+    ) internal returns (uint256 weighted, uint256 amount) {
         if (score < GroupActionStorage.MAX_ORIGIN_SCORE) {
             uint256 deduction = GroupActionStorage.MAX_ORIGIN_SCORE - score;
             self.originScoreDeductionByMemberId[tokenAddress][actionId][round][memberId] = deduction;
         }
-        return self.memberAmountAt(tokenAddress, round, actionId, memberId) * score;
+        amount = self.memberAmountAt(tokenAddress, round, actionId, memberId);
+        weighted = amount * score;
     }
 
     function _memberIds(

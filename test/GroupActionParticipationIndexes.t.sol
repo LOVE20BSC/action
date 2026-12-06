@@ -152,6 +152,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
 
     function testProviderOnlyExitHasNoOwnTransferAndRestoresEachSourceBeforeExited() external {
         RefundObservationToken refundToken = _prepareRefundAction();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _grantRefundQuota(refundToken, _ids(MEMBER1_ID), _ids(FIRST_MEMBER_QUOTA), FIRST_MEMBER_QUOTA);
         _joinOnProviderQuota(MEMBER1_ID, FIRST_MEMBER_USED);
         refundToken.mint(VERIFIER, SECOND_PROVIDER_QUOTA);
@@ -324,6 +325,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
 
     function testProviderQuotaEntrypointsAcceptCallerSizedBatchAndRefundOnce() external {
         RefundObservationToken refundToken = _prepareRefundAction();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         uint256[] memory memberIds = new uint256[](LARGE_BATCH_SIZE);
         uint256[] memory amounts = new uint256[](LARGE_BATCH_SIZE);
         uint256[] memory usedAmounts = new uint256[](LARGE_BATCH_SIZE);
@@ -437,6 +439,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
 
     function testProviderOnlyMemberIsRemovedWhenUsedQuotaIsRevoked() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, PROVIDER_QUOTA);
         _grantQuota(PROVIDER_ID, MEMBER1_ID, PROVIDER_QUOTA);
         _assertNoParticipation(2);
@@ -463,9 +466,9 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         _openJoinPhase();
         _fundJoinTokenFor(MEMBER1, 15e18);
         _fundJoinTokenFor(PROVIDER, PROVIDER_QUOTA);
+        _join(MEMBER1_ID, 10e18, 0);
         _grantQuota(PROVIDER_ID, MEMBER1_ID, PROVIDER_QUOTA);
 
-        _join(MEMBER1_ID, 10e18, 0);
         _join(MEMBER1_ID, 5e18, 0);
         _withdraw(MEMBER1_ID, 5e18);
         _assertJoinedAction(ACTION_ID);
@@ -642,6 +645,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
 
     function _prepareBatchQuotaRefund() internal returns (RefundObservationToken refundToken) {
         refundToken = _prepareRefundAction();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         uint256[] memory memberIds = new uint256[](2);
         memberIds[0] = MEMBER1_ID;
         memberIds[1] = MEMBER2_ID;

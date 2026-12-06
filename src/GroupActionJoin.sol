@@ -90,12 +90,16 @@ library GroupActionJoin {
 
         uint256 round = ActionRoundAxis.currentJoinRound(protocol.phaseAddress);
 
+        if (memberId == groupId && providerId != 0) {
+            revert IGroupActionJoinErrors.GroupOwnerExternalQuotaRejected(groupId, providerId);
+        }
         if (joinedGroupId == 0) {
             _registerMembership(self, tokenAddress, round, actionId, groupId, memberId);
         }
         _applyVerificationInfos(self, tokenAddress, round, actionId, memberId, verificationValues, joinedGroupId == 0);
         _increaseAmount(self, tokenAddress, round, actionId, groupId, memberId, amount, providerId);
 
+        // Load-bearing: the raw first hop is permanent across actions and tokens, and is zero until the first join.
         GroupActionStorage.ProviderAttribution storage attribution = self.providerAttribution[groupId][memberId];
         if (attribution.providerId == 0) {
             attribution.providerId = providerId == 0 ? groupId : providerId;
@@ -106,6 +110,7 @@ library GroupActionJoin {
             _pullJoinToken(self, tokenAddress, actionId, amount);
         }
 
+        // Load-bearing: the event reports the funding source, even after the permanent first hop is set.
         emit IGroupActionJoinEvents.GroupActionJoined({
             tokenAddress: tokenAddress,
             actionId: actionId,
@@ -407,15 +412,15 @@ library GroupActionJoin {
         uint256[] calldata memberIds,
         uint256[] calldata amounts
     ) private {
-        if (memberIds.length != amounts.length) {
-            revert IGroupActionJoinErrors.QuotaArrayLengthMismatch(memberIds.length, amounts.length);
-        }
         if (groupId == 0) {
             revert IGroupActionJoinErrors.ZeroGroupId();
         }
         GroupActionManager.groupOwnerOrRevert(protocol, groupId);
         if (!self.groupState[tokenAddress][actionId][groupId].active) {
             revert IGroupActionManagerErrors.GroupNotActive(groupId);
+        }
+        if (memberIds.length != amounts.length) {
+            revert IGroupActionJoinErrors.QuotaArrayLengthMismatch(memberIds.length, amounts.length);
         }
         if (memberIds.length == 0) {
             return;
@@ -427,10 +432,22 @@ library GroupActionJoin {
             if (memberId == providerId) {
                 revert IGroupActionJoinErrors.QuotaMemberIsProvider(providerId);
             }
+            if (memberId == groupId) {
+                revert IGroupActionJoinErrors.QuotaMemberIsGroupOwner(groupId);
+            }
             if (amounts[i] == 0) {
                 revert IGroupActionJoinErrors.ZeroQuotaAmount(memberId);
             }
             IMemberNFT(protocol.memberNFTAddress).ownerOf(memberId);
+
+            // Load-bearing: before a recipient can establish its first hop, a non-owner Provider
+            // must already have a permanent hop in this group. This orders every edge's endpoints.
+            if (
+                providerId != groupId && self.providerAttribution[groupId][memberId].providerId == 0
+                    && self.providerAttribution[groupId][providerId].providerId == 0
+            ) {
+                revert IGroupActionJoinErrors.ProviderNotInGroup(groupId, providerId, actionId);
+            }
 
             uint256 quotaTotal = self.quotaAmountByGroupIdByProviderIdByMemberId[tokenAddress][actionId][groupId][providerId][memberId] + amounts[i];
             self.quotaAmountByGroupIdByProviderIdByMemberId[tokenAddress][actionId][groupId][providerId][memberId] = quotaTotal;

@@ -185,13 +185,14 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
     function _joinSource() private {
         vm.prank(member1);
         group.activateGroup(address(token), sourceActionId, GROUP_ID, GroupConfig("Group", 0, 1, 0, 0));
+        _join(upstreamId, 5, 0);
         vm.prank(member1);
         group.addProviderQuota(address(token), sourceActionId, GROUP_ID, upstreamId, _single(PROVIDER_ID), _single(2));
+        _join(PROVIDER_ID, 2, upstreamId);
+        _join(PROVIDER_ID, 3, 0);
         vm.prank(member2);
         group.addProviderQuota(address(token), sourceActionId, GROUP_ID, PROVIDER_ID, _single(actorId), _single(3));
         _join(actorId, 3, PROVIDER_ID);
-        _join(PROVIDER_ID, 2, upstreamId);
-        _join(upstreamId, 3, 0);
         _join(GROUP_ID, 2, 0);
     }
 
@@ -206,11 +207,12 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
             address(token), sourceActionId, GROUP_ID, _single(actorId), _single(0.5e18), new string[](1)
         );
         vm.prank(member2);
-        group.submitOriginScores(address(token), sourceActionId, PROVIDER_ID, GROUP_ID, 0, _single(100));
+        group.submitOriginScores(address(token), sourceActionId, PROVIDER_ID, GROUP_ID, 0, _single(60));
         uint256[] memory scores = new uint256[](3);
-        for (uint256 i; i < scores.length; ++i) {
-            scores[i] = 100;
-        }
+        // Keep the four participants' original weighted contributions after adding own funds.
+        scores[0] = 40;
+        scores[1] = 100;
+        scores[2] = 100;
         vm.prank(member2);
         group.submitOriginScores(address(token), sourceActionId, PROVIDER_ID, GROUP_ID, 1, scores);
     }

@@ -144,6 +144,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
             group.activateGroup(address(token), actionId, OWNER_ID, config);
             if (i == 0) _grantFirstActionQuotas(actionId);
             for (uint256 id = 1; id <= PARTICIPANT_COUNT; ++id) {
+                if (i == 0 && id >= FIRST_PROVIDER_ID && id < FIRST_SPONSORED_ID) continue;
                 // The cohort keeps its first-join attribution even when it self-funds later actions.
                 uint256 providerId = i == 0 ? _firstJoinProvider(id) : 0;
                 vm.prank(_participant(id));
@@ -154,9 +155,14 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
 
     function _grantFirstActionQuotas(uint256 actionId) private {
         uint256 topProviderId = FIRST_SPONSORED_ID - 1;
-        for (uint256 id = FIRST_PROVIDER_ID; id < topProviderId; ++id) {
-            vm.prank(_participant(id + 1));
-            group.addProviderQuota(address(token), actionId, OWNER_ID, id + 1, _one(id), _one(1));
+        vm.prank(_participant(topProviderId));
+        group.join(address(token), actionId, OWNER_ID, topProviderId, 1, 0, new string[](0));
+        for (uint256 providerId = topProviderId; providerId > FIRST_PROVIDER_ID; --providerId) {
+            uint256 memberId = providerId - 1;
+            vm.prank(_participant(providerId));
+            group.addProviderQuota(address(token), actionId, OWNER_ID, providerId, _one(memberId), _one(1));
+            vm.prank(_participant(memberId));
+            group.join(address(token), actionId, OWNER_ID, memberId, 1, providerId, new string[](0));
         }
 
         uint256[] memory ids = new uint256[](BATCH_SIZE);
@@ -213,23 +219,27 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
             require(group.verifiedMemberCount(address(token), round, actionId, OWNER_ID) == PARTICIPANT_COUNT);
             require(group.isRoundVerified(address(token), round, actionId), "full action verified");
             require(group.generatedActionRewardByGroupId(address(token), round, actionId, OWNER_ID) == PROPOSAL_REWARD);
-            providerRewards += _assertActionShares(actionId, _traceDepth(i), expected.providers);
+            providerRewards += _assertActionShares(actionId, _traceDepth(i), i == 0, expected.providers);
         }
         // The partner gets half of the owner share from the first (one-layer) action.
-        uint256 firstActionProviderRewards = (SPONSORED_COUNT + LAYERS - 1) * 2;
+        uint256 firstActionProviderRewards = 2; // Only the top provider backs one score on action 0.
         expected.partner = (OWNER_BUDGET / ACTION_COUNT - firstActionProviderRewards) / 2;
         expected.owner = OWNER_BUDGET - providerRewards - expected.partner;
     }
 
-    function _assertActionShares(uint256 actionId, uint256 depth, uint256[LAYERS] memory totals)
-        private view returns (uint256 actionProviderRewards)
+    function _assertActionShares(
+        uint256 actionId,
+        uint256 depth,
+        bool onlyTopSelfFunds,
+        uint256[LAYERS] memory totals
+    ) private view returns (uint256 actionProviderRewards)
     {
         uint256[LAYERS] memory shares;
         for (uint256 layer; layer < LAYERS; ++layer) {
             uint256 externalCount;
             for (uint256 provider; provider < LAYERS; ++provider) {
                 uint256 count;
-                if (layer < depth) {
+                if (layer < depth && (!onlyTopSelfFunds || provider == LAYERS - 1)) {
                     // Descendants of the first Provider share its seven-hop chain.
                     if (provider == layer) count = SPONSORED_COUNT;
                     if (provider > layer) count = 1;

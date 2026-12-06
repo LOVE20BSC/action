@@ -88,7 +88,7 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
     function _verifyAndMint(uint256 count, bool distinctProviders) private returns (uint256 paid, uint256 gasUsed) {
         _join(count, distinctProviders);
         vm.roll(block.number + BLOCKS_PER_PHASE);
-        _score(count + 2);
+        _score(count, distinctProviders);
         _configurePartner();
         vm.roll(block.number + BLOCKS_PER_PHASE);
 
@@ -126,10 +126,12 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
         group.activateGroup(address(token), sourceAction, OWNER_ID, GroupConfig("Group", 0, 1, 0, 0));
         group.join(address(token), sourceAction, OWNER_ID, OWNER_ID, OWNER_AMOUNT, 0, new string[](0));
         vm.stopPrank();
-        vm.prank(member2);
+        vm.startPrank(member2);
+        group.join(address(token), sourceAction, OWNER_ID, TARGET_PROVIDER_ID, TARGET_AMOUNT, 0, new string[](0));
         group.addProviderQuota(
             address(token), sourceAction, OWNER_ID, TARGET_PROVIDER_ID, _single(targetActor), _single(TARGET_AMOUNT)
         );
+        vm.stopPrank();
 
         vm.startPrank(member1);
         group.join(
@@ -139,6 +141,9 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
         for (uint256 i; i < count; ++i) {
             uint256 providerId = distinctProviders ? extraProviders[i] : extraProviders[0];
             uint256 actorId = extraActors[i];
+            if (i == 0 || distinctProviders) {
+                group.join(address(token), sourceAction, OWNER_ID, providerId, amount, 0, new string[](0));
+            }
             group.addProviderQuota(
                 address(token), sourceAction, OWNER_ID, providerId, _single(actorId), _single(amount)
             );
@@ -147,10 +152,12 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
         vm.stopPrank();
     }
 
-    function _score(uint256 count) private {
-        uint256[] memory scores = new uint256[](count);
-        for (uint256 i; i < count; ++i) {
-            scores[i] = 100;
+    function _score(uint256 actorCount, bool distinctProviders) private {
+        uint256[] memory scores = new uint256[](3 + actorCount + (distinctProviders ? actorCount : 1));
+        scores[0] = 100;
+        scores[2] = 100;
+        for (uint256 i; i < actorCount; ++i) {
+            scores[distinctProviders ? 4 + 2 * i : 4 + i] = 100;
         }
         _coolContracts();
         vm.prank(member2);

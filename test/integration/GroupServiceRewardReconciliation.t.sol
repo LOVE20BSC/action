@@ -31,6 +31,8 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
     uint256 private actorId;
     uint256 private firstJoinBlock;
     uint256 private externalProvider;
+    uint256 private otherGroupActorId;
+    bool private providerRemainsInGroup;
 
     struct Allocation {
         uint256 budget;
@@ -52,6 +54,10 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
 
         _createActions();
         _advancePhase();
+    }
+
+    function _joinVerifyAndOpenMint(bool keepProviderInGroup) private {
+        providerRemainsInGroup = keepProviderInGroup;
         _joinSourceGroups();
         _advancePhase();
         _setPartner(sourceA, OWNER_ID, PROVIDER_ID, 0.5e18);
@@ -60,7 +66,9 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         _advancePhase();
     }
 
-    function testGroupBreakdownMatchesRoleQuotesAndPayments() external {
+    function testGroupBreakdownMatchesRoleQuotesAndPaymentsWithPartialCap() external {
+        _joinVerifyAndOpenMint(true);
+        _assertSourceLayer(200, 700);
         Allocation memory expected = _expectedAllocation();
         _assertSourcesAndVerifierShares(expected, false);
         _assertGroupShares(expected, false);
@@ -91,7 +99,24 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         );
     }
 
+    function testCrossGroupProviderGetsNoSourceShareAndRemainderGoesThroughPartners() external {
+        _joinVerifyAndOpenMint(false);
+        _assertSourceLayer(0, 900);
+        require(group.joinInfo(address(token), round, sourceA, PROVIDER_ID).groupId == PROVIDER_ID, "provider moved to a different group");
+        (, uint256 sourceCount) = group.groupIdsWithProviderRewardByProviderId(address(token), round, PROVIDER_ID, 0, 0, false);
+        require(sourceCount == 0, "cross-group provider is absent from reverse discovery");
+
+        Allocation memory expected = _expectedAllocation();
+        _assertSourcesAndVerifierShares(expected, false);
+        _assertGroupShares(expected, false);
+        (, bool budgetMinted) = _proposalReward(address(token), round, serviceAction);
+        require(!budgetMinted, "quotes do not mint the budget");
+        _mintRemainingRoles(expected);
+        _assertGroupShares(expected, true);
+    }
+
     function testPartnerPageAndAtomicBatchFollowTheCurrentNFTHolder() external {
+        _joinVerifyAndOpenMint(false);
         Allocation memory expected = _expectedAllocation();
         (uint256[] memory groupIds, uint256 total) = service.groupIdsWithPartnerRewardByPartnerId(
             address(token), round, serviceAction, PROVIDER_ID, 0, 1, false
@@ -190,8 +215,10 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         stake.stakeLiquidity(address(token), 100, 100, PROMISED_WAITING_PHASES, actorId, type(uint256).max);
         token.approve(address(group), type(uint256).max);
         vm.stopPrank();
-        vm.prank(member2);
+        vm.startPrank(member2);
         token.approve(address(group), type(uint256).max);
+        (otherGroupActorId,) = memberNFT.mint("OtherGroupActor");
+        vm.stopPrank();
 
         bytes memory serviceData =
             abi.encode(GroupServiceCreationParams(address(token), 0.5e18, 0.5e18, _single(0.6e18)));
@@ -218,8 +245,13 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         vm.stopPrank();
         vm.startPrank(member2);
         group.activateGroup(address(token), sourceA, PROVIDER_ID, config);
-        group.join(address(token), sourceA, PROVIDER_ID, PROVIDER_ID, 6, 0, new string[](0));
+        group.join(address(token), sourceA, OWNER_ID, PROVIDER_ID, 2, 0, new string[](0));
         group.addProviderQuota(address(token), sourceA, OWNER_ID, PROVIDER_ID, _single(actorId), _single(3));
+        if (!providerRemainsInGroup) group.exit(address(token), sourceA, PROVIDER_ID);
+        group.join(
+            address(token), sourceA, PROVIDER_ID, providerRemainsInGroup ? otherGroupActorId : PROVIDER_ID,
+            6, 0, new string[](0)
+        );
         vm.stopPrank();
 
         firstJoinBlock = block.number;
@@ -244,9 +276,9 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
     }
 
     function _verifySources() private {
-        uint256[] memory scores = new uint256[](2);
+        uint256[] memory scores = new uint256[](providerRemainsInGroup ? 3 : 2);
         scores[0] = 100;
-        scores[1] = 100;
+        scores[scores.length - 1] = 100;
         vm.expectEmit(true, true, true, true, address(group));
         emit IGroupActionVerifyEvents.OriginScoresSubmitted({
             tokenAddress: address(token),
@@ -269,6 +301,15 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         group.submitOriginScores(address(token), sourceB, OWNER_ID, OWNER_ID, 0, _single(100));
     }
 
+    function _assertSourceLayer(uint256 expectedProvider, uint256 expectedOwner) private view {
+        (uint256 providerScore, uint256 groupScore) = group.providerScoreAtLayer(
+            address(token), round, sourceA, OWNER_ID, PROVIDER_ID, 0
+        );
+        (uint256 ownerScore,) = group.providerScoreAtLayer(address(token), round, sourceA, OWNER_ID, OWNER_ID, 0);
+        require(providerScore == expectedProvider && ownerScore == expectedOwner, "cap and remainder are applied");
+        require(providerScore + ownerScore == groupScore && groupScore == 900, "the layer conserves the group's score");
+    }
+
     function _expectedAllocation() private view returns (Allocation memory expected) {
         (uint256 rewardA,) = _proposalReward(address(token), round, sourceA);
         (uint256 rewardB,) = _proposalReward(address(token), round, sourceB);
@@ -286,18 +327,19 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         expected.verifierA = expected.budget * rewardA / (2 * denominator);
         expected.verifierGroupShareA = expected.verifierA * weightA / rewardA;
         expected.verifierB = expected.budget * rewardB / (2 * denominator);
-        require(expected.provider != 0 && expected.partnerB != 0 && expected.burn != 0, "fixture has all shares");
+        require((expected.provider != 0) == providerRemainsInGroup, "external share requires same-group self funds");
+        require(expected.partnerB != 0 && expected.burn != 0, "fixture covers the partner share and burn");
     }
 
     function _expectedDistribution(Allocation memory expected, uint256 ownerBudget, uint256 rewardA, uint256 rewardB)
-        private pure
+        private view
     {
         uint256 weightA = rewardA * 3 / 5;
         uint256 ownerWeight = weightA + rewardB;
         uint256 marketBudget = ownerBudget * 3 / 5;
         uint256 ordinaryBudget = ownerBudget - marketBudget;
-        uint256 ownerProviderWeightA = rewardA * 2 / 5;
-        expected.provider = marketBudget * (rewardA / 5) / ownerWeight;
+        uint256 ownerProviderWeightA = providerRemainsInGroup ? rewardA * 7 / 15 : weightA;
+        if (providerRemainsInGroup) expected.provider = marketBudget * (rewardA * 2 / 15) / ownerWeight;
         uint256 partnershipA =
             ordinaryBudget * weightA / ownerWeight + marketBudget * ownerProviderWeightA / ownerWeight;
         uint256 partnershipB = ordinaryBudget * rewardB / ownerWeight + marketBudget * rewardB / ownerWeight;
@@ -318,9 +360,10 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         require(
             attributedProvider == externalProvider && joinedBlock == firstJoinBlock, "persistent provider from event"
         );
+        uint256 index = providerRemainsInGroup ? 2 : 1;
         (uint256[] memory actors, uint256 actorCount) =
-            group.memberIdsByGroupId(address(token), round, sourceA, OWNER_ID, 1, 1, false);
-        require(actorCount == 2 && actors[0] == actorId, "verified batch position identifies the attributed actor");
+            group.memberIdsByGroupId(address(token), round, sourceA, OWNER_ID, index, 1, false);
+        require(actorCount == index + 1 && actors[0] == actorId, "verified batch position identifies the attributed actor");
         _assertVerifierShare(sourceA, PROVIDER_ID, expected.verifierA, expected.verifierGroupShareA, minted);
         _assertVerifierShare(sourceB, OWNER_ID, expected.verifierB, expected.verifierB, minted);
         require(
@@ -362,7 +405,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         _assertPrimaryReward(pending, mintedAmount, status, expected.ownerSelf, minted);
         (uint256 amount, bool paid) =
             service.providerRewardBySourceActionIdByGroupId(address(token), round, serviceAction, sourceA, OWNER_ID, externalProvider);
-        require(amount == expected.provider && paid == minted, "provider quote and status");
+        require(amount == expected.provider && paid == (minted && expected.provider != 0), "provider quote and status");
         (amount, paid) = service.providerRewardBySourceActionIdByGroupId(address(token), round, serviceAction, sourceB, OWNER_ID, OWNER_ID);
         require(amount == 0 && !paid, "self-funded source has no owner provider share");
         _assertPartner(sourceA, expected.partnerA, minted);

@@ -290,6 +290,18 @@ abstract contract GroupActionExecutorTestBase {
         _fundTokenFor(account, VERIFIER_STAKE);
     }
 
+    // Give ledger-only fixtures a permanent first hop without adding a member to their scored roster.
+    function _establishProvider(uint256 groupId, uint256 providerId) internal {
+        address owner = memberNFT.ownerOf(providerId);
+        _fundJoinTokenFor(owner, 1e18);
+        vm.prank(owner);
+        executor.join(address(token), ACTION_ID, groupId, providerId, 1e18, 0, new string[](0));
+        vm.prank(owner);
+        executor.exit(address(token), ACTION_ID, providerId);
+        vm.prank(owner);
+        joinToken.transfer(address(this), 1e18);
+    }
+
     function _grantQuota(uint256 providerId, uint256 memberId, uint256 amount) internal {
         uint256[] memory memberIds = new uint256[](1);
         memberIds[0] = memberId;
@@ -358,6 +370,7 @@ abstract contract GroupActionExecutorTestBase {
     function _prepareRound() internal {
         _openJoinPhase();
         _fundJoinTokenFor(MEMBER1, 100e18);
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, PROVIDER_QUOTA);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, PROVIDER_QUOTA);
         _join(MEMBER1_ID, 100e18, 0);

@@ -71,6 +71,10 @@ contract GroupActionHandler {
         _fund(member1_, 1e26);
         _fund(member2_, 1e26);
         _fund(provider_, 1e26);
+        vm.prank(provider_);
+        GroupActionExecutor(executor_).join(token_, ACTION_ID, GROUP_ID, PROVIDER_ID, 1e18, 0, new string[](0));
+        vm.prank(provider_);
+        GroupActionExecutor(executor_).exit(token_, ACTION_ID, PROVIDER_ID);
     }
 
     function joinOwn(uint256 seed) external {

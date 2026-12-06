@@ -15,6 +15,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _openJoinPhase();
         uint256 route = seed % 4;
         address recipient = route < 2 ? MEMBER1 : PROVIDER;
+        if (route >= 2) _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(recipient, 100e18);
         vm.mockCallRevert(address(token), abi.encodeWithSignature("balanceOf(address)"), bytes("unexpected receipt read"));
 
@@ -38,6 +39,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         uint256 route = seed % 4;
         _openJoinPhase();
         address recipient = route < 2 ? MEMBER1 : PROVIDER;
+        if (route >= 2) _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(recipient, 100e18);
         if (route < 2) _join(MEMBER1_ID, 100e18, 0);
         else _grantQuota(PROVIDER_ID, MEMBER2_ID, 100e18);
@@ -77,6 +79,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
     function testQuotaRejectsTaxedDepositWithoutCreditingTheProvider() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 100e18);
         joinToken.setTransferFeeBps(1000);
         vm.prank(PROVIDER);
@@ -136,6 +139,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
     function testJoinOwnAndProviderAppend() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(MEMBER1, 150e18);
         _fundJoinTokenFor(PROVIDER, 80e18);
 
@@ -190,6 +194,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
     function testProviderQuotaRemoveTakesBackTheWholeGrant() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 200e18);
 
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 200e18);
@@ -223,6 +228,8 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _openJoinPhase();
         memberNFT.setOwner(GROUP_B_ID, GROUP_OWNER);
         _activateGroupWith(GROUP_B_ID, _defaultConfig());
+        _establishProvider(GROUP_ID, PROVIDER_ID);
+        _establishProvider(GROUP_B_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 200e18);
 
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 100e18);
@@ -273,6 +280,8 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _openJoinPhase();
         memberNFT.setOwner(GROUP_B_ID, GROUP_OWNER);
         _activateGroupWith(GROUP_B_ID, _defaultConfig());
+        _establishProvider(GROUP_ID, PROVIDER_ID);
+        _establishProvider(GROUP_B_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 200e18);
 
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 100e18);
@@ -298,6 +307,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
     function testProviderQuotaWithdrawIsPartialAndKeepsParticipation() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 100e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 100e18);
         _join(MEMBER2_ID, 40e18, PROVIDER_ID);
@@ -337,6 +347,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
     function testProviderQuotaWithdrawDropsAnUnusedRow() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 50e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 50e18);
 
@@ -363,6 +374,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
     function testProviderQuotaAddAfterRemoveStartsFromZero() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 200e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 100e18);
         _join(MEMBER2_ID, 60e18, PROVIDER_ID);
@@ -385,6 +397,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
     function testJoinRejectsAmountAboveProviderQuota() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 100e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 50e18);
 
@@ -401,8 +414,8 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _openJoinPhase();
         _fundJoinTokenFor(MEMBER2, 20e18);
         _fundJoinTokenFor(PROVIDER, 150e18);
-        _grantQuota(PROVIDER_ID, MEMBER2_ID, 150e18);
         _join(MEMBER2_ID, 20e18, 0);
+        _grantQuota(PROVIDER_ID, MEMBER2_ID, 150e18);
         _join(MEMBER2_ID, 150e18, PROVIDER_ID);
         require(joinToken.balanceOf(address(executor)) == 170e18, "executor holds own and provider parts");
 
@@ -430,9 +443,9 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _fundJoinTokenFor(MEMBER1, 100e18);
         _fundJoinTokenFor(MEMBER2, 10e18);
         _fundJoinTokenFor(PROVIDER, 150e18);
-        _grantQuota(PROVIDER_ID, MEMBER2_ID, 150e18);
         _join(MEMBER1_ID, 100e18, 0);
         _join(MEMBER2_ID, 10e18, 0);
+        _grantQuota(PROVIDER_ID, MEMBER2_ID, 150e18);
         _join(MEMBER2_ID, 150e18, PROVIDER_ID);
 
         _withdraw(MEMBER1_ID, 40e18);
@@ -455,6 +468,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
     function testProviderQuotaWithdrawLeavesParticipationIntact() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 150e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 150e18);
         _join(MEMBER2_ID, 100e18, PROVIDER_ID);
@@ -563,6 +577,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
     function testWithdrawAndExitGuards() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(MEMBER1, 10e18);
         _join(MEMBER1_ID, 1e18, 0);
 
@@ -589,6 +604,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
     function testProviderQuotaWithdrawAmountExceeded() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 2e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 2e18);
         _join(MEMBER2_ID, 1e18, PROVIDER_ID);
@@ -622,12 +638,8 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, memberIds, _ids(1e18));
 
         vm.prank(PROVIDER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.QuotaArrayLengthMismatch.selector, 2, 1));
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.ZeroGroupId.selector));
         executor.addProviderQuota(address(token), ACTION_ID, 0, PROVIDER_ID, memberIds, _ids(1e18));
-
-        vm.prank(PROVIDER);
-        vm.expectRevert(abi.encodeWithSelector(IERC721Errors.ERC721NonexistentToken.selector, uint256(0)));
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(0), _ids(1e18));
 
         vm.prank(PROVIDER);
         vm.expectRevert(
@@ -636,8 +648,20 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(PROVIDER_ID), _ids(1e18));
 
         vm.prank(PROVIDER);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.QuotaMemberIsGroupOwner.selector, GROUP_ID));
+        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(GROUP_ID), _ids(0));
+
+        vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.ZeroQuotaAmount.selector, MEMBER2_ID));
         executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(0));
+
+        vm.prank(PROVIDER);
+        vm.expectRevert(abi.encodeWithSelector(IERC721Errors.ERC721NonexistentToken.selector, uint256(0)));
+        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(0), _ids(1e18));
+
+        vm.prank(PROVIDER);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.ProviderNotInGroup.selector, GROUP_ID, PROVIDER_ID, ACTION_ID));
+        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(1e18));
 
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.QuotaNotGranted.selector, GROUP_ID, PROVIDER_ID, MEMBER2_ID));

@@ -47,6 +47,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
                 _joinSelfFunded(actionId, providerId, 1e18);
             } else {
                 _joinWithProvider(actionId, providerId, 1e18, chain[index + 1]);
+                _joinSelfFunded(actionId, providerId, 1e18);
             }
         }
         _joinWithProvider(actionId, MEMBER1_ID, 1e18, chain[0]);
@@ -54,7 +55,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _atPhase(4);
         _setProposalReward(address(token), 2, actionId, PROPOSAL_REWARD);
         uint256[] memory scores = new uint256[](chain.length + 2);
-        for (uint256 i; i < scores.length; ++i) scores[i] = 100;
+        for (uint256 i; i < scores.length; ++i) scores[i] = i >= 2 && i <= chain.length ? 50 : 100;
         vm.prank(VERIFIER);
         executor.submitOriginScores(address(token), actionId, VERIFIER_ID, GROUP_ID, 0, scores);
 
@@ -91,7 +92,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         executor.join(address(token), actionId, GROUP_ID, memberId, amount, 0, new string[](0));
     }
 
-    function testDistinctProviderScoresCanRetryInSmallerVerificationBatches() external {
+    function testDistinctExitedProvidersHaveZeroCapAndNoPositiveIndexes() external {
         uint256 actionId = ACTION_ID + 1;
         _createActionWith(actionId, _targetDataWithTraceDepth(MAX_PROVIDER_LAYERS));
         vote.setVotesNumByProposalId(address(token), CREATION_PHASE, actionId, 1000e18);
@@ -106,24 +107,16 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
 
         _atPhase(4);
         _setProposalReward(address(token), CREATION_PHASE, actionId, PROPOSAL_REWARD);
-        uint256[] memory scores = new uint256[](DISTINCT_PROVIDER_ACTOR_COUNT);
+        uint256[] memory scores = new uint256[](DISTINCT_PROVIDER_ACTOR_COUNT / 2);
         for (uint256 i; i < scores.length; ++i) scores[i] = 100;
-        bytes memory callData = abi.encodeCall(
-            executor.submitOriginScores, (address(token), actionId, VERIFIER_ID, GROUP_ID, 0, scores)
-        );
-        vm.prank(VERIFIER);
-        (bool success, bytes memory reason) = address(executor).call{gas: VERIFICATION_RETRY_GAS_LIMIT}(callData);
-        require(!success && reason.length == 0, "first writes for distinct providers exceed the batch budget");
-        require(executor.verifiedMemberCount(address(token), CREATION_PHASE, actionId, GROUP_ID) == 0);
-
-        scores = _ids(100);
-        for (uint256 i; i < DISTINCT_PROVIDER_ACTOR_COUNT; ++i) {
+        for (uint256 start; start < DISTINCT_PROVIDER_ACTOR_COUNT; start += scores.length) {
             vm.prank(VERIFIER);
             executor.submitOriginScores{gas: VERIFICATION_RETRY_GAS_LIMIT}(
-                address(token), actionId, VERIFIER_ID, GROUP_ID, i, scores
+                address(token), actionId, VERIFIER_ID, GROUP_ID, start, scores
             );
         }
-        _assertDistinctProviderRewards(actionId);
+        require(executor.verifiedMemberCount(address(token), CREATION_PHASE, actionId, GROUP_ID) == DISTINCT_PROVIDER_ACTOR_COUNT);
+        _assertNoDistinctProviderRewards(actionId);
     }
 
     function _joinDistinctProviderActors(uint256 actionId) private {
@@ -135,6 +128,9 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
                 memberNFT.setOwner(id, owner);
                 if (id != actorId) _fundJoinTokenFor(owner, 1e18);
             }
+            _joinSelfFunded(actionId, providerId, 1e18);
+            vm.prank(memberNFT.ownerOf(providerId));
+            executor.exit(address(token), actionId, providerId);
             for (uint256 id = providerId; id > actorId + 1; --id) {
                 _joinWithProvider(actionId, id - 1, 1e18, id);
                 vm.prank(memberNFT.ownerOf(id - 1));
@@ -144,20 +140,25 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         }
     }
 
-    function _assertDistinctProviderRewards(uint256 actionId) private view {
-        uint256 expected = PROPOSAL_REWARD / DISTINCT_PROVIDER_ACTOR_COUNT;
-        (, uint256 providerCount) = executor.providerIdsWithPositiveScoreByActionIdByGroupId(
-            address(token), CREATION_PHASE, actionId, GROUP_ID, 0, 0, false
+    function _assertNoDistinctProviderRewards(uint256 actionId) private view {
+        (uint256[] memory providers, uint256 providerCount) = executor.providerIdsWithPositiveScoreByActionIdByGroupId(
+            address(token), CREATION_PHASE, actionId, GROUP_ID, 0, 1, false
         );
-        require(providerCount == DISTINCT_PROVIDER_ACTOR_COUNT * MAX_PROVIDER_LAYERS, "each Provider is indexed once");
-        for (uint256 i; i < DISTINCT_PROVIDER_ACTOR_COUNT; ++i) {
-            for (uint256 layer; layer < MAX_PROVIDER_LAYERS; ++layer) {
+        require(providerCount == 1 && providers[0] == GROUP_ID, "only the owner is indexed");
+        for (uint256 layer; layer < MAX_PROVIDER_LAYERS; ++layer) {
+            require(
+                executor.providerGeneratedActionRewardByGroupIdByLayer(
+                    address(token), CREATION_PHASE, actionId, GROUP_ID, GROUP_ID, layer
+                ) == PROPOSAL_REWARD,
+                "all uncredited scores accrue to the owner"
+            );
+            for (uint256 i; i < DISTINCT_PROVIDER_ACTOR_COUNT; ++i) {
                 uint256 providerId = _distinctProviderActorId(i) + layer + 1;
                 require(
                     executor.providerGeneratedActionRewardByGroupIdByLayer(
                         address(token), CREATION_PHASE, actionId, GROUP_ID, providerId, layer
-                    ) == expected,
-                    "smaller batches preserve the exact reward at every layer"
+                    ) == 0,
+                    "exited provider has no layer reward"
                 );
             }
         }
@@ -169,12 +170,13 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
 
     function testPositiveProviderScoreRegistersGroupAndActionIndexes() external {
         _prepareRound();
+        _fundAndRejoinProvider(PROVIDER_QUOTA);
         _atPhase(4);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
 
         _submitScores(_ids(100));
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _ids(50));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _pair(50, 0));
 
         _assertProviderScores(7500e18, 7500e18, 17500e18);
 
@@ -186,10 +188,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         );
         require(actionCount == 1 && actionIds[0] == ACTION_ID, "positive Provider score adds an action");
 
-        (uint256[] memory providerIds, uint256 providerCount) = executor.providerIdsWithPositiveScoreByActionIdByGroupId(
-            address(token), 2, ACTION_ID, GROUP_ID, 0, 1, true
-        );
-        require(providerCount == 2 && providerIds[0] == PROVIDER_ID, "reverse provider page includes the external provider");
+        _assertOwnerAndExternalProviderPages();
         uint256 attributed = PROPOSAL_REWARD * 3 / 7;
         (, uint256[] memory rewards) =
             executor.providerGeneratedActionRewardsByGroupId(address(token), 2, ACTION_ID, GROUP_ID, PROVIDER_ID);
@@ -206,44 +205,64 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         require(ownerRewards[1] == groupReward && ownerRewards[2] == groupReward, "unused layers accrue to owner");
     }
 
+    function _assertOwnerAndExternalProviderPages() private view {
+        (uint256[] memory forward, uint256 forwardCount) = executor.providerIdsWithPositiveScoreByActionIdByGroupId(
+            address(token), 2, ACTION_ID, GROUP_ID, 0, 2, false
+        );
+        (uint256[] memory reverse, uint256 reverseCount) = executor.providerIdsWithPositiveScoreByActionIdByGroupId(
+            address(token), 2, ACTION_ID, GROUP_ID, 0, 2, true
+        );
+        require(forwardCount == 2 && reverseCount == 2, "both directions enumerate the complete set");
+        require(
+            (forward[0] == PROVIDER_ID && forward[1] == GROUP_ID)
+                || (forward[0] == GROUP_ID && forward[1] == PROVIDER_ID),
+            "owner and external provider are both present"
+        );
+        require(reverse[0] == forward[1] && reverse[1] == forward[0], "reverse traverses the same list");
+    }
+
     function testIndirectProviderUsesTheClosedJoinRoundAcrossBatches() external {
         _openJoinPhase();
         _castVotesForAt(VERIFIER_ID, 100e18, 3);
         vote.setVotesNum(address(token), 3, 100e18);
         vote.setVotesNumByProposalId(address(token), 3, ACTION_ID, 100e18);
         _fundJoinTokenFor(PROVIDER, 25e18);
-        _fundJoinTokenFor(VERIFIER, 1e18);
+        _fundJoinTokenFor(VERIFIER, 26e18);
+        _join(VERIFIER_ID, 25e18, 0);
+        _grantQuota(VERIFIER_ID, PROVIDER_ID, 1e18);
+        _join(PROVIDER_ID, 1e18, VERIFIER_ID);
         _grantQuota(PROVIDER_ID, MEMBER1_ID, 10e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 15e18);
-        _grantQuota(VERIFIER_ID, PROVIDER_ID, 1e18);
         _join(MEMBER1_ID, 10e18, PROVIDER_ID);
         _join(MEMBER2_ID, 15e18, PROVIDER_ID);
 
         _atPhase(4);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
-        _submitScores(_ids(100));
-        // The first block of verification is already in the next join round.
-        _join(PROVIDER_ID, 1e18, VERIFIER_ID);
+        uint256[] memory scores = new uint256[](3);
+        scores[2] = 100;
+        _submitScores(scores);
+        _withdraw(VERIFIER_ID, 24e18);
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _ids(100));
-        require(_indirectReward(2, VERIFIER_ID) == 0, "new attribution cannot change the second batch");
-        require(_indirectReward(2, GROUP_ID) == PROPOSAL_REWARD, "both batches stay unassigned");
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 3, _ids(100));
+        require(_indirectReward(2, VERIFIER_ID) == PROPOSAL_REWARD, "both batches use the same closed-round cap");
+        require(_indirectReward(2, GROUP_ID) == 0, "the owner has no remainder at the indirect layer");
 
         _atPhase(5);
         _setProposalReward(address(token), 3, ACTION_ID, PROPOSAL_REWARD);
-        uint256[] memory scores = new uint256[](3);
-        scores[0] = 100;
-        scores[1] = 100;
+        scores = new uint256[](4);
+        scores[2] = 100;
+        scores[3] = 100;
         _submitScores(scores);
-        require(_indirectReward(3, VERIFIER_ID) == PROPOSAL_REWARD, "attribution applies in the next round");
-        require(_indirectReward(3, GROUP_ID) == 0, "zero-score member creates no indirect share");
-        require(_indirectReward(2, VERIFIER_ID) == 0, "completed round stays fixed");
+        uint256 upstreamReward = PROPOSAL_REWARD * 2 / 25;
+        require(_indirectReward(3, VERIFIER_ID) == upstreamReward, "new own amount applies in the next round");
+        require(_indirectReward(3, GROUP_ID) == PROPOSAL_REWARD - upstreamReward, "new shortfall accrues to owner");
+        require(_indirectReward(2, VERIFIER_ID) == PROPOSAL_REWARD, "completed round stays fixed");
         require(
             executor.totalGeneratedActionRewardByProviderIdByLayer(address(token), 3, VERIFIER_ID, 0) == 0,
             "direct totals exclude the indirect share"
         );
         require(
-            executor.totalGeneratedActionRewardByProviderIdByLayer(address(token), 3, VERIFIER_ID, 1) == PROPOSAL_REWARD,
+            executor.totalGeneratedActionRewardByProviderIdByLayer(address(token), 3, VERIFIER_ID, 1) == upstreamReward,
             "the round total includes the indirect share at its layer"
         );
         (uint256[] memory groupIds, uint256 total) =
@@ -261,6 +280,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         executor.submitVerifierApplication(address(token), untracedAction, VERIFIER_ID, "Verifier");
         _castVotesForActionAt(untracedAction, MEMBER1_ID, VERIFIER_ID, 100e18, CREATION_PHASE);
         _prepareRound();
+        _fundAndRejoinProvider(PROVIDER_QUOTA);
         _activateGroupOn(address(token), untracedAction, GROUP_ID);
         _fundJoinTokenFor(MEMBER1, 1e18);
         _joinOn(address(token), untracedAction, GROUP_ID, MEMBER1_ID, 1e18);
@@ -270,7 +290,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _setProposalReward(address(token), CREATION_PHASE, ACTION_ID, PROPOSAL_REWARD);
         vm.prank(VERIFIER);
         executor.submitOriginScores(address(token), untracedAction, VERIFIER_ID, GROUP_ID, 0, _ids(100));
-        uint256[] memory scores = new uint256[](2);
+        uint256[] memory scores = new uint256[](3);
         scores[0] = 100;
         scores[1] = 100;
         _submitScores(scores);
@@ -369,19 +389,23 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         require(processed == expected && total == 2, "each Provider advances on the same group action list");
     }
 
-    function testIndirectProviderStopsAtGroupOwnerAndSkipsTwoMemberCycles() external {
+    function testIndirectProviderStopsAtGroupOwnerAfterReciprocalFunding() external {
         _openJoinPhase();
-        _fundJoinTokenFor(PROVIDER, 1e18);
-        _fundJoinTokenFor(MEMBER1, 1e18);
+        _fundJoinTokenFor(GROUP_OWNER, 1e18);
+        _fundJoinTokenFor(PROVIDER, 2e18);
+        _fundJoinTokenFor(MEMBER1, 2e18);
         _fundJoinTokenFor(MEMBER2, 1e18);
-        _fundJoinTokenFor(VERIFIER, 1e18);
+        _join(GROUP_ID, 1e18, 0);
+        _join(PROVIDER_ID, 1e18, 0);
         _grantQuota(PROVIDER_ID, MEMBER1_ID, 1e18);
-        _grantQuota(MEMBER1_ID, PROVIDER_ID, 1e18);
-        _grantQuota(VERIFIER_ID, GROUP_ID, 1e18);
         _join(MEMBER1_ID, 1e18, PROVIDER_ID);
+        // Self-fund after the sponsored first join, so a zero cap cannot mask the "no cycle" result.
+        _join(MEMBER1_ID, 1e18, 0);
+        _grantQuota(MEMBER1_ID, PROVIDER_ID, 1e18);
         _join(PROVIDER_ID, 1e18, MEMBER1_ID);
-        _join(GROUP_ID, 1e18, VERIFIER_ID);
         _join(MEMBER2_ID, 1e18, 0);
+        _assertAttribution(GROUP_ID, PROVIDER_ID, GROUP_ID, block.number);
+        _assertAttribution(GROUP_ID, MEMBER1_ID, PROVIDER_ID, block.number);
 
         _atPhase(4);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
@@ -389,26 +413,33 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         for (uint256 i; i < scores.length; ++i) scores[i] = 100;
         _submitScores(scores);
 
-        require(_indirectReward(2, MEMBER1_ID) == 0, "second hop cannot return to the actor");
-        require(_indirectReward(2, PROVIDER_ID) == 0, "cycle also excluded in the other direction");
+        require(_indirectReward(2, MEMBER1_ID) == 0, "reciprocal funding does not create an edge back to the actor");
+        require(_indirectReward(2, PROVIDER_ID) == 0, "provider remains in the first layer only");
         require(_indirectReward(2, VERIFIER_ID) == 0, "the group owner terminates the chain");
         require(_indirectReward(2, GROUP_ID) == PROPOSAL_REWARD, "all missing shares are grouped for distribution");
+
+        (uint256 directScore,) =
+            executor.providerScoreAtLayer(address(token), 2, ACTION_ID, GROUP_ID, PROVIDER_ID, 0);
+        require(directScore > 0, "the paying provider still earns at the direct layer");
     }
 
     function testProviderGetsOneSourceWhenDirectScorePrecedesIndirectScore() external {
         _openJoinPhase();
-        _fundJoinTokenFor(PROVIDER, 1e18);
-        _fundJoinTokenFor(VERIFIER, 1e18);
+        _fundJoinTokenFor(PROVIDER, 2e18);
+        _fundJoinTokenFor(VERIFIER, 2e18);
+        _join(VERIFIER_ID, 1e18, 0);
         _grantQuota(VERIFIER_ID, PROVIDER_ID, 1e18);
-        _grantQuota(PROVIDER_ID, MEMBER1_ID, 1e18);
         _join(PROVIDER_ID, 1e18, VERIFIER_ID);
+        _join(PROVIDER_ID, 1e18, 0);
+        _grantQuota(PROVIDER_ID, MEMBER1_ID, 1e18);
         _join(MEMBER1_ID, 1e18, PROVIDER_ID);
 
         _atPhase(4);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
-        _submitScores(_ids(100));
+        _submitScores(_pair(0, 50));
+        require(_indirectReward(2, VERIFIER_ID) == 0, "upstream layer has not been scored yet");
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _ids(100));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 2, _ids(100));
 
         require(_indirectReward(2, VERIFIER_ID) == PROPOSAL_REWARD / 2, "the second hop is credited");
         (uint256[] memory actionIds, uint256 total) = executor.actionIdsWithProviderRewardByGroupIdByProviderId(
@@ -423,14 +454,15 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         vm.prank(PROVIDER);
         executor.activateGroup(address(token), ACTION_ID, PROVIDER_ID, _defaultConfig());
         _fundJoinTokenFor(MEMBER1, 100e18);
-        _fundJoinTokenFor(PROVIDER, PROVIDER_QUOTA);
+        _fundJoinTokenFor(PROVIDER, 2 * PROVIDER_QUOTA);
+        _join(PROVIDER_ID, PROVIDER_QUOTA, 0);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, PROVIDER_QUOTA);
         _joinAt(PROVIDER_ID, MEMBER1_ID, 100e18, 0);
         _join(MEMBER2_ID, PROVIDER_QUOTA, PROVIDER_ID);
 
         _atPhase(4);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
-        _submitScores(_ids(100));
+        _submitScores(_pair(0, 100));
         vm.prank(VERIFIER);
         executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, PROVIDER_ID, 0, _ids(100));
 
@@ -449,11 +481,13 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
 
     function testProviderGroupAndActionIndexesAreRegisteredOnceAcrossPositiveBatches() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 2 * PROVIDER_QUOTA);
         _grantQuota(PROVIDER_ID, MEMBER1_ID, PROVIDER_QUOTA);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, PROVIDER_QUOTA);
         _join(MEMBER1_ID, 10e18, PROVIDER_ID);
         _join(MEMBER2_ID, 15e18, PROVIDER_ID);
+        _fundAndRejoinProvider(15e18);
         _atPhase(4);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
 
@@ -467,7 +501,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         );
         require(count == 1, "first positive score adds action");
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _ids(50));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _pair(50, 0));
 
         (uint256[] memory groupIds, uint256 total) =
             executor.groupIdsWithProviderRewardByProviderId(address(token), 2, PROVIDER_ID, 0, 1, true);
@@ -484,25 +518,27 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         require(actionTotal == 1 && actionIds.length == 0, "out-of-range action page preserves count");
     }
 
-    function testScoreQueriesExposeWholeScoreUnderFirstProviderAfterVerification() external {
+    function testScoreQueriesExposeDiscountedScoreAndRemainderAfterVerification() external {
         _prepareRound();
         _fundJoinTokenFor(MEMBER2, 25e18);
         _join(MEMBER2_ID, 25e18, 0);
+        _fundAndRejoinProvider(100e18);
         _atPhase(4);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
         vm.prank(VERIFIER);
         executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, _ids(100));
         _assertProviderScores(0, 0, 0);
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _ids(20));
-        _assertProviderScores(3500e18, 3500e18, 13500e18);
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _pair(20, 0));
+        _assertProviderScores(2000e18, 2000e18, 13500e18);
         (uint256 ownerScore, uint256 groupScore) =
             executor.providerScoreAtLayer(address(token), 2, ACTION_ID, GROUP_ID, GROUP_ID, 0);
-        require(ownerScore == 10000e18 && groupScore == 13500e18, "owner score is included");
+        require(ownerScore == 11500e18 && groupScore == 13500e18, "owner score includes the discount remainder");
     }
 
     function testFirstSuccessfulJoinKeepsItsProviderAfterExit() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, PROVIDER_QUOTA);
         _grantQuota(PROVIDER_ID, MEMBER1_ID, PROVIDER_QUOTA);
         (uint256 providerId, uint256 joinedBlock) = executor.providerAttribution(GROUP_ID, MEMBER1_ID);
@@ -550,8 +586,12 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _activateGroupOn(address(otherToken), otherActionId, GROUP_ID);
         _activateGroupOn(address(otherToken), otherActionId, GROUP_B_ID);
 
-        // A wallet can hold the group NFT and a different Provider NFT.
-        _fundJoinTokenFor(GROUP_OWNER, PROVIDER_QUOTA);
+        // The group owner's funding restriction is scoped to its NFT, not its wallet.
+        _fundJoinTokenFor(GROUP_OWNER, PROVIDER_QUOTA + 2e18);
+        _join(GROUP_ID, 1e18, 0);
+        _joinSelfFunded(ACTION_ID, GROUP_B_ID, 1e18);
+        _assertAttribution(GROUP_ID, GROUP_ID, GROUP_ID, block.number);
+        _assertAttribution(GROUP_ID, GROUP_B_ID, GROUP_ID, block.number);
         vm.prank(GROUP_OWNER);
         executor.addProviderQuota(
             address(token), ACTION_ID, GROUP_ID, GROUP_B_ID, _ids(MEMBER1_ID), _ids(PROVIDER_QUOTA)
@@ -572,6 +612,17 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _assertAttribution(GROUP_B_ID, MEMBER1_ID, GROUP_B_ID, nextBlock);
         memberNFT.setOwner(MEMBER1_ID, MEMBER2);
         _assertAttribution(GROUP_ID, MEMBER1_ID, GROUP_B_ID, firstBlock);
+    }
+
+    function _fundAndRejoinProvider(uint256 amount) private {
+        _fundJoinTokenFor(PROVIDER, amount);
+        _join(PROVIDER_ID, amount, 0);
+    }
+
+    function _pair(uint256 first, uint256 second) private pure returns (uint256[] memory scores) {
+        scores = new uint256[](2);
+        scores[0] = first;
+        scores[1] = second;
     }
 
     function _quotaRemoveFromSameWallet() private {

@@ -161,6 +161,7 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
     function testFuzzProviderQuotaUseAndRefund(uint96 grantSeed, uint96 useSeed) external {
         _openJoinPhase();
         uint256 grant = uint256(grantSeed) % 200e18 + 1e18;
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, grant);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, grant);
 

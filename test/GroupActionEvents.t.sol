@@ -80,11 +80,12 @@ contract GroupActionEventsTest is
 
     function testQuotaAndJoinEvents() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 150e18);
 
         uint256[] memory memberIds = new uint256[](2);
         memberIds[0] = MEMBER2_ID;
-        memberIds[1] = GROUP_OWNER_ID;
+        memberIds[1] = MEMBER1_ID;
         uint256[] memory amounts = new uint256[](2);
         amounts[0] = 60e18;
         amounts[1] = 40e18;
@@ -106,7 +107,7 @@ contract GroupActionEventsTest is
         require(providerId == PROVIDER_ID && memberId == MEMBER2_ID && amount == 60e18, "first grant decoded");
         require(quotaTotal == 60e18, "first grant total");
         (, memberId, amount, quotaTotal) = abi.decode(logs[1].data, (uint256, uint256, uint256, uint256));
-        require(memberId == GROUP_OWNER_ID && amount == 40e18, "second grant decoded");
+        require(memberId == MEMBER1_ID && amount == 40e18, "second grant decoded");
         require(quotaTotal == 40e18, "second grant total");
 
         vm.prank(PROVIDER);
@@ -141,11 +142,11 @@ contract GroupActionEventsTest is
             actionId: ACTION_ID,
             groupId: GROUP_ID,
             providerId: PROVIDER_ID,
-            memberId: GROUP_OWNER_ID,
+            memberId: MEMBER1_ID,
             amount: 40e18,
             quotaTotal: 0
         });
-        _quotaRemove(PROVIDER_ID, GROUP_OWNER_ID);
+        _quotaRemove(PROVIDER_ID, MEMBER1_ID);
     }
 
     function testGroupActionJoinedCarriesVerificationValues() external {
@@ -231,8 +232,8 @@ contract GroupActionEventsTest is
         _openJoinPhase();
         _fundJoinTokenFor(MEMBER2, 20e18);
         _fundJoinTokenFor(PROVIDER, 150e18);
-        _grantQuota(PROVIDER_ID, MEMBER2_ID, 150e18);
         _join(MEMBER2_ID, 20e18, 0);
+        _grantQuota(PROVIDER_ID, MEMBER2_ID, 150e18);
         _join(MEMBER2_ID, 150e18, PROVIDER_ID);
 
         vm.recordLogs();
@@ -267,6 +268,7 @@ contract GroupActionEventsTest is
 
     function testWithdrawAndProviderQuotaWithdrawEvents() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(MEMBER1, 100e18);
         _fundJoinTokenFor(PROVIDER, 150e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 150e18);
@@ -307,6 +309,7 @@ contract GroupActionEventsTest is
 
     function testProviderQuotaRemoveWithdrawsTheUsedPart() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 100e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 100e18);
         _join(MEMBER2_ID, 60e18, PROVIDER_ID);
@@ -519,6 +522,7 @@ contract GroupActionEventsTest is
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE * 5);
         _activateGroup();
         _fundJoinTokenFor(MEMBER1, 100e18);
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, PROVIDER_QUOTA);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, PROVIDER_QUOTA);
         _join(MEMBER1_ID, 100e18, 0);

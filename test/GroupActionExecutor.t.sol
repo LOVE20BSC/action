@@ -309,6 +309,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
 
     function testProviderQuotaAndAmountsConsistency() external {
         _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 250e18);
 
         uint256 secondProviderId = 11;
@@ -317,13 +318,12 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         _fundJoinTokenFor(secondProvider, 100e18);
 
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 200e18);
-        uint256[] memory ids = _ids(MEMBER2_ID);
-        vm.prank(secondProvider);
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, secondProviderId, ids, _ids(100e18));
         _grantQuota(PROVIDER_ID, MEMBER1_ID, 50e18);
 
         vm.prank(MEMBER2);
         executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 120e18, PROVIDER_ID, new string[](0));
+        vm.prank(secondProvider);
+        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, secondProviderId, _ids(MEMBER2_ID), _ids(100e18));
         vm.prank(MEMBER2);
         executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 80e18, secondProviderId, new string[](0));
         _join(MEMBER1_ID, 50e18, PROVIDER_ID);
