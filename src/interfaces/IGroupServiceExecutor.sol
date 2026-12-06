@@ -3,7 +3,7 @@ pragma solidity =0.8.37;
 
 import {IActionExecutor} from "./IActionExecutor.sol";
 import {IActionParticipationView} from "./IActionParticipation.sol";
-import {IGroupRecipients} from "./IGroupRecipients.sol";
+import {IGroupPartners} from "./IGroupPartners.sol";
 import {IMemberRewardExecutor, MemberRewardStatus} from "./IMemberRewardExecutor.sol";
 
 struct MemberRewardSummary {
@@ -28,14 +28,14 @@ interface IGroupServiceExecutorEvents {
         uint256 publicVerifierRatio,
         uint256[] providerIncentiveRatios
     );
-    event RecipientPaid(
+    event PartnerPaid(
         address indexed serviceTokenAddress,
         uint256 indexed serviceActionId,
         uint256 round,
         uint256 indexed groupId,
         address sourceTokenAddress,
         uint256 sourceActionId,
-        uint256 recipientId,
+        uint256 partnerId,
         uint256 amount
     );
     event ProviderPaid(
@@ -95,18 +95,18 @@ interface IGroupServiceExecutorErrors {
     error UnexpectedVoteData();
     error GroupNotExist(uint256 groupId);
     error NotGroupOwner(uint256 groupId);
-    error RecipientRewardAlreadyMinted(
+    error PartnerRewardAlreadyMinted(
         address serviceTokenAddress,
         uint256 serviceActionId,
         uint256 round,
         uint256 sourceActionId,
         uint256 groupId,
-        uint256 recipientId
+        uint256 partnerId
     );
-    error ZeroRecipientReward(
+    error ZeroPartnerReward(
         uint256 sourceActionId,
         uint256 groupId,
-        uint256 recipientId
+        uint256 partnerId
     );
     error ProviderRewardAlreadyMinted(
         address serviceTokenAddress,
@@ -136,7 +136,7 @@ interface IGroupServiceExecutor is
     IActionExecutor,
     IActionParticipationView,
     IMemberRewardExecutor,
-    IGroupRecipients,
+    IGroupPartners,
     IGroupServiceExecutorEvents,
     IGroupServiceExecutorErrors
 {
@@ -175,7 +175,7 @@ interface IGroupServiceExecutor is
         returns (
             MemberRewardSummary memory verifierRewardSummary,
             MemberRewardSummary memory groupOwnerRewardSummary,
-            MemberRewardSummary memory recipientRewardSummary,
+            MemberRewardSummary memory partnerRewardSummary,
             MemberRewardSummary memory providerRewardSummary,
             uint256 ownerBudgetAmount,
             uint256 ownerBudgetAmountBeforeCap
@@ -216,36 +216,36 @@ interface IGroupServiceExecutor is
         uint256 verifierId
     ) external returns (uint256 mintAmount);
 
-    function recipientRewardBySourceActionIdByGroupId(
+    function partnerRewardBySourceActionIdByGroupId(
         address serviceTokenAddress,
         uint256 round,
         uint256 serviceActionId,
         uint256 sourceActionId,
         uint256 groupId,
-        uint256 recipientId
+        uint256 partnerId
     ) external view returns (uint256 rewardAmount, bool isMinted);
 
-    function mintRecipientRewardBySourceActionIdByGroupId(
+    function mintPartnerRewardBySourceActionIdByGroupId(
         address serviceTokenAddress,
         uint256 round,
         uint256 serviceActionId,
         uint256 sourceActionId,
         uint256 groupId,
-        uint256 recipientId
+        uint256 partnerId
     ) external returns (uint256 mintAmount);
 
-    function recipientReward(
+    function partnerReward(
         address serviceTokenAddress,
         uint256 round,
         uint256 serviceActionId,
-        uint256 recipientId
+        uint256 partnerId
     ) external view returns (uint256 pendingAmount, uint256 mintedAmount, MemberRewardStatus status);
 
-    function mintRecipientReward(
+    function mintPartnerReward(
         address serviceTokenAddress,
         uint256 round,
         uint256 serviceActionId,
-        uint256 recipientId
+        uint256 partnerId
     ) external returns (uint256 mintAmount);
 
     function providerRewardBySourceActionIdByGroupId(
@@ -301,22 +301,22 @@ interface IGroupServiceExecutor is
         bool reverse
     ) external view returns (uint256[] memory actionIds, uint256 totalCount);
 
-    function groupIdsWithRecipientRewardByRecipientId(
+    function groupIdsWithPartnerRewardByPartnerId(
         address serviceTokenAddress,
         uint256 round,
         uint256 serviceActionId,
-        uint256 recipientId,
+        uint256 partnerId,
         uint256 offset,
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory groupIds, uint256 totalCount);
 
-    function actionIdsWithRecipientRewardByGroupIdByRecipientId(
+    function actionIdsWithPartnerRewardByGroupIdByPartnerId(
         address serviceTokenAddress,
         uint256 round,
         uint256 serviceActionId,
         uint256 groupId,
-        uint256 recipientId,
+        uint256 partnerId,
         uint256 offset,
         uint256 limit,
         bool reverse
@@ -331,11 +331,11 @@ interface IGroupServiceExecutor is
         uint256[] calldata groupIds
     ) external returns (uint256[] memory mintAmounts);
 
-    function mintRecipientRewards(
+    function mintPartnerRewards(
         address serviceTokenAddress,
         uint256 round,
         uint256 serviceActionId,
-        uint256 recipientId,
+        uint256 partnerId,
         uint256[] calldata sourceActionIds,
         uint256[] calldata groupIds
     ) external returns (uint256[] memory mintAmounts);

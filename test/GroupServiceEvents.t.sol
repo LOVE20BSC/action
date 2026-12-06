@@ -16,24 +16,24 @@ contract GroupServiceEventsTest is GroupServiceTestBase, IGroupServiceExecutorEv
         _assertOwnerReward(54e18, 360e18, false);
 
         vm.expectEmit(true, true, true, true, address(executor));
-        emit RecipientPaid({
+        emit PartnerPaid({
             serviceTokenAddress: address(token),
             serviceActionId: SERVICE_ACTION_ID,
             round: SERVICE_ROUND,
             groupId: GROUP_ID,
             sourceTokenAddress: address(token),
             sourceActionId: GROUP_ACTION_ID,
-            recipientId: MEMBER1_ID,
+            partnerId: MEMBER1_ID,
             amount: 27e18
         });
         vm.recordLogs();
-        require(_claimRecipient(GROUP_ACTION_ID, MEMBER1_ID) == 27e18, "first recipient received the capped share");
+        require(_claimPartner(GROUP_ACTION_ID, MEMBER1_ID) == 27e18, "first partner received the capped share");
         GroupServiceVm.Log[] memory logs = vm.getRecordedLogs();
-        require(logs.length == 2, "recipient transfer and payout event");
+        require(logs.length == 2, "partner transfer and payout event");
         require(logs[0].topics[0] == keccak256("Transfer(address,address,uint256)"), "transfer precedes payout event");
-        require(logs[1].topics[0] == IGroupServiceExecutorEvents.RecipientPaid.selector, "recipient payout");
+        require(logs[1].topics[0] == IGroupServiceExecutorEvents.PartnerPaid.selector, "partner payout");
 
-        require(_claimRecipient(GROUP_ACTION_ID_B, MEMBER2_ID) == 9e18, "second recipient received the capped share");
+        require(_claimPartner(GROUP_ACTION_ID_B, MEMBER2_ID) == 9e18, "second partner received the capped share");
         _assertOwnerReward(54e18, 360e18, false);
 
         vm.expectEmit(true, true, true, true, address(executor));
@@ -97,9 +97,9 @@ contract GroupServiceEventsTest is GroupServiceTestBase, IGroupServiceExecutorEv
     function testVerifierSettlementEventPair() external {
         _prepareCappedTwoActionScenario();
         (uint256 ownerPaid, uint256 ownerBurned) = _settleService(GROUP_ID);
-        require(ownerPaid == 54e18 && ownerBurned == 360e18, "owner can settle before the recipients");
-        require(_claimRecipient(GROUP_ACTION_ID, MEMBER1_ID) == 27e18, "same recipient payout when owner goes first");
-        require(token.burnedTotal() == 360e18, "recipient did not repeat the owner's burn");
+        require(ownerPaid == 54e18 && ownerBurned == 360e18, "owner can settle before the partners");
+        require(_claimPartner(GROUP_ACTION_ID, MEMBER1_ID) == 27e18, "same partner payout when owner goes first");
+        require(token.burnedTotal() == 360e18, "partner did not repeat the owner's burn");
 
         vm.expectEmit(true, true, true, true, address(executor));
         emit MemberRewardMinted({
@@ -225,8 +225,8 @@ contract GroupServiceEventsTest is GroupServiceTestBase, IGroupServiceExecutorEv
         stake.setGovPower(address(token), SERVICE_ROUND, GROUP_ID, 10e18);
         _armServiceReward(SERVICE_REWARD);
         _atPhase(VERIFY_PHASE);
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(PRECISION / 2));
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID_B, _ids(MEMBER2_ID), _ratios(PRECISION / 4));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(PRECISION / 2));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID_B, _ids(MEMBER2_ID), _ratios(PRECISION / 4));
         _atPhase(MINT_PHASE);
     }
 }

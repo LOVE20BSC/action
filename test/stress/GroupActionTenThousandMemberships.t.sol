@@ -171,7 +171,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
 
     function verifyActions() external {
         vm.prank(member1);
-        service.setRecipients(address(token), actionIds[0], OWNER_ID, _one(PARTNER_ID), _one(0.5e18), new string[](1));
+        service.setPartners(address(token), actionIds[0], OWNER_ID, _one(PARTNER_ID), _one(0.5e18), new string[](1));
         uint256[] memory scores = _scoreBatch();
         vm.startPrank(member2);
         for (uint256 i; i < ACTION_COUNT; ++i) {
@@ -274,7 +274,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
             require(pending == 0 && minted == amount && status == MemberRewardStatus.Settled);
         }
         vm.prank(_participant(PARTNER_ID));
-        require(service.mintRecipientReward(address(token), round, serviceActionId, PARTNER_ID) == expected.partner);
+        require(service.mintPartnerReward(address(token), round, serviceActionId, PARTNER_ID) == expected.partner);
         vm.cool(address(group));
         vm.cool(address(service));
         vm.prank(member1);

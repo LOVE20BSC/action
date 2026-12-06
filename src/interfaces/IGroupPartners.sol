@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-interface IGroupRecipientsEvents {
-    event RecipientsChanged(
+interface IGroupPartnersEvents {
+    event PartnersChanged(
         address indexed sourceTokenAddress,
         uint256 indexed sourceActionId,
         uint256 round,
         uint256 indexed groupId,
-        uint256[] recipientIds,
+        uint256[] partnerIds,
         uint256[] ratios,
         string[] remarks,
-        uint256[] prevRecipientIds,
+        uint256[] prevPartnerIds,
         uint256[] prevRatios,
         string[] prevRemarks
     );
 }
 
-interface IGroupRecipientsErrors {
+interface IGroupPartnersErrors {
     error DistributionOverflow(
         uint256 configured,
         uint256 limit
@@ -25,26 +25,26 @@ interface IGroupRecipientsErrors {
         address sourceTokenAddress,
         uint256 sourceActionId
     );
-    error TooManyRecipients(
+    error TooManyPartners(
         uint256 count,
         uint256 maxCount
     );
-    error RecipientActionsLimitExceeded(
+    error PartnerActionsLimitExceeded(
         address sourceTokenAddress,
         uint256 groupId,
         uint256 actual,
         uint256 limit
     );
-    error ZeroRecipientRatio(uint256 recipientId);
-    error RecipientArrayLengthMismatch(
-        uint256 recipientIdsLength,
+    error ZeroPartnerRatio(uint256 partnerId);
+    error PartnerArrayLengthMismatch(
+        uint256 partnerIdsLength,
         uint256 ratiosLength,
         uint256 remarksLength
     );
     error DuplicateMemberId(uint256 memberId);
-    error RecipientIsGroupId(
+    error PartnerIsGroupId(
         uint256 groupId,
-        uint256 recipientId
+        uint256 partnerId
     );
     error RemarkTooLong(
         uint256 index,
@@ -53,36 +53,36 @@ interface IGroupRecipientsErrors {
     );
 }
 
-interface IGroupRecipients is IGroupRecipientsEvents, IGroupRecipientsErrors {
+interface IGroupPartners is IGroupPartnersEvents, IGroupPartnersErrors {
     function PRECISION() external view returns (uint256);
-    function MAX_RECIPIENTS_PER_ACTION() external view returns (uint256);
-    function MAX_RECIPIENT_ACTIONS_PER_TOKEN_GROUP() external view returns (uint256);
+    function MAX_PARTNERS_PER_ACTION() external view returns (uint256);
+    function MAX_PARTNER_ACTIONS_PER_TOKEN_GROUP() external view returns (uint256);
 
-    function setRecipients(
+    function setPartners(
         address tokenAddress,
         uint256 actionId,
         uint256 groupId,
-        uint256[] calldata recipientIds,
+        uint256[] calldata partnerIds,
         uint256[] calldata ratios,
         string[] calldata remarks
     ) external;
 
-    function recipients(
+    function partners(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 groupId
-    ) external view returns (uint256[] memory recipientIds, uint256[] memory ratios, string[] memory remarks);
+    ) external view returns (uint256[] memory partnerIds, uint256[] memory ratios, string[] memory remarks);
 
-    function recipientRatio(
+    function partnerRatio(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 groupId,
-        uint256 recipientId
+        uint256 partnerId
     ) external view returns (uint256 ratio);
 
-    function actionIdsWithRecipients(
+    function actionIdsWithPartners(
         address tokenAddress,
         uint256 groupId,
         uint256 round,
@@ -91,18 +91,18 @@ interface IGroupRecipients is IGroupRecipientsEvents, IGroupRecipientsErrors {
         bool reverse
     ) external view returns (uint256[] memory actionIds, uint256 totalCount);
 
-    function groupIdsByRecipientId(
+    function groupIdsByPartnerId(
         address tokenAddress,
-        uint256 recipientId,
+        uint256 partnerId,
         uint256 offset,
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory groupIds, uint256 totalCount);
 
-    function actionIdsByGroupIdByRecipientId(
+    function actionIdsByGroupIdByPartnerId(
         address tokenAddress,
         uint256 groupId,
-        uint256 recipientId,
+        uint256 partnerId,
         uint256 offset,
         uint256 limit,
         bool reverse

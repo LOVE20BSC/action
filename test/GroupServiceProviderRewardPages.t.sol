@@ -74,24 +74,24 @@ contract GroupServiceProviderRewardPagesTest is GroupServiceTestBase {
         _assertReward(actionIds[0], GROUP_ID, 75, true);
     }
 
-    function testRecipientPagesGroupThenActions() external {
+    function testPartnerPagesGroupThenActions() external {
         _createServiceAction(SERVICE_ACTION_ID, 0, 0.5e18);
         _atPhase(VERIFY_PHASE);
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
-        _setRecipients(GROUP_OWNER_B_ID, GROUP_ACTION_ID_B, _ids(MEMBER1_ID), _ratios(0.5e18));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
+        _setPartners(GROUP_OWNER_B_ID, GROUP_ACTION_ID_B, _ids(MEMBER1_ID), _ratios(0.5e18));
 
-        (uint256[] memory groupIds, uint256 total) = executor.groupIdsWithRecipientRewardByRecipientId(
+        (uint256[] memory groupIds, uint256 total) = executor.groupIdsWithPartnerRewardByPartnerId(
             address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID, 0, 1, false
         );
-        require(total == 2 && groupIds.length == 1 && groupIds[0] == GROUP_ID, "first recipient group");
-        (groupIds, total) = executor.groupIdsWithRecipientRewardByRecipientId(
+        require(total == 2 && groupIds.length == 1 && groupIds[0] == GROUP_ID, "first partner group");
+        (groupIds, total) = executor.groupIdsWithPartnerRewardByPartnerId(
             address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID, 1, 1, false
         );
-        require(total == 2 && groupIds.length == 1 && groupIds[0] == GROUP_OWNER_B_ID, "second recipient group");
-        (uint256[] memory actionIds, uint256 actionCount) = executor.actionIdsWithRecipientRewardByGroupIdByRecipientId(
+        require(total == 2 && groupIds.length == 1 && groupIds[0] == GROUP_OWNER_B_ID, "second partner group");
+        (uint256[] memory actionIds, uint256 actionCount) = executor.actionIdsWithPartnerRewardByGroupIdByPartnerId(
             address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID, MEMBER1_ID, 0, 2, false
         );
-        require(actionCount == 1 && actionIds.length == 1 && actionIds[0] == GROUP_ACTION_ID, "recipient action page");
+        require(actionCount == 1 && actionIds.length == 1 && actionIds[0] == GROUP_ACTION_ID, "partner action page");
     }
 
     function testRoleMintsPayOnlyRemainingSharesAcrossGroups() external {
@@ -104,9 +104,9 @@ contract GroupServiceProviderRewardPagesTest is GroupServiceTestBase {
         groupAction.setMarketScores(address(token), SERVICE_ROUND, GROUP_ACTION_ID_B, GROUP_ID, 50, MEMBER1_ID, 50);
 
         _atPhase(VERIFY_PHASE);
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
-        _setRecipients(GROUP_OWNER_B_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID_B, _ids(MEMBER1_ID), _ratios(0.5e18));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
+        _setPartners(GROUP_OWNER_B_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID_B, _ids(MEMBER1_ID), _ratios(0.5e18));
         _atPhase(MINT_PHASE);
 
         vm.prank(MEMBER1);
@@ -116,13 +116,13 @@ contract GroupServiceProviderRewardPagesTest is GroupServiceTestBase {
             ) == 25,
             "one provider source paid"
         );
-        require(_claimRecipient(GROUP_ACTION_ID, MEMBER1_ID) == 37, "one recipient source paid");
+        require(_claimPartner(GROUP_ACTION_ID, MEMBER1_ID) == 37, "one partner source paid");
         _assertRoleRewards(50, 25, 74, 37, MemberRewardStatus.Pending);
 
         vm.prank(GROUP_OWNER_B);
         require(executor.mintGroupOwnerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_OWNER_B_ID) == 38);
         vm.prank(MEMBER1);
-        require(executor.mintRecipientReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID) == 74);
+        require(executor.mintPartnerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID) == 74);
         vm.prank(MEMBER1);
         require(executor.mintProviderReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID) == 50);
         _assertRoleRewards(0, 75, 0, 111, MemberRewardStatus.Settled);
@@ -141,15 +141,15 @@ contract GroupServiceProviderRewardPagesTest is GroupServiceTestBase {
     function _assertRoleRewards(
         uint256 providerPending,
         uint256 providerMinted,
-        uint256 recipientPending,
-        uint256 recipientMinted,
+        uint256 partnerPending,
+        uint256 partnerMinted,
         MemberRewardStatus expectedStatus
     ) private view {
         (uint256 pending, uint256 minted, MemberRewardStatus status) =
             executor.providerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
         require(pending == providerPending && minted == providerMinted && status == expectedStatus, "provider totals");
-        (pending, minted, status) = executor.recipientReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
-        require(pending == recipientPending && minted == recipientMinted && status == expectedStatus, "recipient totals");
+        (pending, minted, status) = executor.partnerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
+        require(pending == partnerPending && minted == partnerMinted && status == expectedStatus, "partner totals");
     }
 
     function _assertReward(uint256 sourceActionId, uint256 groupId, uint256 expectedAmount, bool expectedMinted)

@@ -12,7 +12,7 @@ import {ProposalRewardStatus} from "@core/interfaces/IMint.sol";
 struct TestServiceRewardDetails {
     MemberRewardSummary owner;
     MemberRewardSummary verifier;
-    MemberRewardSummary recipient;
+    MemberRewardSummary partner;
     MemberRewardSummary provider;
     uint256 ownerBudget;
     uint256 ownerBudgetBeforeCap;
@@ -52,13 +52,13 @@ interface GroupServiceVm {
 ///      mocks for the Mint / Stake / GroupActionExecutor / Launch
 ///      periphery. The phase model follows the spec: the service action is
 ///      created at vote round R (SERVICE_ROUND), joins at R+1, configures
-///      recipients at R+2 (verify round) and settles at R+3 (mint round), while
+///      partners at R+2 (verify round) and settles at R+3 (mint round), while
 ///      the served GroupAction round R has already been verified at R+2.
 abstract contract GroupServiceTestBase {
     GroupServiceVm internal constant vm = GroupServiceVm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     uint256 internal constant PRECISION = 1e18;
-    uint256 internal constant MAX_RECIPIENTS_PER_ACTION = 8;
+    uint256 internal constant MAX_PARTNERS_PER_ACTION = 8;
 
     uint256 internal constant CREATION_PHASE = 2;
     uint256 internal constant JOIN_PHASE = 3;
@@ -130,7 +130,7 @@ abstract contract GroupServiceTestBase {
         launch.setParentToken(address(childToken), address(token));
         launch.setParentToken(address(grandChildToken), address(childToken));
 
-        // The source GroupAction actions exist in the mock's eyes; `setRecipients` now refuses
+        // The source GroupAction actions exist in the mock's eyes; `setPartners` now refuses
         // configurations keyed to actions this executor never created.
         groupAction.setJoinTokenAddress(address(token), GROUP_ACTION_ID, address(token));
         groupAction.setJoinTokenAddress(address(token), GROUP_ACTION_ID_B, address(token));
@@ -394,48 +394,48 @@ abstract contract GroupServiceTestBase {
     {
         MemberRewardSummary memory verifier;
         MemberRewardSummary memory owner;
-        (verifier, owner, details.recipient, details.provider, details.ownerBudget, details.ownerBudgetBeforeCap) =
+        (verifier, owner, details.partner, details.provider, details.ownerBudget, details.ownerBudgetBeforeCap) =
             executor.memberRewardDetail(serviceToken, round, actionId, memberId);
         details.owner = owner;
         details.verifier = verifier;
     }
 
-    function _claimRecipient(uint256 sourceActionId, uint256 recipientId) internal returns (uint256) {
-        return _claimRecipientOn(SERVICE_ACTION_ID, sourceActionId, recipientId);
+    function _claimPartner(uint256 sourceActionId, uint256 partnerId) internal returns (uint256) {
+        return _claimPartnerOn(SERVICE_ACTION_ID, sourceActionId, partnerId);
     }
 
-    function _claimRecipientOn(uint256 serviceActionId, uint256 sourceActionId, uint256 recipientId)
+    function _claimPartnerOn(uint256 serviceActionId, uint256 sourceActionId, uint256 partnerId)
         internal
         returns (uint256)
     {
-        vm.prank(_memberAddress(recipientId));
-        return executor.mintRecipientRewardBySourceActionIdByGroupId(
-            address(token), SERVICE_ROUND, serviceActionId, sourceActionId, GROUP_ID, recipientId
+        vm.prank(_memberAddress(partnerId));
+        return executor.mintPartnerRewardBySourceActionIdByGroupId(
+            address(token), SERVICE_ROUND, serviceActionId, sourceActionId, GROUP_ID, partnerId
         );
     }
 
-    function _setRecipients(
+    function _setPartners(
         uint256 groupId,
         uint256 sourceActionId,
-        uint256[] memory recipientIds,
+        uint256[] memory partnerIds,
         uint256[] memory ratios
     ) internal {
-        string[] memory remarks = new string[](recipientIds.length);
-        for (uint256 i = 0; i < recipientIds.length; i++) {
+        string[] memory remarks = new string[](partnerIds.length);
+        for (uint256 i = 0; i < partnerIds.length; i++) {
             remarks[i] = "";
         }
-        _setRecipients(groupId, sourceActionId, recipientIds, ratios, remarks);
+        _setPartners(groupId, sourceActionId, partnerIds, ratios, remarks);
     }
 
-    function _setRecipients(
+    function _setPartners(
         uint256 groupId,
         uint256 sourceActionId,
-        uint256[] memory recipientIds,
+        uint256[] memory partnerIds,
         uint256[] memory ratios,
         string[] memory remarks
     ) internal {
         vm.prank(_memberAddress(groupId));
-        executor.setRecipients(address(token), sourceActionId, groupId, recipientIds, ratios, remarks);
+        executor.setPartners(address(token), sourceActionId, groupId, partnerIds, ratios, remarks);
     }
 
     /// @dev The standard scenario: one community group action with a single

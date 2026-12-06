@@ -15,10 +15,10 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         uint256 unknownActionId = SERVICE_ACTION_ID + 1;
         vm.expectCall(address(phase), phaseCall, 6);
 
-        (uint256 rewardAmount, bool isMinted) = executor.recipientRewardBySourceActionIdByGroupId(
+        (uint256 rewardAmount, bool isMinted) = executor.partnerRewardBySourceActionIdByGroupId(
             address(token), SERVICE_ROUND, unknownActionId, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID
         );
-        require(rewardAmount == 0 && !isMinted, "unknown recipient reward is empty");
+        require(rewardAmount == 0 && !isMinted, "unknown partner reward is empty");
 
         (rewardAmount, isMinted) = executor.providerRewardBySourceActionIdByGroupId(
             address(token), SERVICE_ROUND, unknownActionId, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID
@@ -29,7 +29,7 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         vm.expectRevert(
             abi.encodeWithSelector(IActionExecutorErrors.ActionNotCreated.selector, address(token), unknownActionId)
         );
-        executor.mintRecipientRewardBySourceActionIdByGroupId(
+        executor.mintPartnerRewardBySourceActionIdByGroupId(
             address(token), SERVICE_ROUND, unknownActionId, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID
         );
 
@@ -42,9 +42,9 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         );
 
         (uint256 pending, uint256 minted, MemberRewardStatus status) =
-            executor.recipientReward(address(token), SERVICE_ROUND + 1, unknownActionId, MEMBER1_ID);
-        require(pending == 0 && minted == 0, "future recipient summary is empty");
-        require(status == MemberRewardStatus.Unavailable, "future recipient summary is unavailable");
+            executor.partnerReward(address(token), SERVICE_ROUND + 1, unknownActionId, MEMBER1_ID);
+        require(pending == 0 && minted == 0, "future partner summary is empty");
+        require(status == MemberRewardStatus.Unavailable, "future partner summary is unavailable");
 
         (pending, minted, status) = executor.providerReward(
             address(token), SERVICE_ROUND + 1, unknownActionId, MEMBER1_ID
@@ -680,7 +680,7 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         require(claimed, "claimed flag");
         require(verifierReward == 0 && ownerReward == 450e18, "roles recorded");
         require(ownerBurned == 0, "no burn recorded");
-        require(ownerDistributed == 0 && ownerRemaining == 450e18, "owner kept everything without recipients");
+        require(ownerDistributed == 0 && ownerRemaining == 450e18, "owner kept everything without partners");
 
         (uint256 mintAmount, uint256 burnAmount, bool minted) =
             _memberAccounting(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID);
@@ -732,7 +732,7 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
 
     function testSettlementTinyAmountsWithFullRedistribution() external {
         // Legacy minimal reproduction: S = 3, T = 3, G = 2, g = 2 with a 100%
-        // recipient configuration. The old double floor underflowed here.
+        // partner configuration. The old double floor underflowed here.
         _atPhase(CREATION_PHASE);
         _createServiceAction(SERVICE_ACTION_ID, 0, PRECISION / 2);
         _atPhase(JOIN_PHASE);
@@ -743,15 +743,15 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
         _armServiceReward(3);
         _atPhase(VERIFY_PHASE);
 
-        // 100% of the owner slice goes to one recipient.
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(PRECISION));
+        // 100% of the owner slice goes to one partner.
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(PRECISION));
 
         _atPhase(MINT_PHASE);
         vm.prank(GROUP_OWNER);
         vm.expectRevert(abi.encodeWithSelector(IGroupServiceExecutorErrors.ZeroOwnerRewardRemaining.selector, GROUP_ID));
         executor.mintMemberReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID);
-        require(_claimRecipient(GROUP_ACTION_ID, MEMBER1_ID) == 1, "recipient claims the full slice");
-        require(token.balanceOf(MEMBER1) == 1, "recipient paid the full slice");
+        require(_claimPartner(GROUP_ACTION_ID, MEMBER1_ID) == 1, "partner claims the full slice");
+        require(token.balanceOf(MEMBER1) == 1, "partner paid the full slice");
         require(token.balanceOf(GROUP_OWNER) == 0, "owner kept nothing");
 
         (uint256 verifierMint,) = _settleService(VERIFIER_ID);

@@ -3,7 +3,7 @@ pragma solidity =0.8.37;
 
 import {GroupServiceStorage} from "./GroupServiceStorage.sol";
 import {MAX_PROVIDER_LAYERS as PROVIDER_LAYER_LIMIT} from "./ProviderIncentives.sol";
-import {GroupServiceRecipients} from "./GroupServiceRecipients.sol";
+import {GroupServicePartners} from "./GroupServicePartners.sol";
 import {GroupServiceMemberRewards} from "./GroupServiceMemberRewards.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
 import {ExecutorBase} from "./ExecutorBase.sol";
@@ -22,8 +22,8 @@ import {IStake} from "@core/interfaces/IStake.sol";
 
 contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
     uint256 public constant PRECISION = GroupServiceStorage.PRECISION;
-    uint256 public constant MAX_RECIPIENTS_PER_ACTION = GroupServiceStorage.MAX_RECIPIENTS_PER_ACTION;
-    uint256 public constant MAX_RECIPIENT_ACTIONS_PER_TOKEN_GROUP = GroupServiceStorage.MAX_RECIPIENT_ACTIONS_PER_TOKEN_GROUP;
+    uint256 public constant MAX_PARTNERS_PER_ACTION = GroupServiceStorage.MAX_PARTNERS_PER_ACTION;
+    uint256 public constant MAX_PARTNER_ACTIONS_PER_TOKEN_GROUP = GroupServiceStorage.MAX_PARTNER_ACTIONS_PER_TOKEN_GROUP;
     uint256 public constant MAX_PROVIDER_LAYERS = PROVIDER_LAYER_LIMIT;
 
     uint256 private constant CREATION_DATA_MIN_BYTES = 192;
@@ -95,18 +95,18 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         return _layout.providerIncentiveRatiosByActionId[serviceTokenAddress][serviceActionId];
     }
 
-    function recipientRewardBySourceActionIdByGroupId(
+    function partnerRewardBySourceActionIdByGroupId(
         address serviceTokenAddress,
         uint256 round,
         uint256 serviceActionId,
         uint256 sourceActionId,
         uint256 groupId,
-        uint256 recipientId
+        uint256 partnerId
     ) external view returns (uint256 rewardAmount, bool isMinted) {
-        return GroupServiceMemberRewards.recipientRewardForSource(
+        return GroupServiceMemberRewards.partnerRewardForSource(
             _layout,
             _protocol(),
-            GroupServiceStorage.MemberRewardKey(serviceTokenAddress, round, serviceActionId, recipientId),
+            GroupServiceStorage.MemberRewardKey(serviceTokenAddress, round, serviceActionId, partnerId),
             sourceActionId,
             groupId,
             _mintRound()
@@ -132,18 +132,18 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function mintRecipientRewardBySourceActionIdByGroupId(
+    function mintPartnerRewardBySourceActionIdByGroupId(
         address serviceTokenAddress,
         uint256 round,
         uint256 serviceActionId,
         uint256 sourceActionId,
         uint256 groupId,
-        uint256 recipientId
-    ) external nonReentrant onlyMemberOwner(recipientId) returns (uint256 mintAmount) {
-        return GroupServiceMemberRewards.mintRecipientRewardForSource(
+        uint256 partnerId
+    ) external nonReentrant onlyMemberOwner(partnerId) returns (uint256 mintAmount) {
+        return GroupServiceMemberRewards.mintPartnerRewardForSource(
             _layout,
             _protocol(),
-            GroupServiceStorage.MemberRewardKey(serviceTokenAddress, round, serviceActionId, recipientId),
+            GroupServiceStorage.MemberRewardKey(serviceTokenAddress, round, serviceActionId, partnerId),
             sourceActionId,
             groupId,
             _mintRound()
@@ -169,16 +169,16 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         );
     }
 
-    function recipientReward(
+    function partnerReward(
         address serviceTokenAddress,
         uint256 round,
         uint256 serviceActionId,
-        uint256 recipientId
+        uint256 partnerId
     ) external view returns (uint256 pendingAmount, uint256 mintedAmount, MemberRewardStatus status) {
-        MemberRewardSummary memory reward = GroupServiceMemberRewards.recipientReward(
+        MemberRewardSummary memory reward = GroupServiceMemberRewards.partnerReward(
             _layout,
             _protocol(),
-            GroupServiceStorage.MemberRewardKey(serviceTokenAddress, round, serviceActionId, recipientId),
+            GroupServiceStorage.MemberRewardKey(serviceTokenAddress, round, serviceActionId, partnerId),
             _mintRound()
         );
         return (reward.pendingAmount, reward.mintedAmount, reward.status);
@@ -200,16 +200,16 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function mintRecipientReward(
+    function mintPartnerReward(
         address serviceTokenAddress,
         uint256 round,
         uint256 serviceActionId,
-        uint256 recipientId
-    ) external nonReentrant onlyMemberOwner(recipientId) returns (uint256 mintAmount) {
-        return GroupServiceMemberRewards.mintRecipientReward(
+        uint256 partnerId
+    ) external nonReentrant onlyMemberOwner(partnerId) returns (uint256 mintAmount) {
+        return GroupServiceMemberRewards.mintPartnerReward(
             _layout,
             _protocol(),
-            GroupServiceStorage.MemberRewardKey(serviceTokenAddress, round, serviceActionId, recipientId),
+            GroupServiceStorage.MemberRewardKey(serviceTokenAddress, round, serviceActionId, partnerId),
             PHASE_ADDRESS
         );
     }
@@ -264,11 +264,11 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         );
     }
 
-    function groupIdsWithRecipientRewardByRecipientId(
+    function groupIdsWithPartnerRewardByPartnerId(
         address serviceTokenAddress,
         uint256 round,
         uint256 serviceActionId,
-        uint256 recipientId,
+        uint256 partnerId,
         uint256 offset,
         uint256 limit,
         bool reverse
@@ -276,17 +276,17 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         address sourceTokenAddress =
             GroupServiceStorage.sourceTokenAddressForRound(_layout, serviceTokenAddress, round, serviceActionId);
         if (sourceTokenAddress == address(0)) return (new uint256[](0), 0);
-        return GroupServiceRecipients.groupIdsByRecipientId(
-            _layout, sourceTokenAddress, round, recipientId, offset, limit, reverse
+        return GroupServicePartners.groupIdsByPartnerId(
+            _layout, sourceTokenAddress, round, partnerId, offset, limit, reverse
         );
     }
 
-    function actionIdsWithRecipientRewardByGroupIdByRecipientId(
+    function actionIdsWithPartnerRewardByGroupIdByPartnerId(
         address serviceTokenAddress,
         uint256 round,
         uint256 serviceActionId,
         uint256 groupId,
-        uint256 recipientId,
+        uint256 partnerId,
         uint256 offset,
         uint256 limit,
         bool reverse
@@ -294,8 +294,8 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         address sourceTokenAddress =
             GroupServiceStorage.sourceTokenAddressForRound(_layout, serviceTokenAddress, round, serviceActionId);
         if (sourceTokenAddress == address(0)) return (new uint256[](0), 0);
-        return GroupServiceRecipients.actionIdsByGroupIdByRecipientId(
-            _layout, sourceTokenAddress, round, groupId, recipientId, offset, limit, reverse
+        return GroupServicePartners.actionIdsByGroupIdByPartnerId(
+            _layout, sourceTokenAddress, round, groupId, partnerId, offset, limit, reverse
         );
     }
 
@@ -320,19 +320,19 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function mintRecipientRewards(
+    function mintPartnerRewards(
         address serviceTokenAddress,
         uint256 round,
         uint256 serviceActionId,
-        uint256 recipientId,
+        uint256 partnerId,
         uint256[] calldata sourceActionIds,
         uint256[] calldata groupIds
-    ) external nonReentrant onlyMemberOwner(recipientId) returns (uint256[] memory mintAmounts) {
+    ) external nonReentrant onlyMemberOwner(partnerId) returns (uint256[] memory mintAmounts) {
         _checkSourceRewardBatchLength(sourceActionIds.length, groupIds.length);
-        return GroupServiceMemberRewards.mintRecipientRewards(
+        return GroupServiceMemberRewards.mintPartnerRewards(
             _layout,
             _protocol(),
-            GroupServiceStorage.MemberRewardKey(serviceTokenAddress, round, serviceActionId, recipientId),
+            GroupServiceStorage.MemberRewardKey(serviceTokenAddress, round, serviceActionId, partnerId),
             sourceActionIds,
             groupIds,
             _mintRound()
@@ -455,7 +455,7 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
     ) external view returns (
         MemberRewardSummary memory verifierRewardSummary,
         MemberRewardSummary memory groupOwnerRewardSummary,
-        MemberRewardSummary memory recipientRewardSummary,
+        MemberRewardSummary memory partnerRewardSummary,
         MemberRewardSummary memory providerRewardSummary,
         uint256 ownerBudgetAmount,
         uint256 ownerBudgetAmountBeforeCap
@@ -465,7 +465,7 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         return (
             details.verifier,
             details.groupOwner,
-            details.recipient,
+            details.partner,
             details.provider,
             details.ownerBudgetAmount,
             details.ownerBudgetAmountBeforeCap
@@ -481,37 +481,37 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         GroupServiceMemberRewards.MemberRewardDetails memory details =
             _memberDetails(GroupServiceStorage.MemberRewardKey(tokenAddress, round, actionId, memberId));
         pendingAmount = details.groupOwner.pendingAmount + details.verifier.pendingAmount
-            + details.recipient.pendingAmount + details.provider.pendingAmount;
+            + details.partner.pendingAmount + details.provider.pendingAmount;
         mintedAmount = details.groupOwner.mintedAmount + details.verifier.mintedAmount
-            + details.recipient.mintedAmount + details.provider.mintedAmount;
+            + details.partner.mintedAmount + details.provider.mintedAmount;
         bool hasPending = pendingAmount != 0 || details.groupOwner.status == MemberRewardStatus.Pending;
         bool hasSettled = mintedAmount != 0 || details.groupOwner.status == MemberRewardStatus.Settled;
         status = _status(hasPending, hasSettled);
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function setRecipients(
+    function setPartners(
         address tokenAddress,
         uint256 actionId,
         uint256 groupId,
-        uint256[] calldata recipientIds,
+        uint256[] calldata partnerIds,
         uint256[] calldata ratios,
         string[] calldata remarks
     ) external onlyGroupOwner(groupId) {
-        GroupServiceRecipients.setRecipients(
+        GroupServicePartners.setPartners(
             _layout,
             _protocol(),
             tokenAddress,
             currentVerifyRound(),
             actionId,
             groupId,
-            recipientIds,
+            partnerIds,
             ratios,
             remarks
         );
     }
 
-    function recipients(
+    function partners(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
@@ -520,25 +520,25 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         external
         view
         returns (
-            uint256[] memory recipientIds,
+            uint256[] memory partnerIds,
             uint256[] memory ratios,
             string[] memory remarks
         )
     {
-        return GroupServiceRecipients.recipients(_layout, tokenAddress, round, actionId, groupId);
+        return GroupServicePartners.partners(_layout, tokenAddress, round, actionId, groupId);
     }
 
-    function recipientRatio(
+    function partnerRatio(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 groupId,
-        uint256 recipientId
+        uint256 partnerId
     ) external view returns (uint256 ratio) {
-        return GroupServiceRecipients.recipientRatio(_layout, tokenAddress, round, actionId, groupId, recipientId);
+        return GroupServicePartners.partnerRatio(_layout, tokenAddress, round, actionId, groupId, partnerId);
     }
 
-    function actionIdsWithRecipients(
+    function actionIdsWithPartners(
         address tokenAddress,
         uint256 groupId,
         uint256 round,
@@ -546,33 +546,33 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory actionIds, uint256 totalCount) {
-        return GroupServiceRecipients.actionIdsWithRecipients(
+        return GroupServicePartners.actionIdsWithPartners(
             _layout, tokenAddress, groupId, round, offset, limit, reverse
         );
     }
 
-    function groupIdsByRecipientId(
+    function groupIdsByPartnerId(
         address tokenAddress,
-        uint256 recipientId,
+        uint256 partnerId,
         uint256 offset,
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
-        return GroupServiceRecipients.groupIdsByRecipientId(
-            _layout, tokenAddress, currentVerifyRound(), recipientId, offset, limit, reverse
+        return GroupServicePartners.groupIdsByPartnerId(
+            _layout, tokenAddress, currentVerifyRound(), partnerId, offset, limit, reverse
         );
     }
 
-    function actionIdsByGroupIdByRecipientId(
+    function actionIdsByGroupIdByPartnerId(
         address tokenAddress,
         uint256 groupId,
-        uint256 recipientId,
+        uint256 partnerId,
         uint256 offset,
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory actionIds, uint256 totalCount) {
-        return GroupServiceRecipients.actionIdsByGroupIdByRecipientId(
-            _layout, tokenAddress, currentVerifyRound(), groupId, recipientId, offset, limit, reverse
+        return GroupServicePartners.actionIdsByGroupIdByPartnerId(
+            _layout, tokenAddress, currentVerifyRound(), groupId, partnerId, offset, limit, reverse
         );
     }
 

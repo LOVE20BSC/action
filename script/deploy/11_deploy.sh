@@ -75,7 +75,7 @@ fi
 echo "=== Deploying Action Contracts to $network ==="
 echo "  CHAIN_ID: $CHAIN_ID"
 
-LIBRARY_NAMES="GroupActionJoin GroupActionManager GroupActionVerify GroupActionRewards GroupServiceMemberRewards GroupServiceRecipients"
+LIBRARY_NAMES="GroupActionJoin GroupActionManager GroupActionVerify GroupActionRewards GroupServiceMemberRewards GroupServicePartners"
 
 library_address_field() {
     printf '%s_LIBRARY_ADDRESS' \

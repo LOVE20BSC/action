@@ -35,8 +35,8 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
     struct Allocation {
         uint256 budget;
         uint256 provider;
-        uint256 recipientA;
-        uint256 recipientB;
+        uint256 partnerA;
+        uint256 partnerB;
         uint256 ownerSelf;
         uint256 burn;
         uint256 verifierA;
@@ -54,8 +54,8 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         _advancePhase();
         _joinSourceGroups();
         _advancePhase();
-        _setRecipient(sourceA, OWNER_ID, PROVIDER_ID, 0.5e18);
-        _setRecipient(sourceB, OWNER_ID, PROVIDER_ID, 0.25e18);
+        _setPartner(sourceA, OWNER_ID, PROVIDER_ID, 0.5e18);
+        _setPartner(sourceB, OWNER_ID, PROVIDER_ID, 0.25e18);
         _verifySources();
         _advancePhase();
     }
@@ -86,26 +86,26 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         );
         require(
             token.balanceOf(member2) - originalProviderBalance
-                == expected.provider + expected.recipientA + expected.recipientB + expected.verifierA,
+                == expected.provider + expected.partnerA + expected.partnerB + expected.verifierA,
             "provider and partner payouts"
         );
     }
 
-    function testRecipientPageAndAtomicBatchFollowTheCurrentNFTHolder() external {
+    function testPartnerPageAndAtomicBatchFollowTheCurrentNFTHolder() external {
         Allocation memory expected = _expectedAllocation();
-        (uint256[] memory groupIds, uint256 total) = service.groupIdsWithRecipientRewardByRecipientId(
+        (uint256[] memory groupIds, uint256 total) = service.groupIdsWithPartnerRewardByPartnerId(
             address(token), round, serviceAction, PROVIDER_ID, 0, 1, false
         );
-        require(total == 1 && groupIds.length == 1 && groupIds[0] == OWNER_ID, "recipient group page");
-        (uint256[] memory page, uint256 actionCount) = service.actionIdsWithRecipientRewardByGroupIdByRecipientId(
+        require(total == 1 && groupIds.length == 1 && groupIds[0] == OWNER_ID, "partner group page");
+        (uint256[] memory page, uint256 actionCount) = service.actionIdsWithPartnerRewardByGroupIdByPartnerId(
             address(token), round, serviceAction, OWNER_ID, PROVIDER_ID, 0, 1, false
         );
         require(actionCount == 2 && page.length == 1 && page[0] == sourceA, "first source page");
-        (page, actionCount) = service.actionIdsWithRecipientRewardByGroupIdByRecipientId(
+        (page, actionCount) = service.actionIdsWithPartnerRewardByGroupIdByPartnerId(
             address(token), round, serviceAction, OWNER_ID, PROVIDER_ID, 0, 1, true
         );
         require(actionCount == 2 && page.length == 1 && page[0] == sourceB, "reverse source page");
-        (page, actionCount) = service.actionIdsWithRecipientRewardByGroupIdByRecipientId(
+        (page, actionCount) = service.actionIdsWithPartnerRewardByGroupIdByPartnerId(
             address(token), round, serviceAction, OWNER_ID, PROVIDER_ID, 2, 1, false
         );
         require(actionCount == 2 && page.length == 0, "exhausted page");
@@ -114,7 +114,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         uint256[] memory batchGroupIds = _pair(OWNER_ID, OWNER_ID);
         vm.expectRevert(
             abi.encodeWithSelector(
-                IGroupServiceExecutorErrors.RecipientRewardAlreadyMinted.selector,
+                IGroupServiceExecutorErrors.PartnerRewardAlreadyMinted.selector,
                 address(token),
                 serviceAction,
                 round,
@@ -124,7 +124,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
             )
         );
         vm.prank(member2);
-        service.mintRecipientRewards(
+        service.mintPartnerRewards(
             address(token), round, serviceAction, PROVIDER_ID, batchSourceActionIds, batchGroupIds
         );
         (, bool budgetMinted) = _proposalReward(address(token), round, serviceAction);
@@ -132,18 +132,18 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         _assertGroupShares(expected, false);
 
         _advancePhase();
-        _setRecipient(sourceA, OWNER_ID, actorId, 0.75e18);
-        (page, actionCount) = service.actionIdsWithRecipientRewardByGroupIdByRecipientId(
+        _setPartner(sourceA, OWNER_ID, actorId, 0.75e18);
+        (page, actionCount) = service.actionIdsWithPartnerRewardByGroupIdByPartnerId(
             address(token), round, serviceAction, OWNER_ID, PROVIDER_ID, 0, 2, false
         );
         require(actionCount == 2 && page.length == 2, "old shares stay discoverable");
-        (page, actionCount) = service.actionIdsWithRecipientRewardByGroupIdByRecipientId(
+        (page, actionCount) = service.actionIdsWithPartnerRewardByGroupIdByPartnerId(
             address(token), round + 2, serviceAction, OWNER_ID, PROVIDER_ID, 0, 2, false
         );
         require(actionCount == 1 && page[0] == sourceB, "new configuration applies to its round");
         vm.prank(member1);
-        service.setRecipients(address(token), sourceB, OWNER_ID, new uint256[](0), new uint256[](0), new string[](0));
-        (page, actionCount) = service.actionIdsWithRecipientRewardByGroupIdByRecipientId(
+        service.setPartners(address(token), sourceB, OWNER_ID, new uint256[](0), new uint256[](0), new string[](0));
+        (page, actionCount) = service.actionIdsWithPartnerRewardByGroupIdByPartnerId(
             address(token), round + 2, serviceAction, OWNER_ID, PROVIDER_ID, 0, 2, false
         );
         require(actionCount == 0 && page.length == 0, "explicit clear removes last current key");
@@ -154,19 +154,19 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         memberNFT.transferFrom(member2, newHolder, PROVIDER_ID);
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotMemberOwner.selector, PROVIDER_ID));
         vm.prank(member2);
-        service.mintRecipientRewards(
+        service.mintPartnerRewards(
             address(token), round, serviceAction, PROVIDER_ID, batchSourceActionIds, batchGroupIds
         );
 
         vm.prank(newHolder);
         uint256[] memory amounts =
-            service.mintRecipientRewards(
+            service.mintPartnerRewards(
                 address(token), round, serviceAction, PROVIDER_ID, batchSourceActionIds, batchGroupIds
             );
-        require(amounts[0] == expected.recipientA && amounts[1] == expected.recipientB, "batched payout matches quotes");
-        require(token.balanceOf(newHolder) == expected.recipientA + expected.recipientB, "new holder paid");
-        _assertRecipient(sourceA, expected.recipientA, true);
-        _assertRecipient(sourceB, expected.recipientB, true);
+        require(amounts[0] == expected.partnerA && amounts[1] == expected.partnerB, "batched payout matches quotes");
+        require(token.balanceOf(newHolder) == expected.partnerA + expected.partnerB, "new holder paid");
+        _assertPartner(sourceA, expected.partnerA, true);
+        _assertPartner(sourceB, expected.partnerB, true);
     }
 
     function _createActions() private {
@@ -286,7 +286,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         expected.verifierA = expected.budget * rewardA / (2 * denominator);
         expected.verifierGroupShareA = expected.verifierA * weightA / rewardA;
         expected.verifierB = expected.budget * rewardB / (2 * denominator);
-        require(expected.provider != 0 && expected.recipientB != 0 && expected.burn != 0, "fixture has all shares");
+        require(expected.provider != 0 && expected.partnerB != 0 && expected.burn != 0, "fixture has all shares");
     }
 
     function _expectedDistribution(Allocation memory expected, uint256 ownerBudget, uint256 rewardA, uint256 rewardB)
@@ -301,10 +301,10 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         uint256 partnershipA =
             ordinaryBudget * weightA / ownerWeight + marketBudget * ownerProviderWeightA / ownerWeight;
         uint256 partnershipB = ordinaryBudget * rewardB / ownerWeight + marketBudget * rewardB / ownerWeight;
-        expected.recipientA = partnershipA / 2;
-        expected.recipientB = partnershipB / 4;
+        expected.partnerA = partnershipA / 2;
+        expected.partnerB = partnershipB / 4;
         expected.ownerSelf = ordinaryBudget + marketBudget * (ownerProviderWeightA + rewardB) / ownerWeight
-            - expected.recipientA - expected.recipientB;
+            - expected.partnerA - expected.partnerB;
     }
 
     function _assertSourcesAndVerifierShares(Allocation memory expected, bool minted) private view {
@@ -355,8 +355,8 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
     }
 
     function _assertGroupShares(Allocation memory expected, bool minted) private view {
-        require(service.recipientRatio(address(token), round, sourceA, OWNER_ID, PROVIDER_ID) == 0.5e18, "source A ratio");
-        require(service.recipientRatio(address(token), round, sourceB, OWNER_ID, PROVIDER_ID) == 0.25e18, "source B ratio");
+        require(service.partnerRatio(address(token), round, sourceA, OWNER_ID, PROVIDER_ID) == 0.5e18, "source A ratio");
+        require(service.partnerRatio(address(token), round, sourceB, OWNER_ID, PROVIDER_ID) == 0.25e18, "source B ratio");
         (uint256 pending, uint256 mintedAmount, MemberRewardStatus status) =
             service.groupOwnerReward(address(token), round, serviceAction, OWNER_ID);
         _assertPrimaryReward(pending, mintedAmount, status, expected.ownerSelf, minted);
@@ -365,8 +365,8 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         require(amount == expected.provider && paid == minted, "provider quote and status");
         (amount, paid) = service.providerRewardBySourceActionIdByGroupId(address(token), round, serviceAction, sourceB, OWNER_ID, OWNER_ID);
         require(amount == 0 && !paid, "self-funded source has no owner provider share");
-        _assertRecipient(sourceA, expected.recipientA, minted);
-        _assertRecipient(sourceB, expected.recipientB, minted);
+        _assertPartner(sourceA, expected.partnerA, minted);
+        _assertPartner(sourceB, expected.partnerB, minted);
     }
 
     function _assertPrimaryReward(
@@ -381,9 +381,9 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         require(status == (minted ? MemberRewardStatus.Settled : MemberRewardStatus.Pending), "round reward status");
     }
 
-    function _assertRecipient(uint256 actionId, uint256 expected, bool minted) private view {
+    function _assertPartner(uint256 actionId, uint256 expected, bool minted) private view {
         (uint256 amount, bool paid) =
-            service.recipientRewardBySourceActionIdByGroupId(address(token), round, serviceAction, actionId, OWNER_ID, PROVIDER_ID);
+            service.partnerRewardBySourceActionIdByGroupId(address(token), round, serviceAction, actionId, OWNER_ID, PROVIDER_ID);
         require(amount == expected && paid == minted, "partner quote and status");
     }
 
@@ -409,26 +409,26 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
 
     function _mintRemainingRoles(Allocation memory expected) private {
         vm.expectEmit(true, true, true, true, address(service));
-        emit IGroupServiceExecutorEvents.RecipientPaid({
+        emit IGroupServiceExecutorEvents.PartnerPaid({
             serviceTokenAddress: address(token),
             serviceActionId: serviceAction,
             round: round,
             groupId: OWNER_ID,
             sourceTokenAddress: address(token),
             sourceActionId: sourceA,
-            recipientId: PROVIDER_ID,
-            amount: expected.recipientA
+            partnerId: PROVIDER_ID,
+            amount: expected.partnerA
         });
         vm.prank(member2);
         require(
-            service.mintRecipientRewardBySourceActionIdByGroupId(address(token), round, serviceAction, sourceA, OWNER_ID, PROVIDER_ID)
-                == expected.recipientA,
+            service.mintPartnerRewardBySourceActionIdByGroupId(address(token), round, serviceAction, sourceA, OWNER_ID, PROVIDER_ID)
+                == expected.partnerA,
             "partner A"
         );
         vm.prank(member2);
         require(
-            service.mintRecipientRewardBySourceActionIdByGroupId(address(token), round, serviceAction, sourceB, OWNER_ID, PROVIDER_ID)
-                == expected.recipientB,
+            service.mintPartnerRewardBySourceActionIdByGroupId(address(token), round, serviceAction, sourceB, OWNER_ID, PROVIDER_ID)
+                == expected.partnerB,
             "partner B"
         );
         vm.expectEmit(true, true, true, true, address(service));
@@ -456,9 +456,9 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         );
     }
 
-    function _setRecipient(uint256 actionId, uint256 groupId, uint256 recipientId, uint256 ratio) private {
+    function _setPartner(uint256 actionId, uint256 groupId, uint256 partnerId, uint256 ratio) private {
         vm.prank(member1);
-        service.setRecipients(address(token), actionId, groupId, _single(recipientId), _single(ratio), new string[](1));
+        service.setPartners(address(token), actionId, groupId, _single(partnerId), _single(ratio), new string[](1));
     }
 
     function _advancePhase() internal override {

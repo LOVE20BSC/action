@@ -24,7 +24,7 @@ contract GroupServiceFuzzTest is GroupServiceTestBase {
         uint64 govSeed,
         uint72 validVotesSeed,
         uint72 totalGovPowerSeed,
-        uint96 recipientSeed,
+        uint96 partnerSeed,
         uint96 serviceSeed
     ) external {
         uint256 rewardA = 1 + uint256(rewardSeedA) % 1e9;
@@ -36,7 +36,7 @@ contract GroupServiceFuzzTest is GroupServiceTestBase {
         uint256 govMultiplier = uint256(govSeed) % (2 * PRECISION + 1);
         uint256 memberGovPower = uint256(validVotesSeed);
         uint256 totalGovPower = 1 + uint256(totalGovPowerSeed) % 1e21;
-        uint256 recipientRatio = 1 + uint256(recipientSeed) % PRECISION;
+        uint256 partnerRatio = 1 + uint256(partnerSeed) % PRECISION;
 
         // The divisor is the sum of every action's total (action A pays
         // rewardA + rewardB across its two groups, action B pays rewardA), while
@@ -46,12 +46,12 @@ contract GroupServiceFuzzTest is GroupServiceTestBase {
         uint256 serviceReward = denominator * (PRECISION + uint256(serviceSeed) % (1e21 - PRECISION));
 
         _settleFuzzScenario(
-            rewardA, rewardB, ratio, govMultiplier, memberGovPower, totalGovPower, recipientRatio, serviceReward
+            rewardA, rewardB, ratio, govMultiplier, memberGovPower, totalGovPower, partnerRatio, serviceReward
         );
 
         _assertOwnerSettlement(
             GROUP_ID, serviceReward, denominator, ownerWeight, ratio, govMultiplier, memberGovPower, totalGovPower,
-            recipientRatio
+            partnerRatio
         );
         _assertOwnerSettlement(
             GROUP_OWNER_B_ID, serviceReward, denominator, rewardB, ratio, govMultiplier, memberGovPower, totalGovPower, 0
@@ -85,7 +85,7 @@ contract GroupServiceFuzzTest is GroupServiceTestBase {
         require(ownerDistributed <= expectedOwner, "distribution never exceeds the budget");
     }
 
-    /// @dev Redistribution property: whatever the ratios, the recipients get
+    /// @dev Redistribution property: whatever the ratios, the partners get
     ///      exactly their projected share and the owner the remainder, with the
     ///      budget and the executor balance conserved to the wei.
     function testFuzzOwnerRedistributionKeepsTheBudget(
@@ -111,15 +111,15 @@ contract GroupServiceFuzzTest is GroupServiceTestBase {
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(groupReward), VERIFIER_ID);
         _armServiceReward(serviceReward);
         _atPhase(VERIFY_PHASE);
-        _setRecipients(
+        _setPartners(
             GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID, MEMBER2_ID, GROUP_OWNER_B_ID), _ratios(ratioA, ratioB, ratioC)
         );
         _atPhase(MINT_PHASE);
 
         uint256 ownerBudget = serviceReward / 2;
-        uint256 distributed = _assertRecipientClaim(MEMBER1_ID, ownerBudget * ratioA / PRECISION)
-            + _assertRecipientClaim(MEMBER2_ID, ownerBudget * ratioB / PRECISION)
-            + _assertRecipientClaim(GROUP_OWNER_B_ID, ownerBudget * ratioC / PRECISION);
+        uint256 distributed = _assertPartnerClaim(MEMBER1_ID, ownerBudget * ratioA / PRECISION)
+            + _assertPartnerClaim(MEMBER2_ID, ownerBudget * ratioB / PRECISION)
+            + _assertPartnerClaim(GROUP_OWNER_B_ID, ownerBudget * ratioC / PRECISION);
         uint256 remaining = ownerBudget - distributed;
 
         if (remaining != 0) {
@@ -145,7 +145,7 @@ contract GroupServiceFuzzTest is GroupServiceTestBase {
         uint256 govMultiplier,
         uint256 memberGovPower,
         uint256 totalGovPower,
-        uint256 recipientRatio,
+        uint256 partnerRatio,
         uint256 serviceReward
     ) internal {
         _atPhase(CREATION_PHASE);
@@ -163,7 +163,7 @@ contract GroupServiceFuzzTest is GroupServiceTestBase {
         stake.setGovPower(address(token), SERVICE_ROUND, GROUP_OWNER_B_ID, memberGovPower);
         _armServiceReward(serviceReward);
         _atPhase(VERIFY_PHASE);
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER2_ID), _ratios(recipientRatio));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER2_ID), _ratios(partnerRatio));
         _atPhase(MINT_PHASE);
     }
 
@@ -176,32 +176,32 @@ contract GroupServiceFuzzTest is GroupServiceTestBase {
         uint256 govMultiplier,
         uint256 memberGovPower,
         uint256 totalGovPower,
-        uint256 recipientRatio
+        uint256 partnerRatio
     ) internal {
         (uint256 ownerBudget, uint256 expectedBurned) = _expectedOwner(
             serviceReward, denominator, ownerWeight, ratio, govMultiplier, memberGovPower, totalGovPower
         );
-        // For the owner with a recipient, the configured source action contributes half the owner's weight.
-        uint256 recipientAmount;
-        if (recipientRatio != 0) {
-            recipientAmount = _assertRecipientClaim(MEMBER2_ID, (ownerBudget / 2) * recipientRatio / PRECISION);
+        // For the owner with a partner, the configured source action contributes half the owner's weight.
+        uint256 partnerAmount;
+        if (partnerRatio != 0) {
+            partnerAmount = _assertPartnerClaim(MEMBER2_ID, (ownerBudget / 2) * partnerRatio / PRECISION);
         }
         (uint256 mintAmount, uint256 burnAmount) = _settleService(memberId);
-        require(mintAmount == ownerBudget - recipientAmount && burnAmount == expectedBurned, "owner settlement matches the reference");
+        require(mintAmount == ownerBudget - partnerAmount && burnAmount == expectedBurned, "owner settlement matches the reference");
     }
 
-    function _assertRecipientClaim(uint256 recipientId, uint256 expectedAmount) internal returns (uint256) {
-        (uint256 quoted, bool isMinted) = executor.recipientRewardBySourceActionIdByGroupId(
-            address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ACTION_ID, GROUP_ID, recipientId
+    function _assertPartnerClaim(uint256 partnerId, uint256 expectedAmount) internal returns (uint256) {
+        (uint256 quoted, bool isMinted) = executor.partnerRewardBySourceActionIdByGroupId(
+            address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ACTION_ID, GROUP_ID, partnerId
         );
-        require(quoted == expectedAmount && !isMinted, "recipient quote follows the formula");
+        require(quoted == expectedAmount && !isMinted, "partner quote follows the formula");
         if (expectedAmount == 0) {
             return 0;
         }
-        address holder = _memberAddress(recipientId);
+        address holder = _memberAddress(partnerId);
         uint256 balance = token.balanceOf(holder);
-        uint256 amount = _claimRecipient(GROUP_ACTION_ID, recipientId);
-        require(amount == expectedAmount && token.balanceOf(holder) == balance + amount, "recipient share paid as projected");
+        uint256 amount = _claimPartner(GROUP_ACTION_ID, partnerId);
+        require(amount == expectedAmount && token.balanceOf(holder) == balance + amount, "partner share paid as projected");
         return amount;
     }
 

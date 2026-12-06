@@ -26,8 +26,8 @@ VerifierApplicationCancelled action.verification
 VerifierStakeDeposited action.verification
 VerifierStakeRefunded action.verification
 ApplicationVoteRecorded action.verification
-RecipientsChanged action.recipients
-RecipientPaid action.service
+PartnersChanged action.partners
+PartnerPaid action.service
 ProviderPaid action.service
 ServiceOwnerRewardBurned action.service
 ServiceRewardsDistributed action.service

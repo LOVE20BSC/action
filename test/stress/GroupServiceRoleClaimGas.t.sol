@@ -79,7 +79,7 @@ contract GroupServiceRoleClaimGasTest is GroupServiceTestBase {
     function _addCandidate(uint256 sourceActionId, uint256 groupId) private {
         groupAction.setMarketScores(address(token), SERVICE_ROUND, sourceActionId, groupId, 50, MEMBER1_ID, 50);
         vm.prank(GROUP_OWNER);
-        executor.setRecipients(
+        executor.setPartners(
             address(token), sourceActionId, groupId, _ids(MEMBER1_ID), _ratios(0.5e18), new string[](1)
         );
     }
@@ -90,22 +90,22 @@ contract GroupServiceRoleClaimGasTest is GroupServiceTestBase {
             address(token), SERVICE_ROUND, SERVICE_ACTION_ID, FIRST_SOURCE, GROUP_ID, MEMBER1_ID
         ) != 0, "positive first provider share");
         vm.prank(MEMBER1);
-        require(executor.mintRecipientRewardBySourceActionIdByGroupId(
+        require(executor.mintPartnerRewardBySourceActionIdByGroupId(
             address(token), SERVICE_ROUND, SERVICE_ACTION_ID, FIRST_SOURCE, GROUP_ID, MEMBER1_ID
-        ) != 0, "positive first recipient share");
+        ) != 0, "positive first partner share");
     }
 
     function _measureClaims() private returns (uint256 combinedGas) {
         (uint256 provider,,) = executor.providerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
-        (uint256 recipient,,) = executor.recipientReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
+        (uint256 partner,,) = executor.partnerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
         (uint256 combined,,) = executor.memberReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
-        require(provider != 0 && recipient != 0 && combined == provider + recipient, "positive expected shares");
+        require(provider != 0 && partner != 0 && combined == provider + partner, "positive expected shares");
 
         uint256 snapshot = forgeVm.snapshotState();
         _measureClaim(executor.mintProviderReward, provider, "Provider claim gas");
         require(forgeVm.revertToState(snapshot), "reset after provider claim");
-        _measureClaim(executor.mintRecipientReward, recipient, "Recipient claim gas");
-        require(forgeVm.revertToStateAndDelete(snapshot), "reset after recipient claim");
+        _measureClaim(executor.mintPartnerReward, partner, "Partner claim gas");
+        require(forgeVm.revertToStateAndDelete(snapshot), "reset after partner claim");
         combinedGas = _measureClaim(executor.mintMemberReward, combined, "Combined claim gas");
     }
 

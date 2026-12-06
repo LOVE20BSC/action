@@ -7,8 +7,8 @@ import {RoundHistoryUint256Set} from "@libs/RoundHistoryUint256Set.sol";
 
 library GroupServiceStorage {
     uint256 constant PRECISION = 1e18;
-    uint256 constant MAX_RECIPIENTS_PER_ACTION = 8;
-    uint256 constant MAX_RECIPIENT_ACTIONS_PER_TOKEN_GROUP = 16;
+    uint256 constant MAX_PARTNERS_PER_ACTION = 8;
+    uint256 constant MAX_PARTNER_ACTIONS_PER_TOKEN_GROUP = 16;
     uint256 constant MAX_REMARK_BYTES = 256;
     uint256 constant MAX_REWARDS_PER_BATCH = 32;
 
@@ -46,28 +46,28 @@ library GroupServiceStorage {
         mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256))))
             ownerRemainingByMemberId;
 
-        // sourceTokenAddress => sourceActionId => groupId => round => recipient ids
+        // sourceTokenAddress => sourceActionId => groupId => round => partner ids
         mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256Array.History)))
-            recipientIdsHistory;
+            partnerIdsHistory;
         // sourceTokenAddress => sourceActionId => groupId => round => ratios
         mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256Array.History))) ratiosHistory;
         // sourceTokenAddress => sourceActionId => groupId => round => remarks
         mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryStringArray.History))) remarksHistory;
-        // sourceTokenAddress => groupId => round => source action ids with recipients
-        mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) actionIdsWithRecipients;
+        // sourceTokenAddress => groupId => round => source action ids with partners
+        mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) actionIdsWithPartners;
         // serviceTokenAddress => serviceActionId => round => groupId => sourceActionId => memberId
         mapping(
             address
                 => mapping(
                 uint256 => mapping(uint256 => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256))))
             )
-        ) mintedRecipientRewardByMemberId;
+        ) mintedPartnerRewardByMemberId;
 
-        // sourceTokenAddress => recipientId => groups with configured rewards by round
-        mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) recipientGroupIdsByRecipientId;
-        // sourceTokenAddress => recipientId => groupId => source action ids by round
+        // sourceTokenAddress => partnerId => groups with configured rewards by round
+        mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) partnerGroupIdsByPartnerId;
+        // sourceTokenAddress => partnerId => groupId => source action ids by round
         mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256Set.Storage)))
-            recipientActionIdsByGroupIdByRecipientId;
+            partnerActionIdsByGroupIdByPartnerId;
 
         // sourceTokenAddress => round => groupId => positive source reward total (zero if uncached)
         mapping(address => mapping(uint256 => mapping(uint256 => uint256))) totalSourceRewardByGroupId;

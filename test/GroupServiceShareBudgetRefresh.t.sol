@@ -32,27 +32,27 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         require(mint.mintRewardCalls() == 1, "service budget minted once");
     }
 
-    function testRecipientClaimRepricesZeroPreviewUsingActualBudget() external {
+    function testPartnerClaimRepricesZeroPreviewUsingActualBudget() external {
         _prepareSingleGroup(1, 200, 1, 0, 0, 0);
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
         _atPhase(MINT_PHASE);
 
-        (uint256 quoted, bool isMinted) = executor.recipientRewardBySourceActionIdByGroupId(
+        (uint256 quoted, bool isMinted) = executor.partnerRewardBySourceActionIdByGroupId(
             address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID
         );
-        require(quoted == 0 && !isMinted, "recipient preview rounds to zero");
+        require(quoted == 0 && !isMinted, "partner preview rounds to zero");
 
         vm.prank(MEMBER1);
         require(
-            executor.mintRecipientRewardBySourceActionIdByGroupId(
+            executor.mintPartnerRewardBySourceActionIdByGroupId(
                 address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID
             ) == 50,
-            "recipient is repriced from actual budget"
+            "partner is repriced from actual budget"
         );
-        (uint256 paid, bool settled) = executor.recipientRewardBySourceActionIdByGroupId(
+        (uint256 paid, bool settled) = executor.partnerRewardBySourceActionIdByGroupId(
             address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID
         );
-        require(paid == 50 && settled, "recipient query records actual payment");
+        require(paid == 50 && settled, "partner query records actual payment");
         require(mint.mintRewardCalls() == 1, "service budget minted once");
     }
 
@@ -193,7 +193,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         require(ownerBudget == 150, "different round uses its own total");
     }
 
-    function testCombinedRecipientAndProviderReuseActualCappedBudget() external {
+    function testCombinedPartnerAndProviderReuseActualCappedBudget() external {
         _createServiceAction(SERVICE_ACTION_ID, PRECISION, 0.5e18, 0.4e18);
         _setGroupLedger(GROUP_ACTION_ID, _ids(GROUP_ID), _amounts(100), VERIFIER_ID);
         groupAction.setMarketScores(address(token), SERVICE_ROUND, GROUP_ACTION_ID, GROUP_ID, 50, MEMBER1_ID, 50);
@@ -202,13 +202,13 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         _armServiceReward(400);
         _setProposalReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, 1);
         _atPhase(VERIFY_PHASE);
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
         _atPhase(MINT_PHASE);
 
         vm.expectCall(address(stake), abi.encodeCall(IStake.totalGovPower, (address(token), VERIFY_PHASE)), 1);
         vm.prank(MEMBER1);
         uint256 paid = executor.mintMemberReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
-        require(paid == 60, "combined claim pays 40 recipient and 20 Provider from actual budget");
+        require(paid == 60, "combined claim pays 40 partner and 20 Provider from actual budget");
         require(mint.mintRewardCalls() == 1, "combined claim mints one service budget");
         require(token.burnedTotal() == 0, "owner still settles the overflow");
     }
@@ -330,7 +330,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
 
     function testRoundClaimsRejectEmptyServicePoolBeforeCheckingMemberWeight() external {
         _prepareSingleGroup(0, 200, 100, 0.5e18, 50, 50);
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
         _atPhase(MINT_PHASE);
 
         _expectRoundClaimsToRevert(abi.encodeWithSelector(
@@ -341,7 +341,7 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
 
     function testRoundClaimsRollBackWhenActualServiceBudgetIsZero() external {
         _prepareSingleGroup(200, 0, 100, 0.5e18, 50, 50);
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
         _atPhase(MINT_PHASE);
 
         _expectRoundClaimsToRevert(abi.encodeWithSelector(
@@ -361,21 +361,21 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         require(mint.mintRewardCalls() == 1, "provider uses the actual budget");
     }
 
-    function testRoundRecipientClaimRepricesZeroPreviewUsingActualBudget() external {
+    function testRoundPartnerClaimRepricesZeroPreviewUsingActualBudget() external {
         _prepareSingleGroup(1, 200, 100, 0.5e18, 50, 50);
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
         _atPhase(MINT_PHASE);
 
-        (uint256 pending,,) = executor.recipientReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
-        require(pending == 0, "recipient preview rounds to zero");
+        (uint256 pending,,) = executor.partnerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
+        require(pending == 0, "partner preview rounds to zero");
         vm.prank(MEMBER1);
-        require(executor.mintRecipientReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID) == 37);
-        require(mint.mintRewardCalls() == 1, "recipient uses the actual budget");
+        require(executor.mintPartnerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID) == 37);
+        require(mint.mintRewardCalls() == 1, "partner uses the actual budget");
     }
 
     function testUnrewardedSourcesHaveNoMemberWeight() external {
         _prepareSingleGroup(200, 200, 100, 0.5e18, 50, 50);
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
         groupAction.setActionReward(address(token), SERVICE_ROUND, GROUP_ACTION_ID, 0);
         _setGroupLedger(GROUP_ACTION_ID_B, _ids(GROUP_ID), _amounts(100), VERIFIER_ID);
         _atPhase(MINT_PHASE);
@@ -402,9 +402,9 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         require(mint.mintRewardCalls() == 0 && token.balanceOf(MEMBER1) == 0, "zero provider reward rolls back");
     }
 
-    function testRecipientClaimsRollBackBudgetWhenAllSharesRoundToZero() external {
+    function testPartnerClaimsRollBackBudgetWhenAllSharesRoundToZero() external {
         _prepareSingleGroup(2, 2, 100, 0, 0, 0);
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
         _atPhase(MINT_PHASE);
 
         bytes memory expected = abi.encodeWithSelector(
@@ -412,17 +412,17 @@ contract GroupServiceShareBudgetRefreshTest is GroupServiceTestBase {
         );
         vm.expectRevert(expected);
         vm.prank(MEMBER1);
-        executor.mintRecipientReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
+        executor.mintPartnerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
         vm.expectRevert(expected);
         vm.prank(MEMBER1);
         executor.mintMemberReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
-        require(mint.mintRewardCalls() == 0 && token.balanceOf(MEMBER1) == 0, "zero recipient reward rolls back");
+        require(mint.mintRewardCalls() == 0 && token.balanceOf(MEMBER1) == 0, "zero partner reward rolls back");
     }
 
     function _expectRoundClaimsToRevert(bytes memory expected) private {
         vm.expectRevert(expected);
         vm.prank(MEMBER1);
-        executor.mintRecipientReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
+        executor.mintPartnerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);
         vm.expectRevert(expected);
         vm.prank(MEMBER1);
         executor.mintProviderReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, MEMBER1_ID);

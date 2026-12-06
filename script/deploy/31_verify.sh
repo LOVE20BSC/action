@@ -79,7 +79,7 @@ GROUP_ACTION_LIBRARY_SPECS=(
 )
 GROUP_SERVICE_LIBRARY_SPECS=(
     "GroupServiceMemberRewards src/GroupServiceMemberRewards.sol GROUP_SERVICE_MEMBER_REWARDS_LIBRARY_ADDRESS"
-    "GroupServiceRecipients src/GroupServiceRecipients.sol GROUP_SERVICE_RECIPIENTS_LIBRARY_ADDRESS"
+    "GroupServicePartners src/GroupServicePartners.sol GROUP_SERVICE_PARTNERS_LIBRARY_ADDRESS"
 )
 
 # Library addresses are embedded in the Executor runtime bytecode: without --libraries the

@@ -53,12 +53,12 @@ GroupService 的两个金额查询按来源加入轮读取，输入 `round` 即 
 | --- | --- | --- | --- |
 | 公共验证者 | `verifierReward`、`mintVerifierReward` | 按服务行动整轮结算 | 按服务行动整轮结算 |
 | 链群 owner | `groupOwnerReward`、`mintGroupOwnerReward` | 按服务行动整轮结算 | 按服务行动整轮结算 |
-| 合伙人 | `recipientReward`、`mintRecipientReward` | `recipientRewardBySourceActionIdByGroupId`、`mintRecipientRewardBySourceActionIdByGroupId` | `groupIdsWithRecipientRewardByRecipientId` → `actionIdsWithRecipientRewardByGroupIdByRecipientId`；`mintRecipientRewards` 可批量领取 |
+| 合伙人 | `partnerReward`、`mintPartnerReward` | `partnerRewardBySourceActionIdByGroupId`、`mintPartnerRewardBySourceActionIdByGroupId` | `groupIdsWithPartnerRewardByPartnerId` → `actionIdsWithPartnerRewardByGroupIdByPartnerId`；`mintPartnerRewards` 可批量领取 |
 | Provider | `providerReward`、`mintProviderReward` | `providerRewardBySourceActionIdByGroupId`、`mintProviderRewardBySourceActionIdByGroupId` | `groupIdsWithProviderRewardByProviderId` → `actionIdsWithProviderRewardByGroupIdByProviderId`；`mintProviderRewards` 可批量领取 |
 
 四类角色的整轮查询均直接返回待铸造量、已铸造量和状态，与 `memberReward` 一致。按角色领取会跳过已领的份额。查历史来源时，先分页查询链群，再按链群分页查询来源行动。单笔查询返回金额和 `isMinted`。选定多笔后可用两组并行的来源行动 ID 和链群 ID 批量领取，每笔最多 32 项。
 
-当前合作关系可单独查询。Provider 用 `groupIdsWithQuotaByProviderId` 和 `actionIdsWithQuotaByProviderIdByGroupId` 查询仍有额度的链群和行动，已投入行动的额度也计入。Recipient 用 `groupIdsByRecipientId` 和 `actionIdsByGroupIdByRecipientId` 查询当前验证轮生效的链群和行动配置，用 `recipientRatio` 查看指定轮次的比例。
+当前合作关系可单独查询。Provider 用 `groupIdsWithQuotaByProviderId` 和 `actionIdsWithQuotaByProviderIdByGroupId` 查询仍有额度的链群和行动，已投入行动的额度也计入。Partner 用 `groupIdsByPartnerId` 和 `actionIdsByGroupIdByPartnerId` 查询当前验证轮生效的链群和行动配置，用 `partnerRatio` 查看指定轮次的比例。
 
 ## 构建与测试
 

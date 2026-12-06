@@ -67,11 +67,11 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
 
     function testConstants() external view {
         require(executor.PRECISION() == PRECISION, "precision");
-        require(executor.MAX_RECIPIENTS_PER_ACTION() == MAX_RECIPIENTS_PER_ACTION, "max recipients");
+        require(executor.MAX_PARTNERS_PER_ACTION() == MAX_PARTNERS_PER_ACTION, "max partners");
         require(
-            executor.MAX_RECIPIENT_ACTIONS_PER_TOKEN_GROUP()
-                == GroupServiceStorage.MAX_RECIPIENT_ACTIONS_PER_TOKEN_GROUP,
-            "max recipient actions"
+            executor.MAX_PARTNER_ACTIONS_PER_TOKEN_GROUP()
+                == GroupServiceStorage.MAX_PARTNER_ACTIONS_PER_TOKEN_GROUP,
+            "max partner actions"
         );
     }
 

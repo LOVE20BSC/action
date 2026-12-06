@@ -67,10 +67,10 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
         _assertProviderQuote(serviceActionId, GROUP_ID, 0, false);
         _assertProviderPage(serviceActionId);
 
-        (uint256 recipientAmount, bool minted) = service.recipientRewardBySourceActionIdByGroupId(
+        (uint256 partnerAmount, bool minted) = service.partnerRewardBySourceActionIdByGroupId(
             address(token), round, serviceActionId, sourceActionId, GROUP_ID, actorId
         );
-        require(recipientAmount == expected.partnership / 2 && !minted, "unassigned second hop goes to recipients");
+        require(partnerAmount == expected.partnership / 2 && !minted, "unassigned second hop goes to partners");
 
         vm.expectEmit(true, true, true, true, address(service));
         emit ProviderPaid({
@@ -98,12 +98,12 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
         vm.prank(member1);
         require(
             service.mintGroupOwnerReward(address(token), round, serviceActionId, GROUP_ID)
-                == expected.partnership - recipientAmount,
+                == expected.partnership - partnerAmount,
             "owner receives the remainder after partnership distribution"
         );
         require(supplyBefore - token.totalSupply() == expected.burn, "owner burn reconciles after the provider claims");
         vm.prank(member1);
-        require(service.mintRecipientReward(address(token), round, serviceActionId, actorId) == recipientAmount);
+        require(service.mintPartnerReward(address(token), round, serviceActionId, actorId) == partnerAmount);
         vm.prank(member2);
         require(service.mintProviderReward(address(token), round, serviceActionId, PROVIDER_ID) == expected.downstream);
         vm.prank(member2);
@@ -202,7 +202,7 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
 
     function _verifySource() private {
         vm.prank(member1);
-        service.setRecipients(
+        service.setPartners(
             address(token), sourceActionId, GROUP_ID, _single(actorId), _single(0.5e18), new string[](1)
         );
         vm.prank(member2);

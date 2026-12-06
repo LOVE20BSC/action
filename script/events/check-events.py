@@ -50,7 +50,7 @@ FAMILIES = {
         "root": ("tokenAddress",),
         "round_after": ("actionId", "groupId", "memberId"),
     },
-    "action.recipients": {"root": ("sourceTokenAddress",), "round_after": ("sourceActionId",)},
+    "action.partners": {"root": ("sourceTokenAddress",), "round_after": ("sourceActionId",)},
     "action.service": {"root": ("serviceTokenAddress",), "round_after": ("serviceActionId",)},
 }
 

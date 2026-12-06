@@ -36,7 +36,7 @@ ANVIL_ACTION_KEYS = (
     "GROUP_ACTION_REWARDS_LIBRARY_ADDRESS",
     "GROUP_ACTION_VERIFY_LIBRARY_ADDRESS",
     "GROUP_SERVICE_MEMBER_REWARDS_LIBRARY_ADDRESS",
-    "GROUP_SERVICE_RECIPIENTS_LIBRARY_ADDRESS",
+    "GROUP_SERVICE_PARTNERS_LIBRARY_ADDRESS",
 )
 
 
@@ -415,8 +415,8 @@ def main():
              "field": "GROUP_ACTION_REWARDS_LIBRARY_ADDRESS", "executor": "GROUP_ACTION_EXECUTOR"},
             {"name": "GroupServiceMemberRewards", "path": "src/GroupServiceMemberRewards.sol",
              "field": "GROUP_SERVICE_MEMBER_REWARDS_LIBRARY_ADDRESS", "executor": "GROUP_SERVICE_EXECUTOR"},
-            {"name": "GroupServiceRecipients", "path": "src/GroupServiceRecipients.sol",
-             "field": "GROUP_SERVICE_RECIPIENTS_LIBRARY_ADDRESS", "executor": "GROUP_SERVICE_EXECUTOR"},
+            {"name": "GroupServicePartners", "path": "src/GroupServicePartners.sol",
+             "field": "GROUP_SERVICE_PARTNERS_LIBRARY_ADDRESS", "executor": "GROUP_SERVICE_EXECUTOR"},
         ]
         env.update({lib["field"]: f"0x{index + 20:040x}" for index, lib in enumerate(libraries)})
         env.update({"CHAIN_ID": "97", "RPC_URL": "http://invalid.local", "ETHERSCAN_API_KEY": "test-key",
@@ -521,7 +521,7 @@ def main():
 
         def write_broadcast(omit=None, executor_addresses=None, extra_return=False, extra_library=False):
             # 故意打乱顺序：任何按位置切片解析库的回归都会与期望映射不符。
-            order = ["GroupServiceRecipients", "GroupActionRewards", "GroupServiceMemberRewards",
+            order = ["GroupServicePartners", "GroupActionRewards", "GroupServiceMemberRewards",
                      "GroupActionVerify", "GroupActionJoin", "GroupActionManager"]
             entries = [fqn(lib) + ":" + env[lib["field"]]
                        for name in order for lib in libraries
@@ -611,13 +611,13 @@ def main():
 
         run("21_check.sh", args=("test",))
         # 地址文件键集合不符（漏改键名，包括漏掉库地址）必须显式失败。
-        saved.write_text(address_file_text(omit="GROUP_SERVICE_RECIPIENTS_LIBRARY_ADDRESS")
+        saved.write_text(address_file_text(omit="GROUP_SERVICE_PARTNERS_LIBRARY_ADDRESS")
                          + "GROUPSERVICE_ADDR=" + env["GROUP_SERVICE_EXECUTOR_ADDRESS"] + "\n")
         result, _ = run("21_check.sh", False, ("test",))
         assert "key set mismatch" in result.stdout + result.stderr, result.stdout + result.stderr
         legacy_fields = contracts + [lib["field"] for lib in libraries[:3]]
         saved.write_text("".join(f"{field}={env[field]}\n" for field in legacy_fields)
-                         + "GROUP_RECIPIENTS_LIBRARY_ADDRESS=0x" + "11" * 20 + "\n")
+                         + "GROUP_PARTNERS_LIBRARY_ADDRESS=0x" + "11" * 20 + "\n")
         result, log = run("21_check.sh", False, ("test",))
         output = result.stdout + result.stderr
         assert "key set mismatch" in output and "script/deploy/one_click_deploy.sh test" in output, output
@@ -636,9 +636,9 @@ def main():
             result.stdout + result.stderr
         # 库自身 runtime 与构建产物不符（地址指向别的实现）：同样必须失败。
         saved.write_text(address_file_text(overrides={
-            "GROUP_SERVICE_RECIPIENTS_LIBRARY_ADDRESS": "0x" + "77" * 20}))
+            "GROUP_SERVICE_PARTNERS_LIBRARY_ADDRESS": "0x" + "77" * 20}))
         result, _ = run("21_check.sh", False, ("test",))
-        assert "GroupServiceRecipients runtime does not match" in result.stdout + result.stderr, \
+        assert "GroupServicePartners runtime does not match" in result.stdout + result.stderr, \
             result.stdout + result.stderr
         saved.write_text(address_file_text())
         # 非 immutable 槽位仍须逐字节一致：回填逻辑不能掩盖其它差异。
@@ -749,9 +749,9 @@ def main():
         kept_log.unlink()
         assert saved.read_text() == saved_before, saved.read_text()
         # broadcast 缺库条目或整个文件缺失：部署后也不得写半截地址文件。
-        write_broadcast(omit="GROUP_SERVICE_RECIPIENTS_LIBRARY_ADDRESS")
+        write_broadcast(omit="GROUP_SERVICE_PARTNERS_LIBRARY_ADDRESS")
         result, _ = run("11_deploy.sh", False, ("test",))
-        assert "GROUP_SERVICE_RECIPIENTS_LIBRARY_ADDRESS" in result.stdout + result.stderr, result.stdout + result.stderr
+        assert "GROUP_SERVICE_PARTNERS_LIBRARY_ADDRESS" in result.stdout + result.stderr, result.stdout + result.stderr
         assert saved.read_text() == saved_before, saved.read_text()
         write_broadcast()
         broadcast.unlink()

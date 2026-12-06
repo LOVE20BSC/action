@@ -12,7 +12,7 @@ import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol
 import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
 
 contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
-    error RecipientTransferFailed();
+    error PartnerTransferFailed();
 
     uint256 private constant OWNER_ID = 1;
     uint256 private constant VERIFIER_ID = 2;
@@ -30,8 +30,8 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
     uint256 private expectedWeight;
     uint256 private ownerReward;
     uint256 private secondOwnerReward;
-    uint256 private recipientReward;
-    uint256 private secondRecipientReward;
+    uint256 private partnerReward;
+    uint256 private secondPartnerReward;
 
     function setUp() public {
         _setUpProtocol(1, 0);
@@ -52,7 +52,7 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         _joinGroup(actionC, OWNER_ID, member1);
         _joinGroup(actionC, VERIFIER_ID, member2);
         _advancePhase();
-        _setRecipient();
+        _setPartner();
         _score(actionC, OWNER_ID, OWNER_SCORE_C);
         uint256 pendingWeight = group.totalGeneratedActionRewardByGroupId(address(token), round, OWNER_ID);
         require(
@@ -78,56 +78,56 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         require(currentCount == 0, "later join round has no participation");
 
         _assertGroupWeight();
-        _claim(serviceActionId, ownerReward - recipientReward);
+        _claim(serviceActionId, ownerReward - partnerReward);
     }
 
-    function testRecipientCanClaimBeforeTheOwnerUsingVerifiedSourceRewards() external {
+    function testPartnerCanClaimBeforeTheOwnerUsingVerifiedSourceRewards() external {
         uint256 ownerBalance = token.balanceOf(member1);
-        uint256 recipientBalance = token.balanceOf(member2);
+        uint256 partnerBalance = token.balanceOf(member2);
         uint256 supply = token.totalSupply();
         (uint256 serviceBudget,) = _proposalReward(address(token), round, serviceActionId);
-        _assertRecipientReward(serviceActionId, recipientReward, false);
+        _assertPartnerReward(serviceActionId, partnerReward, false);
 
         vm.prank(member2);
-        uint256 paid = service.mintRecipientRewardBySourceActionIdByGroupId(
+        uint256 paid = service.mintPartnerRewardBySourceActionIdByGroupId(
             address(token), round, serviceActionId, actionA, OWNER_ID, VERIFIER_ID
         );
-        require(paid == recipientReward, "recipient claim matches the source share");
-        require(token.balanceOf(member2) == recipientBalance + paid, "recipient paid");
+        require(paid == partnerReward, "partner claim matches the source share");
+        require(token.balanceOf(member2) == partnerBalance + paid, "partner paid");
         require(token.balanceOf(member1) == ownerBalance, "owner can claim separately");
         require(token.totalSupply() == supply + serviceBudget, "proposal minted on the first claim");
-        _assertRecipientReward(serviceActionId, paid, true);
+        _assertPartnerReward(serviceActionId, paid, true);
 
         _claim(serviceActionId, ownerReward - paid);
         require(token.balanceOf(member1) == ownerBalance + ownerReward - paid, "owner receives the remainder");
-        require(token.balanceOf(member2) == recipientBalance + paid, "recipient paid once");
+        require(token.balanceOf(member2) == partnerBalance + paid, "partner paid once");
         require(token.totalSupply() == supply + serviceBudget, "proposal minted once");
     }
 
-    function testClaimRevertsWithRecipientTransferAndPaysOnceOnRetry() external {
-        _assertServiceReward(serviceActionId, ownerReward - recipientReward, false);
+    function testClaimRevertsWithPartnerTransferAndPaysOnceOnRetry() external {
+        _assertServiceReward(serviceActionId, ownerReward - partnerReward, false);
         uint256 ownerBalance = token.balanceOf(member1);
-        uint256 recipientBalance = token.balanceOf(member2);
+        uint256 partnerBalance = token.balanceOf(member2);
         uint256 supply = token.totalSupply();
         vm.mockCallRevert(
             address(token),
-            abi.encodeCall(token.transfer, (member2, recipientReward)),
-            abi.encodeWithSelector(RecipientTransferFailed.selector)
+            abi.encodeCall(token.transfer, (member2, partnerReward)),
+            abi.encodeWithSelector(PartnerTransferFailed.selector)
         );
-        vm.expectRevert(abi.encodeWithSelector(RecipientTransferFailed.selector));
-        _claimRecipient(serviceActionId);
+        vm.expectRevert(abi.encodeWithSelector(PartnerTransferFailed.selector));
+        _claimPartner(serviceActionId);
         vm.clearMockedCalls();
 
         (, bool actionMinted) = _proposalReward(address(token), round, serviceActionId);
         require(!actionMinted && token.totalSupply() == supply, "proposal mint rolled back");
         require(token.balanceOf(member1) == ownerBalance, "owner balance rolled back");
-        require(token.balanceOf(member2) == recipientBalance, "recipient transfer rolled back");
-        _assertRecipientReward(serviceActionId, recipientReward, false);
-        _assertServiceReward(serviceActionId, ownerReward - recipientReward, false);
+        require(token.balanceOf(member2) == partnerBalance, "partner transfer rolled back");
+        _assertPartnerReward(serviceActionId, partnerReward, false);
+        _assertServiceReward(serviceActionId, ownerReward - partnerReward, false);
         _assertGroupWeight();
 
-        require(_claimRecipient(serviceActionId) == recipientReward, "retry paid the recipient");
-        _claim(serviceActionId, ownerReward - recipientReward);
+        require(_claimPartner(serviceActionId) == partnerReward, "retry paid the partner");
+        _claim(serviceActionId, ownerReward - partnerReward);
         vm.expectRevert(
             abi.encodeWithSelector(
                 IActionExecutorErrors.RewardAlreadyMinted.selector, address(token), serviceActionId, OWNER_ID, round
@@ -135,21 +135,21 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         );
         vm.prank(member1);
         service.mintMemberReward(address(token), round, serviceActionId, OWNER_ID);
-        require(token.balanceOf(member1) == ownerBalance + ownerReward - recipientReward, "owner paid once");
-        require(token.balanceOf(member2) == recipientBalance + recipientReward, "recipient paid once");
+        require(token.balanceOf(member1) == ownerBalance + ownerReward - partnerReward, "owner paid once");
+        require(token.balanceOf(member2) == partnerBalance + partnerReward, "partner paid once");
     }
 
     function testTwoServicesUseTheSameVerifiedWeightAcrossPhases() external {
-        _assertServiceReward(serviceActionId, ownerReward - recipientReward, false);
-        _assertServiceReward(secondServiceActionId, secondOwnerReward - secondRecipientReward, false);
-        _claim(serviceActionId, ownerReward - recipientReward);
+        _assertServiceReward(serviceActionId, ownerReward - partnerReward, false);
+        _assertServiceReward(secondServiceActionId, secondOwnerReward - secondPartnerReward, false);
+        _claim(serviceActionId, ownerReward - partnerReward);
 
         _advancePhase();
-        _assertServiceReward(serviceActionId, ownerReward - recipientReward, true);
-        _assertServiceReward(secondServiceActionId, secondOwnerReward - secondRecipientReward, false);
-        _claim(secondServiceActionId, secondOwnerReward - secondRecipientReward);
-        _assertRecipientReward(secondServiceActionId, secondRecipientReward, false);
-        require(_claimRecipient(secondServiceActionId) == secondRecipientReward, "second service pays its own share");
+        _assertServiceReward(serviceActionId, ownerReward - partnerReward, true);
+        _assertServiceReward(secondServiceActionId, secondOwnerReward - secondPartnerReward, false);
+        _claim(secondServiceActionId, secondOwnerReward - secondPartnerReward);
+        _assertPartnerReward(secondServiceActionId, secondPartnerReward, false);
+        require(_claimPartner(secondServiceActionId) == secondPartnerReward, "second service pays its own share");
         _assertGroupWeight();
     }
 
@@ -212,13 +212,13 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         vm.stopPrank();
     }
 
-    function _setRecipient() private {
+    function _setPartner() private {
         uint256[] memory ids = new uint256[](1);
         ids[0] = VERIFIER_ID;
         uint256[] memory ratios = new uint256[](1);
         ratios[0] = 5e17;
         vm.prank(member1);
-        service.setRecipients(address(token), actionA, OWNER_ID, ids, ratios, new string[](1));
+        service.setPartners(address(token), actionA, OWNER_ID, ids, ratios, new string[](1));
     }
 
     function _score(uint256 actionId, uint256 groupId, uint256 score) private {
@@ -243,9 +243,9 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         uint256 denominator = rewardA + rewardB + rewardC;
         ownerReward = firstBudget * expectedWeight / (2 * denominator);
         secondOwnerReward = secondBudget * expectedWeight / (4 * denominator);
-        recipientReward = (ownerReward * sliceA / expectedWeight) / 2;
-        secondRecipientReward = (secondOwnerReward * sliceA / expectedWeight) / 2;
-        require(recipientReward > 0 && secondOwnerReward > 0, "fixture pays both services and the recipient");
+        partnerReward = (ownerReward * sliceA / expectedWeight) / 2;
+        secondPartnerReward = (secondOwnerReward * sliceA / expectedWeight) / 2;
+        require(partnerReward > 0 && secondOwnerReward > 0, "fixture pays both services and the partner");
     }
 
     function _assertGroupWeight() private view {
@@ -265,11 +265,11 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         require(status == (alreadyClaimed ? MemberRewardStatus.Settled : MemberRewardStatus.Pending), "service settlement status");
     }
 
-    function _assertRecipientReward(uint256 serviceId, uint256 expected, bool expectedMinted) private view {
-        (uint256 amount, bool isMinted) = service.recipientRewardBySourceActionIdByGroupId(
+    function _assertPartnerReward(uint256 serviceId, uint256 expected, bool expectedMinted) private view {
+        (uint256 amount, bool isMinted) = service.partnerRewardBySourceActionIdByGroupId(
             address(token), round, serviceId, actionA, OWNER_ID, VERIFIER_ID
         );
-        require(amount == expected && isMinted == expectedMinted, "recipient reward and claim status");
+        require(amount == expected && isMinted == expectedMinted, "partner reward and claim status");
     }
 
     function _claim(uint256 actionId, uint256 expected) private {
@@ -278,8 +278,8 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         require(amount == expected, "claim matches preview");
     }
 
-    function _claimRecipient(uint256 serviceId) private returns (uint256) {
+    function _claimPartner(uint256 serviceId) private returns (uint256) {
         vm.prank(member2);
-        return service.mintRecipientRewardBySourceActionIdByGroupId(address(token), round, serviceId, actionA, OWNER_ID, VERIFIER_ID);
+        return service.mintPartnerRewardBySourceActionIdByGroupId(address(token), round, serviceId, actionA, OWNER_ID, VERIFIER_ID);
     }
 }

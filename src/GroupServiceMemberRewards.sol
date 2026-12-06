@@ -3,7 +3,7 @@ pragma solidity =0.8.37;
 
 import {GroupServiceStorage} from "./GroupServiceStorage.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
-import {GroupServiceRecipients} from "./GroupServiceRecipients.sol";
+import {GroupServicePartners} from "./GroupServicePartners.sol";
 import {ProposalReward} from "./ProposalReward.sol";
 import {RewardRoundWindow} from "./RewardRoundWindow.sol";
 import {IGroupActionExecutor} from "./interfaces/IGroupActionExecutor.sol";
@@ -26,7 +26,7 @@ library GroupServiceMemberRewards {
     struct MemberRewardDetails {
         MemberRewardSummary verifier;
         MemberRewardSummary groupOwner;
-        MemberRewardSummary recipient;
+        MemberRewardSummary partner;
         MemberRewardSummary provider;
         uint256 ownerBudgetAmount;
         uint256 ownerBudgetAmountBeforeCap;
@@ -73,7 +73,7 @@ library GroupServiceMemberRewards {
         bool hasEligibleSource;
     }
 
-    function recipientRewardForSource(
+    function partnerRewardForSource(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.Protocol memory protocol,
         GroupServiceStorage.MemberRewardKey memory key,
@@ -81,7 +81,7 @@ library GroupServiceMemberRewards {
         uint256 groupId,
         uint256 mintRound
     ) external view returns (uint256 rewardAmount, bool isMinted) {
-        rewardAmount = _mintedRecipientRewards(self, key, sourceActionId, groupId)[key.memberId];
+        rewardAmount = _mintedPartnerRewards(self, key, sourceActionId, groupId)[key.memberId];
         // forge-lint: disable-next-line(boolean-cst)
         if (rewardAmount != 0) return (rewardAmount, true);
         if (key.memberId == groupId || !_isSettleableRound(self, key, mintRound)) return (0, isMinted);
@@ -90,7 +90,7 @@ library GroupServiceMemberRewards {
         _loadServiceRewardContext(self, protocol, key, service);
         GroupRewardAllocation memory allocation =
             _groupRewardAllocation(self, protocol, _groupKey(key, groupId), service);
-        rewardAmount = _recipientRewardAmount(self, protocol, service, allocation, key, sourceActionId, groupId);
+        rewardAmount = _partnerRewardAmount(self, protocol, service, allocation, key, sourceActionId, groupId);
     }
 
     function providerRewardForSource(
@@ -113,7 +113,7 @@ library GroupServiceMemberRewards {
         rewardAmount = _providerRewardAmount(protocol, service, allocation, key, sourceActionId, groupId);
     }
 
-    function recipientReward(
+    function partnerReward(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.Protocol memory protocol,
         GroupServiceStorage.MemberRewardKey memory key,
@@ -122,7 +122,7 @@ library GroupServiceMemberRewards {
         if (key.round > mintRound) return summary;
         ServiceRewardContext memory service;
         _loadServiceRewardContext(self, protocol, key, service);
-        return _recipientSummary(self, protocol, key, service);
+        return _partnerSummary(self, protocol, key, service);
     }
 
     function providerReward(
@@ -202,11 +202,11 @@ library GroupServiceMemberRewards {
         }
         details.verifier.status = _status(details.verifier.pendingAmount != 0, details.verifier.mintedAmount != 0);
 
-        details.recipient = _recipientSummary(self, protocol, key, service);
+        details.partner = _partnerSummary(self, protocol, key, service);
         details.provider = _providerSummary(self, protocol, key, service);
     }
 
-    function mintRecipientRewardForSource(
+    function mintPartnerRewardForSource(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.Protocol memory protocol,
         GroupServiceStorage.MemberRewardKey memory key,
@@ -217,7 +217,7 @@ library GroupServiceMemberRewards {
         _checkCreatedRound(self, key);
         RewardRoundWindow.checkMintRound(key.round, mintRound);
         ServiceRewardContext memory service;
-        return _mintRequiredRecipientReward(self, protocol, key, sourceActionId, groupId, service);
+        return _mintRequiredPartnerReward(self, protocol, key, sourceActionId, groupId, service);
     }
 
     function mintProviderRewardForSource(
@@ -235,7 +235,7 @@ library GroupServiceMemberRewards {
     }
 
     // forge-lint: disable-next-item(require-revert-in-loop)
-    function mintRecipientRewards(
+    function mintPartnerRewards(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.Protocol memory protocol,
         GroupServiceStorage.MemberRewardKey memory key,
@@ -249,7 +249,7 @@ library GroupServiceMemberRewards {
         RewardRoundWindow.checkMintRound(key.round, mintRound);
         ServiceRewardContext memory service;
         for (uint256 i = 0; i < sourceActionIds.length; ++i) {
-            mintAmounts[i] = _mintRequiredRecipientReward(
+            mintAmounts[i] = _mintRequiredPartnerReward(
                 self, protocol, key, sourceActionIds[i], groupIds[i], service
             );
         }
@@ -276,7 +276,7 @@ library GroupServiceMemberRewards {
         }
     }
 
-    function mintRecipientReward(
+    function mintPartnerReward(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.Protocol memory protocol,
         GroupServiceStorage.MemberRewardKey memory key,
@@ -286,7 +286,7 @@ library GroupServiceMemberRewards {
         ServiceRewardContext memory service;
         _loadServiceRewardContext(self, protocol, key, service);
         _checkServiceRewardAmount(service, key);
-        ClaimResult memory result = _mintRemainingRecipientRewards(self, protocol, key, service);
+        ClaimResult memory result = _mintRemainingPartnerRewards(self, protocol, key, service);
         if (result.mintAmount == 0) _revertEmptyClaim(key, result);
         return result.mintAmount;
     }
@@ -429,13 +429,13 @@ library GroupServiceMemberRewards {
         _burnOwnerReward(self, key, owner.burnAmount);
         _transferReward(key.tokenAddress, owner.mintAmount + verifierMintAmount);
 
-        ClaimResult memory recipient = _mintRemainingRecipientRewards(self, protocol, key, service);
+        ClaimResult memory partner = _mintRemainingPartnerRewards(self, protocol, key, service);
         ClaimResult memory provider = _mintRemainingProviderRewards(self, protocol, key, service);
-        mintAmount = owner.mintAmount + verifierMintAmount + recipient.mintAmount + provider.mintAmount;
+        mintAmount = owner.mintAmount + verifierMintAmount + partner.mintAmount + provider.mintAmount;
         burnAmount = owner.burnAmount;
         if (mintAmount + burnAmount == 0) {
             _revertEmptyMemberReward(
-                self, protocol, key, service, owner.allocation, verifierSourceReward, recipient, provider
+                self, protocol, key, service, owner.allocation, verifierSourceReward, partner, provider
             );
         }
         emit IActionExecutorEvents.MemberRewardMinted({
@@ -500,15 +500,15 @@ library GroupServiceMemberRewards {
         ServiceRewardContext memory service,
         GroupRewardAllocation memory allocation,
         uint256 verifierSourceReward,
-        ClaimResult memory recipient,
+        ClaimResult memory partner,
         ClaimResult memory provider
     ) private view {
-        if (recipient.previouslyMinted || provider.previouslyMinted) {
+        if (partner.previouslyMinted || provider.previouslyMinted) {
             _revertAlreadyMinted(key);
         }
         if (allocation.groupSourceActionRewardTotal == 0 && verifierSourceReward == 0) {
             if (
-                recipient.hasEligibleSource || provider.hasEligibleSource
+                partner.hasEligibleSource || provider.hasEligibleSource
                     || _hasConfiguredProviderAttribution(protocol, key, service)
             ) {
                 revert IActionExecutorErrors.MemberRewardRoundedToZero(key.tokenAddress, key.round, key.memberId);
@@ -543,11 +543,11 @@ library GroupServiceMemberRewards {
         ownerAmount = allocation.nonProviderBudget;
         ownerAmount += _groupOwnerProviderReward(protocol, key, service, allocation);
 
-        (uint256[] memory sourceActionIds,) = GroupServiceRecipients.actionIdsWithRecipients(
+        (uint256[] memory sourceActionIds,) = GroupServicePartners.actionIdsWithPartners(
             self, service.sourceTokenAddress, key.memberId, key.round, 0, type(uint256).max, false
         );
         for (uint256 i = 0; i < sourceActionIds.length; ++i) {
-            ownerAmount -= _recipientRewardsForAction(self, protocol, key, service, allocation, sourceActionIds[i]);
+            ownerAmount -= _partnerRewardsForAction(self, protocol, key, service, allocation, sourceActionIds[i]);
         }
     }
 
@@ -574,7 +574,7 @@ library GroupServiceMemberRewards {
         return _providerRewardFromSource(allocation, layers, rewards);
     }
 
-    function _recipientRewardsForAction(
+    function _partnerRewardsForAction(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.Protocol memory protocol,
         GroupServiceStorage.MemberRewardKey memory key,
@@ -589,11 +589,11 @@ library GroupServiceMemberRewards {
         );
         if (partnershipBudget == 0) return 0;
 
-        uint256[] memory ratios = GroupServiceRecipients.recipientRatios(
+        uint256[] memory ratios = GroupServicePartners.partnerRatios(
             self, service.sourceTokenAddress, key.round, sourceActionId, key.memberId
         );
         for (uint256 i = 0; i < ratios.length; ++i) {
-            distributed += _recipientRewardAmountFromBudget(partnershipBudget, ratios[i]);
+            distributed += _partnerRewardAmountFromBudget(partnershipBudget, ratios[i]);
         }
     }
 
@@ -673,12 +673,12 @@ library GroupServiceMemberRewards {
         return self.verifierRewardByMemberId[key.tokenAddress][key.actionId][key.round][key.memberId];
     }
 
-    function _recipientGroupIds(
+    function _partnerGroupIds(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.MemberRewardKey memory key,
         address sourceTokenAddress
     ) private view returns (uint256[] memory groupIds) {
-        (groupIds,) = GroupServiceRecipients.groupIdsByRecipientId(
+        (groupIds,) = GroupServicePartners.groupIdsByPartnerId(
             self, sourceTokenAddress, key.round, key.memberId, 0, type(uint256).max, false
         );
     }
@@ -694,13 +694,13 @@ library GroupServiceMemberRewards {
             );
     }
 
-    function _recipientSourceActionIds(
+    function _partnerSourceActionIds(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.MemberRewardKey memory key,
         address sourceTokenAddress,
         uint256 groupId
     ) private view returns (uint256[] memory actionIds) {
-        (actionIds,) = GroupServiceRecipients.actionIdsByGroupIdByRecipientId(
+        (actionIds,) = GroupServicePartners.actionIdsByGroupIdByPartnerId(
             self, sourceTokenAddress, key.round, groupId, key.memberId, 0, type(uint256).max, false
         );
     }
@@ -717,21 +717,21 @@ library GroupServiceMemberRewards {
             );
     }
 
-    function _recipientSummary(
+    function _partnerSummary(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.Protocol memory protocol,
         GroupServiceStorage.MemberRewardKey memory key,
         ServiceRewardContext memory service
     ) private view returns (MemberRewardSummary memory summary) {
         if (service.sourceTokenAddress == address(0)) return summary;
-        uint256[] memory groupIds = _recipientGroupIds(self, key, service.sourceTokenAddress);
+        uint256[] memory groupIds = _partnerGroupIds(self, key, service.sourceTokenAddress);
         for (uint256 i = 0; i < groupIds.length; ++i) {
-            _addRecipientGroupSummary(self, protocol, key, groupIds[i], service, summary);
+            _addPartnerGroupSummary(self, protocol, key, groupIds[i], service, summary);
         }
         summary.status = _status(summary.pendingAmount != 0, summary.mintedAmount != 0);
     }
 
-    function _addRecipientGroupSummary(
+    function _addPartnerGroupSummary(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.Protocol memory protocol,
         GroupServiceStorage.MemberRewardKey memory key,
@@ -741,15 +741,15 @@ library GroupServiceMemberRewards {
     ) private view {
         GroupRewardAllocation memory allocation =
             _groupRewardAllocation(self, protocol, _groupKey(key, groupId), service);
-        uint256[] memory sourceActionIds = _recipientSourceActionIds(self, key, service.sourceTokenAddress, groupId);
+        uint256[] memory sourceActionIds = _partnerSourceActionIds(self, key, service.sourceTokenAddress, groupId);
         for (uint256 i = 0; i < sourceActionIds.length; ++i) {
             uint256 sourceActionId = sourceActionIds[i];
-            uint256 mintedAmount = _mintedRecipientRewards(self, key, sourceActionId, groupId)[key.memberId];
+            uint256 mintedAmount = _mintedPartnerRewards(self, key, sourceActionId, groupId)[key.memberId];
             if (mintedAmount != 0) {
                 summary.mintedAmount += mintedAmount;
             } else {
                 summary.pendingAmount +=
-                    _recipientRewardAmount(self, protocol, service, allocation, key, sourceActionId, groupId);
+                    _partnerRewardAmount(self, protocol, service, allocation, key, sourceActionId, groupId);
             }
         }
     }
@@ -791,19 +791,19 @@ library GroupServiceMemberRewards {
         }
     }
 
-    function _mintRemainingRecipientRewards(
+    function _mintRemainingPartnerRewards(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.Protocol memory protocol,
         GroupServiceStorage.MemberRewardKey memory key,
         ServiceRewardContext memory service
     ) private returns (ClaimResult memory result) {
-        uint256[] memory groupIds = _recipientGroupIds(self, key, service.sourceTokenAddress);
+        uint256[] memory groupIds = _partnerGroupIds(self, key, service.sourceTokenAddress);
         for (uint256 i = 0; i < groupIds.length; ++i) {
-            _mintRecipientRewardsInGroup(self, protocol, key, groupIds[i], service, result);
+            _mintPartnerRewardsInGroup(self, protocol, key, groupIds[i], service, result);
         }
     }
 
-    function _mintRecipientRewardsInGroup(
+    function _mintPartnerRewardsInGroup(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.Protocol memory protocol,
         GroupServiceStorage.MemberRewardKey memory key,
@@ -811,27 +811,27 @@ library GroupServiceMemberRewards {
         ServiceRewardContext memory service,
         ClaimResult memory result
     ) private {
-        uint256[] memory sourceActionIds = _recipientSourceActionIds(self, key, service.sourceTokenAddress, groupId);
+        uint256[] memory sourceActionIds = _partnerSourceActionIds(self, key, service.sourceTokenAddress, groupId);
         GroupRewardAllocation memory allocation;
         for (uint256 i = 0; i < sourceActionIds.length; ++i) {
             uint256 sourceActionId = sourceActionIds[i];
-            if (_mintedRecipientRewards(self, key, sourceActionId, groupId)[key.memberId] != 0) {
+            if (_mintedPartnerRewards(self, key, sourceActionId, groupId)[key.memberId] != 0) {
                 result.previouslyMinted = true;
                 continue;
             }
 
-            uint256 sourceReward = _recipientSourceReward(protocol, service.sourceTokenAddress, key, sourceActionId, groupId);
+            uint256 sourceReward = _partnerSourceReward(protocol, service.sourceTokenAddress, key, sourceActionId, groupId);
             if (sourceReward == 0) continue;
             result.hasEligibleSource = true;
             if (allocation.groupSourceActionRewardTotal == 0) {
                 allocation = _groupRewardAllocationForMint(self, protocol, _groupKey(key, groupId), service);
             }
 
-            uint256 amount = _recipientRewardFromSource(
+            uint256 amount = _partnerRewardFromSource(
                 self, protocol, service, allocation, key, sourceActionId, groupId, sourceReward
             );
             if (amount != 0) {
-                _payRecipientReward(
+                _payPartnerReward(
                     self,
                     service.sourceTokenAddress,
                     key,
@@ -935,7 +935,7 @@ library GroupServiceMemberRewards {
     }
 
     // forge-lint: disable-next-item(require-revert-in-loop)
-    function _mintRequiredRecipientReward(
+    function _mintRequiredPartnerReward(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.Protocol memory protocol,
         GroupServiceStorage.MemberRewardKey memory key,
@@ -943,8 +943,8 @@ library GroupServiceMemberRewards {
         uint256 groupId,
         ServiceRewardContext memory service
     ) private returns (uint256 amount) {
-        if (_mintedRecipientRewards(self, key, sourceActionId, groupId)[key.memberId] != 0) {
-            revert IGroupServiceExecutorErrors.RecipientRewardAlreadyMinted(
+        if (_mintedPartnerRewards(self, key, sourceActionId, groupId)[key.memberId] != 0) {
+            revert IGroupServiceExecutorErrors.PartnerRewardAlreadyMinted(
                 key.tokenAddress,
                 key.actionId,
                 key.round,
@@ -960,11 +960,11 @@ library GroupServiceMemberRewards {
         GroupServiceStorage.MemberRewardKey memory groupKey = _groupKey(key, groupId);
         GroupRewardAllocation memory allocation = _groupRewardAllocationForMint(self, protocol, groupKey, service);
         _checkSourceReward(allocation.groupSourceActionRewardTotal, groupKey);
-        amount = _recipientRewardAmount(self, protocol, service, allocation, key, sourceActionId, groupId);
+        amount = _partnerRewardAmount(self, protocol, service, allocation, key, sourceActionId, groupId);
         if (amount == 0) {
-            revert IGroupServiceExecutorErrors.ZeroRecipientReward(sourceActionId, groupId, key.memberId);
+            revert IGroupServiceExecutorErrors.ZeroPartnerReward(sourceActionId, groupId, key.memberId);
         }
-        _payRecipientReward(
+        _payPartnerReward(
             self,
             service.sourceTokenAddress,
             key,
@@ -1028,7 +1028,7 @@ library GroupServiceMemberRewards {
         revert IActionExecutorErrors.MemberRewardRoundedToZero(key.tokenAddress, key.round, key.memberId);
     }
 
-    function _payRecipientReward(
+    function _payPartnerReward(
         GroupServiceStorage.Layout storage self,
         address sourceTokenAddress,
         GroupServiceStorage.MemberRewardKey memory key,
@@ -1037,17 +1037,17 @@ library GroupServiceMemberRewards {
         uint256 groupSourceActionRewardTotal,
         uint256 amount
     ) private {
-        _mintedRecipientRewards(self, key, sourceActionId, groupId)[key.memberId] = amount;
+        _mintedPartnerRewards(self, key, sourceActionId, groupId)[key.memberId] = amount;
         _rememberSourceReward(self, sourceTokenAddress, key.round, groupId, groupSourceActionRewardTotal);
         _transferReward(key.tokenAddress, amount);
-        emit IGroupServiceExecutorEvents.RecipientPaid({
+        emit IGroupServiceExecutorEvents.PartnerPaid({
             serviceTokenAddress: key.tokenAddress,
             serviceActionId: key.actionId,
             round: key.round,
             groupId: groupId,
             sourceTokenAddress: sourceTokenAddress,
             sourceActionId: sourceActionId,
-            recipientId: key.memberId,
+            partnerId: key.memberId,
             amount: amount
         });
     }
@@ -1076,13 +1076,13 @@ library GroupServiceMemberRewards {
         });
     }
 
-    function _mintedRecipientRewards(
+    function _mintedPartnerRewards(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.MemberRewardKey memory key,
         uint256 sourceActionId,
         uint256 groupId
     ) private view returns (mapping(uint256 => uint256) storage) {
-        return self.mintedRecipientRewardByMemberId[key.tokenAddress][key.actionId][key.round][groupId][sourceActionId];
+        return self.mintedPartnerRewardByMemberId[key.tokenAddress][key.actionId][key.round][groupId][sourceActionId];
     }
 
     function _mintedProviderRewards(
@@ -1120,7 +1120,7 @@ library GroupServiceMemberRewards {
         return RewardRoundWindow.isMintWindowOpen(key.round, mintRound);
     }
 
-    function _recipientRewardAmount(
+    function _partnerRewardAmount(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.Protocol memory protocol,
         ServiceRewardContext memory service,
@@ -1130,8 +1130,8 @@ library GroupServiceMemberRewards {
         uint256 groupId
     ) private view returns (uint256) {
         if (allocation.distributableServiceReward == 0) return 0;
-        uint256 sourceReward = _recipientSourceReward(protocol, service.sourceTokenAddress, key, sourceActionId, groupId);
-        return _recipientRewardFromSource(
+        uint256 sourceReward = _partnerSourceReward(protocol, service.sourceTokenAddress, key, sourceActionId, groupId);
+        return _partnerRewardFromSource(
             self, protocol, service, allocation, key, sourceActionId, groupId, sourceReward
         );
     }
@@ -1175,7 +1175,7 @@ library GroupServiceMemberRewards {
         return false;
     }
 
-    function _recipientSourceReward(
+    function _partnerSourceReward(
         GroupServiceStorage.Protocol memory protocol,
         address sourceTokenAddress,
         GroupServiceStorage.MemberRewardKey memory key,
@@ -1210,7 +1210,7 @@ library GroupServiceMemberRewards {
         );
     }
 
-    function _recipientRewardFromSource(
+    function _partnerRewardFromSource(
         GroupServiceStorage.Layout storage self,
         GroupServiceStorage.Protocol memory protocol,
         ServiceRewardContext memory service,
@@ -1224,10 +1224,10 @@ library GroupServiceMemberRewards {
             protocol, service, allocation, key.round, sourceActionId, groupId, sourceReward
         );
         if (partnershipBudget == 0) return 0;
-        uint256 ratio = GroupServiceRecipients.recipientRatio(
+        uint256 ratio = GroupServicePartners.partnerRatio(
             self, service.sourceTokenAddress, key.round, sourceActionId, groupId, key.memberId
         );
-        return _recipientRewardAmountFromBudget(partnershipBudget, ratio);
+        return _partnerRewardAmountFromBudget(partnershipBudget, ratio);
     }
 
     function _status(
@@ -1448,7 +1448,7 @@ library GroupServiceMemberRewards {
         return Math.mulDiv(govRatio, service.govRatioMultiplier, GroupServiceStorage.PRECISION);
     }
 
-    function _recipientRewardAmountFromBudget(
+    function _partnerRewardAmountFromBudget(
         uint256 partnershipBudget,
         uint256 ratio
     ) private pure returns (uint256) {

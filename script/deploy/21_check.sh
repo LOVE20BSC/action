@@ -57,7 +57,7 @@ GROUP_ACTION_LIBRARY_SPECS=(
 )
 GROUP_SERVICE_LIBRARY_SPECS=(
     "GroupServiceMemberRewards src/GroupServiceMemberRewards.sol GROUP_SERVICE_MEMBER_REWARDS_LIBRARY_ADDRESS"
-    "GroupServiceRecipients src/GroupServiceRecipients.sol GROUP_SERVICE_RECIPIENTS_LIBRARY_ADDRESS"
+    "GroupServicePartners src/GroupServicePartners.sol GROUP_SERVICE_PARTNERS_LIBRARY_ADDRESS"
 )
 
 GROUP_ACTION_LIBRARY_FIELDS=""
@@ -88,7 +88,7 @@ if [ "$actual_keys" != "$(printf '%s\n' $expected_keys | sort | tr '\n' ' ')" ];
     echo "Error: $address_file key set mismatch"
     echo "  expected: $(printf '%s\n' $expected_keys | sort | tr '\n' ' ')"
     echo "  actual:   $actual_keys"
-    if [[ " $actual_keys" == *" GROUP_RECIPIENTS_LIBRARY_ADDRESS "* ]]; then
+    if [[ " $actual_keys" == *" GROUP_PARTNERS_LIBRARY_ADDRESS "* ]]; then
         printf '  To regenerate this legacy address file, run script/deploy/one_click_deploy.sh %q\n' "$network"
     fi
     exit 1

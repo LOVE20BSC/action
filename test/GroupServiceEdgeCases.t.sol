@@ -80,21 +80,21 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
         require(token.balanceOf(GROUP_OWNER) == SERVICE_REWARD / 2, "role payout needs no local registration");
     }
 
-    function testSetRecipientsBeforeTheVerifyRoundReverts() external {
+    function testSetPartnersBeforeTheVerifyRoundReverts() external {
         _atPhase(CREATION_PHASE);
         _createServiceAction(SERVICE_ACTION_ID, 0, PRECISION / 2);
 
         // The verify round only opens at phase 3; earlier phases have none.
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, 1, 0));
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, new uint256[](0), new uint256[](0));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, new uint256[](0), new uint256[](0));
 
         // At the join phase the verify round exists and the call goes through.
         _atPhase(JOIN_PHASE);
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(PRECISION / 2));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(PRECISION / 2));
 
-        (uint256[] memory recipientIds, uint256[] memory ratios,) =
-            executor.recipients(address(token), 1, GROUP_ACTION_ID, GROUP_ID);
-        require(recipientIds.length == 1 && ratios[0] == PRECISION / 2, "stored at the verify round");
+        (uint256[] memory partnerIds, uint256[] memory ratios,) =
+            executor.partners(address(token), 1, GROUP_ACTION_ID, GROUP_ID);
+        require(partnerIds.length == 1 && ratios[0] == PRECISION / 2, "stored at the verify round");
     }
 
     function testSettlementServesAParentTokenWithAChildAction() external {
@@ -114,7 +114,7 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
         string[] memory remarks = new string[](1);
         remarks[0] = "";
         vm.prank(GROUP_OWNER);
-        executor.setRecipients(
+        executor.setPartners(
             address(childToken), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER2_ID), _ratios(PRECISION), remarks
         );
         stake.setTotalGovPower(address(token), 100e18);
@@ -127,9 +127,9 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
             "divisor read from the child action token"
         );
 
-        uint256 paid = _claimRecipient(GROUP_ACTION_ID, MEMBER2_ID);
-        require(paid == 450e18, "recipient share computed using the child token's votes");
-        require(token.balanceOf(MEMBER2) == 450e18, "recipient paid in the service token");
+        uint256 paid = _claimPartner(GROUP_ACTION_ID, MEMBER2_ID);
+        require(paid == 450e18, "partner share computed using the child token's votes");
+        require(token.balanceOf(MEMBER2) == 450e18, "partner paid in the service token");
         require(token.balanceOf(GROUP_OWNER) == 0, "owner redirected everything");
 
         (uint256 verifierMint,) = _settleService(VERIFIER_ID);
@@ -288,7 +288,7 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
         require(ownerVerifier == 0 && ownerReward == 450e18, "owner projection");
         require(
             ownerBurned == 0 && ownerDistributed == 0 && ownerRemaining == 450e18,
-            "owner keeps it all without recipients"
+            "owner keeps it all without partners"
         );
 
         (

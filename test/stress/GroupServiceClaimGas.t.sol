@@ -26,7 +26,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
     uint256 private constant SMALL_PREPARATION_BUDGET = 500_000;
     uint256 private constant PREPARATION_BATCH_SIZE = 128;
     uint256 private constant FULL_ROUND_BATCH_MEASUREMENT_BUDGET = 25_000_000;
-    uint160 private constant FIRST_RECIPIENT = 0x2000;
+    uint160 private constant FIRST_PARTNER = 0x2000;
 
     GroupActionExecutor private group;
     GroupServiceExecutor private service;
@@ -79,7 +79,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         _assertClaim(round, serviceActionIds[0], SINGLE_ACTION_CLAIM_BUDGET, 0);
     }
 
-    function testOwnerClaimWithAThousandRewardedActionsAndFullRecipientLists() external {
+    function testOwnerClaimWithAThousandRewardedActionsAndFullPartnerLists() external {
         vm.pauseGasMetering();
         uint256[] memory proposers = _createProposers(SUBMIT_ROUND_LIMIT);
         uint256[] memory sourceActionIds = _createAndVoteOnActions(proposers, SUBMIT_ROUND_LIMIT, true, 0);
@@ -89,10 +89,10 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         vm.resumeGasMetering();
 
         uint256 serviceActionId = serviceActionIds[0];
-        uint256 perRecipient = _recipientReward(round, 1);
-        uint256 distributed = perRecipient * _recipientCount();
+        uint256 perPartner = _partnerReward(round, 1);
+        uint256 distributed = perPartner * _partnerCount();
         _assertClaim(round, serviceActionId, FULL_ROUND_CLAIM_BUDGET, distributed);
-        _assertRecipientBalances(0);
+        _assertPartnerBalances(0);
     }
 
     function testBatchClaimWithTwoServicesSharingOwnerWeight() external {
@@ -105,7 +105,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         vm.resumeGasMetering();
 
         _assertBatchClaim(round, serviceActionIds, FULL_ROUND_BATCH_MEASUREMENT_BUDGET);
-        _assertRecipientBalances(0);
+        _assertPartnerBalances(0);
     }
 
     function testPartialProviderClaimsCanPrepareAndReuseSourceStatsAcrossServices() external {
@@ -446,14 +446,14 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
 
     function _finishServiceRound(
         uint256[] memory sourceActionIds,
-        uint256[] memory recipientCandidates,
+        uint256[] memory partnerCandidates,
         bool withProvider
     ) private {
         _advancePhase();
         _joinActions(sourceActionIds, MEMBER_ID, member1);
         if (withProvider) _joinProviderActors(sourceActionIds);
         _advancePhase();
-        if (recipientCandidates.length != 0) _setFullRecipientLists(sourceActionIds, recipientCandidates);
+        if (partnerCandidates.length != 0) _setFullPartnerLists(sourceActionIds, partnerCandidates);
         _verifyActions(sourceActionIds, MEMBER_ID, withProvider);
         if (withProvider) {
             uint256 verifyRound = phase.currentPhase() - 2;
@@ -516,40 +516,40 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         }
     }
 
-    function _setFullRecipientLists(uint256[] memory sourceActionIds, uint256[] memory recipientCandidates) private {
-        uint256 actionLimit = service.MAX_RECIPIENT_ACTIONS_PER_TOKEN_GROUP();
-        uint256 recipientLimit = service.MAX_RECIPIENTS_PER_ACTION();
-        uint256[] memory recipients = new uint256[](recipientLimit);
-        uint256[] memory ratios = new uint256[](recipientLimit);
-        string[] memory remarks = new string[](recipientLimit);
+    function _setFullPartnerLists(uint256[] memory sourceActionIds, uint256[] memory partnerCandidates) private {
+        uint256 actionLimit = service.MAX_PARTNER_ACTIONS_PER_TOKEN_GROUP();
+        uint256 partnerLimit = service.MAX_PARTNERS_PER_ACTION();
+        uint256[] memory partners = new uint256[](partnerLimit);
+        uint256[] memory ratios = new uint256[](partnerLimit);
+        string[] memory remarks = new string[](partnerLimit);
         vm.startPrank(member1);
         for (uint256 i; i < actionLimit; ++i) {
-            for (uint256 j; j < recipientLimit; ++j) {
-                uint256 index = i * recipientLimit + j;
-                uint256 recipientId = recipientCandidates[index];
-                memberNFT.transferFrom(member1, address(FIRST_RECIPIENT + uint160(index)), recipientId);
-                recipients[j] = recipientId;
-                ratios[j] = 1e18 / recipientLimit;
+            for (uint256 j; j < partnerLimit; ++j) {
+                uint256 index = i * partnerLimit + j;
+                uint256 partnerId = partnerCandidates[index];
+                memberNFT.transferFrom(member1, address(FIRST_PARTNER + uint160(index)), partnerId);
+                partners[j] = partnerId;
+                ratios[j] = 1e18 / partnerLimit;
             }
-            service.setRecipients(address(sourceToken), sourceActionIds[i], MEMBER_ID, recipients, ratios, remarks);
+            service.setPartners(address(sourceToken), sourceActionIds[i], MEMBER_ID, partners, ratios, remarks);
         }
         vm.stopPrank();
     }
 
-    function _recipientCount() private view returns (uint256) {
-        return service.MAX_RECIPIENT_ACTIONS_PER_TOKEN_GROUP() * service.MAX_RECIPIENTS_PER_ACTION();
+    function _partnerCount() private view returns (uint256) {
+        return service.MAX_PARTNER_ACTIONS_PER_TOKEN_GROUP() * service.MAX_PARTNERS_PER_ACTION();
     }
 
-    function _recipientReward(uint256 round, uint256 serviceCount) private view returns (uint256 perRecipient) {
+    function _partnerReward(uint256 round, uint256 serviceCount) private view returns (uint256 perPartner) {
         uint256 serviceReward = mint.proposalReward(address(token), round) / serviceCount;
-        perRecipient = serviceReward / 2 / SUBMIT_ROUND_LIMIT / service.MAX_RECIPIENTS_PER_ACTION();
-        require(perRecipient > 0, "every recipient earns a positive amount");
+        perPartner = serviceReward / 2 / SUBMIT_ROUND_LIMIT / service.MAX_PARTNERS_PER_ACTION();
+        require(perPartner > 0, "every partner earns a positive amount");
     }
 
-    function _assertRecipientBalances(uint256 amount) private view {
-        uint256 count = _recipientCount();
+    function _assertPartnerBalances(uint256 amount) private view {
+        uint256 count = _partnerCount();
         for (uint256 i; i < count; ++i) {
-            require(token.balanceOf(address(FIRST_RECIPIENT + uint160(i))) == amount, "recipient was paid");
+            require(token.balanceOf(address(FIRST_PARTNER + uint160(i))) == amount, "partner was paid");
         }
     }
 
@@ -580,7 +580,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         for (uint256 i; i < rounds.length; ++i) {
             rounds[i] = round;
         }
-        uint256 reservedPerService = _recipientReward(round, serviceActionIds.length) * _recipientCount();
+        uint256 reservedPerService = _partnerReward(round, serviceActionIds.length) * _partnerCount();
         uint256 expectedPerService =
             2 * (mint.proposalReward(address(token), round) / serviceActionIds.length / 2) - reservedPerService;
         uint256 beforeBalance = token.balanceOf(member1);

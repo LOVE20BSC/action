@@ -2,7 +2,7 @@
 
 [返回白皮书目录](DESIGN_WHITEPAPER.md) · [行动是怎样运转的](ACTION_TARGET.md)
 
-一项链群行动要顺利完成，需要成员参与、链群 owner 组织、验证者确认成果。链群服务按这些成果计算链群 owner 和验证者的激励，链群 owner 可以从自己的服务份额中激励为链群带来行动者的资助者（Provider）和合伙人（Recipient）。
+一项链群行动要顺利完成，需要成员参与、链群 owner 组织、验证者确认成果。链群服务按这些成果计算链群 owner 和验证者的激励，链群 owner 可以从自己的服务份额中激励为链群带来行动者的资助者（Provider）和合伙人（Partner）。
 
 它依据[链群行动](GROUP_ACTION.md)已经形成的结果计算激励份额，无需重新评分，也不要求成员为服务另行存入参与代币。服务的参与查询来自来源社区已经锁定的链群激活质押与验证者申请押金。
 
@@ -102,12 +102,12 @@ Group Service 按取整后预算大于零的层计算分账。整轮 Provider �
 
 群主、验证者、合伙人和 Provider 的整轮查询直接返回待铸造量、已铸造量和状态。`memberRewardDetail` 将这三个值按角色分成四组。例如某合伙人已领 6 枚、还有 10 枚待领，状态为 `Pending`。按角色领取时会跳过已领取的来源。
 
-公开记录使用 `ServiceActionCreated`、`MemberRewardMinted`、`ServiceRewardsDistributed`、`ServiceOwnerRewardBurned`、`RecipientPaid` 和 `ProviderPaid`。服务没有 `ServiceJoined` 或 `ServiceExited` 事件，也没有对应状态。
+公开记录使用 `ServiceActionCreated`、`MemberRewardMinted`、`ServiceRewardsDistributed`、`ServiceOwnerRewardBurned`、`PartnerPaid` 和 `ProviderPaid`。服务没有 `ServiceJoined` 或 `ServiceExited` 事件，也没有对应状态。
 
 服务激励明细还给出治理上限前后的群主预算，两者之差为应销毁量。群主只需销毁时，`groupOwnerReward` 的两个金额均为零，状态在销毁前为 `Pending`，销毁后变为 `Settled`。
 
 群主和验证者按整轮查询并领取。查看贡献来源时，可以通过 GroupAction 分页获取当轮产生激励的行动，逐项读取 `generatedActionRewardByGroupId` 和 `verifier`。验证者在某项来源行动的分摊额为其整轮验证激励乘以该行动的激励量，再除以其当轮已验证行动的激励总量。群主实际到账以整轮查询为准，由各来源贡献和合伙人分账共同决定。
 
-Provider 和合伙人的历史来源可先按链群分页，再按来源行动分页。Provider 列表汇集各层的候选来源，同一来源项只出现一次。候选来源的金额受取整、验证结果及服务配置影响。用带 `BySourceActionIdByGroupId` 后缀的接口查询单笔合并金额和 `isMinted`。`recipients` 给出指定轮次的合伙人配置，`recipientRatio` 可直接读其中一人的比例。
+Provider 和合伙人的历史来源可先按链群分页，再按来源行动分页。Provider 列表汇集各层的候选来源，同一来源项只出现一次。候选来源的金额受取整、验证结果及服务配置影响。用带 `BySourceActionIdByGroupId` 后缀的接口查询单笔合并金额和 `isMinted`。`partners` 给出指定轮次的合伙人配置，`partnerRatio` 可直接读其中一人的比例。
 
-合伙人可用 `groupIdsByRecipientId` 和 `actionIdsByGroupIdByRecipientId` 查当前验证轮生效的合作链群和行动。配置删除后，`actionIdsWithRecipients` 和按合伙人查询的链群、行动列表可能用末项补位。`reverse` 只反转所查快照的存储顺序。跨页读取当前配置应固定在同一区块，刷新时从第一页重新读取。目标轮验证结束后，按轮查询的配置快照固定，可以继续翻页。
+合伙人可用 `groupIdsByPartnerId` 和 `actionIdsByGroupIdByPartnerId` 查当前验证轮生效的合作链群和行动。配置删除后，`actionIdsWithPartners` 和按合伙人查询的链群、行动列表可能用末项补位。`reverse` 只反转所查快照的存储顺序。跨页读取当前配置应固定在同一区块，刷新时从第一页重新读取。目标轮验证结束后，按轮查询的配置快照固定，可以继续翻页。

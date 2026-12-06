@@ -89,7 +89,7 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
         _join(count, distinctProviders);
         vm.roll(block.number + BLOCKS_PER_PHASE);
         _score(count + 2);
-        _configureRecipient();
+        _configurePartner();
         vm.roll(block.number + BLOCKS_PER_PHASE);
 
         {
@@ -158,13 +158,13 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
         emit log_named_uint("verify one batch gas", vm.lastCallGas().gasTotalUsed);
     }
 
-    function _configureRecipient() private {
+    function _configurePartner() private {
         uint256[] memory ids = _single(TARGET_PROVIDER_ID);
         uint256[] memory ratios = _single(0.5e18);
         _coolContracts();
         vm.prank(member1);
-        service.setRecipients(address(token), sourceAction, OWNER_ID, ids, ratios, new string[](1));
-        emit log_named_uint("configure one recipient gas", vm.lastCallGas().gasTotalUsed);
+        service.setPartners(address(token), sourceAction, OWNER_ID, ids, ratios, new string[](1));
+        emit log_named_uint("configure one partner gas", vm.lastCallGas().gasTotalUsed);
     }
 
     function _coolContracts() private {

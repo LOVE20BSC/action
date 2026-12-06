@@ -56,7 +56,7 @@ contract GroupServiceRewardDetailsTest is GroupServiceTestBase {
             address(token), SERVICE_ROUND, GROUP_ACTION_ID_B, GROUP_OWNER_B_ID, 100, GROUP_ID, 50
         );
         _atPhase(VERIFY_PHASE);
-        _setRecipients(GROUP_OWNER_B_ID, GROUP_ACTION_ID_B, _ids(GROUP_ID), _ratios(0.2e18));
+        _setPartners(GROUP_OWNER_B_ID, GROUP_ACTION_ID_B, _ids(GROUP_ID), _ratios(0.2e18));
         _atPhase(MINT_PHASE);
 
         _assertDetails(
@@ -107,7 +107,7 @@ contract GroupServiceRewardDetailsTest is GroupServiceTestBase {
         stake.setTotalGovPower(address(token), SERVICE_ROUND, 100);
         stake.setGovPower(address(token), SERVICE_ROUND, GROUP_ID, 20);
         _atPhase(VERIFY_PHASE);
-        _setRecipients(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(0.5e18));
         _atPhase(MINT_PHASE);
 
         TestServiceRewardDetails memory quote =
@@ -135,7 +135,7 @@ contract GroupServiceRewardDetailsTest is GroupServiceTestBase {
     function _assertDetails(
         MemberRewardSummary memory verifier,
         MemberRewardSummary memory owner,
-        MemberRewardSummary memory recipient,
+        MemberRewardSummary memory partner,
         MemberRewardSummary memory provider,
         uint256 expectedOwnerBudget
     ) private view {
@@ -143,7 +143,7 @@ contract GroupServiceRewardDetailsTest is GroupServiceTestBase {
             _serviceRewardDetail(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID);
         _assertSummary(details.verifier, verifier);
         _assertSummary(details.owner, owner);
-        _assertSummary(details.recipient, recipient);
+        _assertSummary(details.partner, partner);
         _assertSummary(details.provider, provider);
         require(details.ownerBudget == expectedOwnerBudget, "owner budget separated from self reward");
         require(details.ownerBudgetBeforeCap == expectedOwnerBudget, "uncapped budgets agree");
@@ -155,8 +155,8 @@ contract GroupServiceRewardDetailsTest is GroupServiceTestBase {
         (pending, minted, status) = executor.groupOwnerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID);
         _assertSummary(MemberRewardSummary(pending, minted, status), details.owner);
 
-        (pending, minted, status) = executor.recipientReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID);
-        _assertSummary(MemberRewardSummary(pending, minted, status), details.recipient);
+        (pending, minted, status) = executor.partnerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID);
+        _assertSummary(MemberRewardSummary(pending, minted, status), details.partner);
 
         (pending, minted, status) = executor.providerReward(address(token), SERVICE_ROUND, SERVICE_ACTION_ID, GROUP_ID);
         _assertSummary(MemberRewardSummary(pending, minted, status), details.provider);
