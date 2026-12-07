@@ -55,7 +55,7 @@ library GroupActionVerify {
     struct ProviderTrace {
         uint256 groupId;
         uint256 currentProviderId;
-        uint256 verifyStartBlock;
+        uint256 verifiedRound;
         uint256 pathLength;
         uint256[PROVIDER_TRACE_PATH_LENGTH] path;
     }
@@ -68,7 +68,6 @@ library GroupActionVerify {
     struct BatchScoring {
         uint256 round;
         uint256 traceDepth;
-        uint256 verifyStartBlock;
         ProviderOwn[PROVIDER_OWN_CACHE_SIZE] providerOwnCache;
     }
 
@@ -630,7 +629,6 @@ library GroupActionVerify {
         GroupActionStorage.Layout storage self,
         OriginSubmission memory submission,
         uint256 round,
-        address phaseAddress,
         uint256 memberCount,
         uint256[] calldata originScores
     ) internal returns (bool groupVerified) {
@@ -643,7 +641,7 @@ library GroupActionVerify {
             submission.startIndex,
             originScores.length
         );
-        uint256 batchTotal = _scoreMembers(self, submission, round, phaseAddress, memberIds, originScores);
+        uint256 batchTotal = _scoreMembers(self, submission, round, memberIds, originScores);
         uint256 groupScore =
             self.finalScoreByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId] + batchTotal;
         self.finalScoreByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId] = groupScore;
@@ -660,14 +658,12 @@ library GroupActionVerify {
         GroupActionStorage.Layout storage self,
         OriginSubmission memory submission,
         uint256 round,
-        address phaseAddress,
         uint256[] memory memberIds,
         uint256[] calldata originScores
     ) private returns (uint256 batchTotal) {
         BatchScoring memory batch;
         batch.round = round;
         batch.traceDepth = self.providerTraceDepthByActionId[submission.tokenAddress][submission.actionId];
-        if (batch.traceDepth > 1) batch.verifyStartBlock = GroupActionRoundAxis.verifyStartBlock(phaseAddress, round);
 
         uint256[MAX_PROVIDER_LAYERS] memory ownerRemainder;
         GroupActionStorage.ProviderScores storage scores =
@@ -700,7 +696,7 @@ library GroupActionVerify {
         // Load-bearing: the member already belongs to the closed join-round snapshot, which fixes the first hop.
         trace.currentProviderId = self.providerAttribution[trace.groupId][member.memberId].providerId;
         if (trace.currentProviderId == 0) trace.currentProviderId = trace.groupId;
-        trace.verifyStartBlock = batch.verifyStartBlock;
+        trace.verifiedRound = batch.round;
         trace.path[0] = member.memberId;
         trace.pathLength = 1;
         for (uint256 layer = 0; layer < batch.traceDepth; ++layer) {
@@ -800,7 +796,11 @@ library GroupActionVerify {
         GroupActionStorage.ProviderAttribution storage currentAttribution =
             self.providerAttribution[trace.groupId][trace.currentProviderId];
         uint256 upstreamId = currentAttribution.providerId;
-        if (upstreamId == 0 || currentAttribution.joinedBlock >= trace.verifyStartBlock) {
+        // Load-bearing: joins record `currentJoinRound = phase - 1` and scores are only submitted at
+        // `phase - 2` (`GroupActionRoundAxis`), while `Phase` appends future segments and never moves a
+        // past boundary — so the verified round's join window is closed, and an edge formed afterwards
+        // carries a strictly later round.
+        if (upstreamId == 0 || currentAttribution.joinedRound > trace.verifiedRound) {
             return trace.groupId;
         }
         if (_containsProvider(trace.path, trace.pathLength, upstreamId)) return trace.groupId;
@@ -992,7 +992,7 @@ library GroupActionVerify {
                 );
             }
 
-            groupVerified = _scoreBatch(self, submission, round, protocol.phaseAddress, memberCount, originScores);
+            groupVerified = _scoreBatch(self, submission, round, memberCount, originScores);
         }
 
         if (groupVerified && self.roundVerified[submission.tokenAddress][submission.actionId][round]) {

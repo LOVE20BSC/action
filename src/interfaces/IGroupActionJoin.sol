@@ -254,7 +254,7 @@ interface IGroupActionJoin is IGroupActionJoinEvents, IGroupActionJoinErrors, IA
     function providerAttribution(
         uint256 groupId,
         uint256 memberId
-    ) external view returns (uint256 providerId, uint256 joinedBlockNumber);
+    ) external view returns (uint256 providerId, uint256 joinedRound);
 
     function providerQuotas(
         address tokenAddress,

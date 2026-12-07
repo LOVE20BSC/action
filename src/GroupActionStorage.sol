@@ -42,7 +42,8 @@ library GroupActionStorage {
 
     struct ProviderAttribution {
         uint256 providerId;
-        uint256 joinedBlock;
+        // Join round of the first attribution; zero until the member first joins the group.
+        uint256 joinedRound;
     }
 
     struct ProviderScores {

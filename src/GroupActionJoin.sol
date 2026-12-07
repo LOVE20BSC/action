@@ -103,7 +103,7 @@ library GroupActionJoin {
         GroupActionStorage.ProviderAttribution storage attribution = self.providerAttribution[groupId][memberId];
         if (attribution.providerId == 0) {
             attribution.providerId = providerId == 0 ? groupId : providerId;
-            attribution.joinedBlock = block.number;
+            attribution.joinedRound = round;
         }
 
         if (providerId == 0) {

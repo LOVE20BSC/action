@@ -327,9 +327,9 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     function providerAttribution(
         uint256 groupId,
         uint256 memberId
-    ) external view returns (uint256 providerId, uint256 joinedBlockNumber) {
+    ) external view returns (uint256 providerId, uint256 joinedRound) {
         GroupActionStorage.ProviderAttribution storage attribution = _layout.providerAttribution[groupId][memberId];
-        return (attribution.providerId, attribution.joinedBlock);
+        return (attribution.providerId, attribution.joinedRound);
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)

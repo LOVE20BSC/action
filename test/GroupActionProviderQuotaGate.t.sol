@@ -33,8 +33,8 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
 
     function testGroupOwnerSelfFundsAndSeparateNftInSameWalletStillProvides() external {
         memberNFT.setOwner(GROUP_B_ID, GROUP_OWNER);
-        (uint256 beforeJoin, uint256 beforeJoinBlock) = executor.providerAttribution(GROUP_ID, GROUP_ID);
-        require(beforeJoin == 0 && beforeJoinBlock == 0, "unjoined owner has no attribution");
+        (uint256 beforeJoin, uint256 beforeJoinRound) = executor.providerAttribution(GROUP_ID, GROUP_ID);
+        require(beforeJoin == 0 && beforeJoinRound == 0, "unjoined owner has no attribution");
         _join(GROUP_ID, 1e18, 0);
         vm.prank(GROUP_OWNER);
         executor.join(address(token), ACTION_ID, GROUP_ID, GROUP_B_ID, 1e18, 0, new string[](0));
@@ -194,7 +194,7 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
     }
 
     function _assertAttribution(uint256 memberId, uint256 expected) private view {
-        (uint256 providerId, uint256 joinedBlock) = executor.providerAttribution(GROUP_ID, memberId);
-        require(providerId == expected && joinedBlock == block.number, "permanent first-join attribution");
+        (uint256 providerId, uint256 joinedRound) = executor.providerAttribution(GROUP_ID, memberId);
+        require(providerId == expected && joinedRound == executor.currentJoinRound(), "permanent first-join attribution");
     }
 }
