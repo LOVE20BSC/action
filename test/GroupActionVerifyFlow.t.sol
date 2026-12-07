@@ -137,18 +137,26 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         _castVotesFor(VERIFIER2_ID, 90);
         vm.prank(VERIFIER);
         executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        // A round is read as two disjoint rosters: still on the roll, and withdrawn after voting.
         (VerifierApplication[] memory applications, uint256[] memory votes, uint256 total) =
-            executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, 0, 10, false);
-        require(total == 2 && applications[0].applicationId == 2 && applications[1].applicationId == 1, "withdrawn voted application archived");
-        require(votes[0] == 90 && votes[1] == 70 && applications[1].withdrawnRound == 2, "archived votes and lifecycle");
-        (applications, votes, total) = executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, 1, 1, false);
-        require(total == 2 && applications.length == 1 && votes[0] == 70, "pagination crosses archive boundary");
-        (applications, votes, total) = executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, 0, 1, true);
-        require(total == 2 && applications[0].applicationId == 1 && votes[0] == 70, "reverse archive page");
-        (, , total) = executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, 0, 0, false);
-        require(total == 2, "count-only history");
-        (applications, votes, total) = executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, 2, 10, false);
-        require(total == 2 && applications.length == 0 && votes.length == 0, "empty page preserves total");
+            executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, true, 0, 10, false);
+        require(total == 1 && applications[0].applicationId == 2 && votes[0] == 90, "active roster keeps the survivor");
+        require(applications[0].withdrawnRound == 0, "survivor is not withdrawn");
+
+        (applications, votes, total) =
+            executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, false, 0, 10, false);
+        require(total == 1 && applications[0].applicationId == 1 && votes[0] == 70, "withdrawn roster archives the member");
+        require(applications[0].withdrawnRound == 2, "archived votes and lifecycle");
+
+        (applications, votes, total) =
+            executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, true, 1, 10, false);
+        require(total == 1 && applications.length == 0 && votes.length == 0, "active offset past the roster");
+        (applications, votes, total) =
+            executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, false, 0, 0, false);
+        require(total == 1 && applications.length == 0, "count-only read returns the roster size alone");
+        (applications, votes, total) =
+            executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, false, 0, 1, true);
+        require(total == 1 && applications[0].applicationId == 1 && votes[0] == 70, "reverse withdrawn page");
         uint256[] memory ids = new uint256[](1);
         ids[0] = VERIFIER_ID;
         require(executor.voteAmountsByVerifierIds(address(token), 2, ACTION_ID, ids)[0] == 70, "member history keeps votes");
@@ -398,27 +406,83 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         executor.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, infos);
 
         require(
-            keccak256(bytes(executor.verificationValue(address(token), ACTION_2, MEMBER1_ID, "name")))
+            keccak256(bytes(_verificationValue(address(token), ACTION_2, MEMBER1_ID, "name")))
                 == keccak256(bytes("alice")),
             "value by key"
         );
         (string[] memory valueKeys, string[] memory values) =
-            executor.verificationInfos(address(token), ACTION_2, MEMBER1_ID);
+            executor.verificationInfosByRound(address(token), executor.currentJoinRound(), ACTION_2, MEMBER1_ID);
         require(valueKeys.length == 2 && keccak256(bytes(values[1])) == keccak256(bytes("sh")), "infos latest");
         (valueKeys, values) = executor.verificationInfosByRound(address(token), 2, ACTION_2, MEMBER1_ID);
         require(values.length == 2 && keccak256(bytes(values[0])) == keccak256(bytes("alice")), "infos by round");
         require(
-            bytes(executor.verificationValue(address(token), ACTION_2, MEMBER1_ID, "missing")).length == 0,
+            bytes(_verificationValue(address(token), ACTION_2, MEMBER1_ID, "missing")).length == 0,
             "unknown key empty"
         );
 
         vm.prank(MEMBER1);
         executor.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, new string[](0));
         require(
-            keccak256(bytes(executor.verificationValue(address(token), ACTION_2, MEMBER1_ID, "name")))
+            keccak256(bytes(_verificationValue(address(token), ACTION_2, MEMBER1_ID, "name")))
                 == keccak256(bytes("alice")),
             "values kept on append"
         );
+    }
+
+    function testVerificationInfosTrackTheJoinRoundSnapshots() external {
+        string[] memory keys = new string[](2);
+        keys[0] = "name";
+        keys[1] = "city";
+        string[] memory descriptions = new string[](2);
+        descriptions[0] = "n";
+        descriptions[1] = "c";
+        _createActionWith(ACTION_2, _targetDataWithSchema(keys, descriptions));
+
+        _atPhase(3);
+        _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE * 5);
+        vote.setVotesNumByProposalId(address(token), 2, ACTION_2, 1000e18);
+        _activateGroupOn(address(token), ACTION_2, GROUP_ID);
+        _fundJoinTokenFor(MEMBER1, 10e18);
+
+        string[] memory first = new string[](2);
+        first[0] = "alice";
+        first[1] = "sh";
+        vm.prank(MEMBER1);
+        executor.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, first);
+
+        vote.setVotesNum(address(token), 3, 1000e18);
+        vote.setVotesNumByProposalId(address(token), 3, ACTION_2, 1000e18);
+        _atPhase(4);
+        string[] memory updated = new string[](2);
+        updated[0] = "bob";
+        updated[1] = "bj";
+        vm.prank(MEMBER1);
+        executor.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, updated);
+
+        // The round-aware entry is the only reader: the current join round carries the latest values,
+        // while an earlier round keeps its snapshot.
+        require(executor.currentJoinRound() == 3, "second join round");
+        (string[] memory valueKeys, string[] memory values) =
+            executor.verificationInfosByRound(address(token), executor.currentJoinRound(), ACTION_2, MEMBER1_ID);
+        require(valueKeys.length == 2, "schema keys");
+        require(keccak256(bytes(values[0])) == keccak256(bytes("bob")), "latest value at the current round");
+        require(
+            keccak256(bytes(_verificationValue(address(token), ACTION_2, MEMBER1_ID, "name")))
+                == keccak256(bytes("bob")),
+            "per-key read matches the current round"
+        );
+
+        (values) = _valuesAtRound(address(token), 2, ACTION_2, MEMBER1_ID);
+        require(keccak256(bytes(values[0])) == keccak256(bytes("alice")), "earlier round keeps its snapshot");
+    }
+
+    function _valuesAtRound(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 memberId
+    ) private view returns (string[] memory values) {
+        (, values) = executor.verificationInfosByRound(tokenAddress, round, actionId, memberId);
     }
 
     function testCallbackGuards() external {

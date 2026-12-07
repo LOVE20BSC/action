@@ -256,6 +256,28 @@ interface IGroupActionJoin is IGroupActionJoinEvents, IGroupActionJoinErrors, IA
         uint256 memberId
     ) external view returns (uint256 providerId, uint256 joinedRound);
 
+    function groupIdsWithAttributionByProviderId(
+        uint256 providerId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory groupIds, uint256 totalCount);
+
+    function memberIdsWithAttributionByProviderIdByGroupId(
+        uint256 providerId,
+        uint256 groupId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    )
+        external
+        view
+        returns (
+            uint256[] memory memberIds,
+            uint256[] memory joinedRounds,
+            uint256 totalCount
+        );
+
     function providerQuotas(
         address tokenAddress,
         uint256 actionId,

@@ -275,24 +275,11 @@ interface IGroupActionVerify is IVerificationInfo, IGroupActionVerifyEvents, IGr
         uint256 verifierId
     ) external view returns (bool);
 
-    function verifierApplications(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    )
-        external
-        view
-        returns (
-            VerifierApplication[] memory applications,
-            uint256 totalCount
-        );
-
     function verifierApplicationsByRound(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
+        bool active,
         uint256 offset,
         uint256 limit,
         bool reverse

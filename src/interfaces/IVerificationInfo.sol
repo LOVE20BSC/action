@@ -10,19 +10,6 @@ interface IVerificationInfo {
         view
         returns (string[] memory keys, string[] memory descriptions);
 
-    function verificationValue(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 memberId,
-        string calldata key
-    ) external view returns (string memory value);
-
-    function verificationInfos(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 memberId
-    ) external view returns (string[] memory keys, string[] memory values);
-
     function verificationInfosByRound(
         address tokenAddress,
         uint256 round,

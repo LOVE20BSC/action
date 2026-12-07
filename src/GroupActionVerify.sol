@@ -88,13 +88,6 @@ library GroupActionVerify {
         uint256 voteAmountAdded;
     }
 
-    struct ApplicationPage {
-        uint256 round;
-        uint256 offset;
-        uint256 limit;
-        bool reverse;
-    }
-
     modifier onlyMemberOwner(
         GroupActionStorage.Layout storage self,
         GroupActionStorage.Protocol memory protocol,
@@ -194,12 +187,15 @@ library GroupActionVerify {
         address tokenAddress,
         uint256 actionId,
         uint256 applicationId,
-        ApplicationPage memory page
+        uint256 inProgressRound,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
     ) external view returns (uint256[] memory rounds, uint256 totalCount) {
         uint256[] storage history = self.electedRoundsByApplicationId[tokenAddress][actionId][applicationId];
         totalCount = history.length;
-        if (totalCount != 0 && history[totalCount - 1] >= page.round) --totalCount;
-        uint256[] memory indices = Pagination.paginateIndices(totalCount, page.offset, page.limit, page.reverse);
+        if (totalCount != 0 && history[totalCount - 1] >= inProgressRound) --totalCount;
+        uint256[] memory indices = Pagination.paginateIndices(totalCount, offset, limit, reverse);
         rounds = new uint256[](indices.length);
         for (uint256 i = 0; i < indices.length; i++) rounds[i] = history[indices[i]];
     }
@@ -383,50 +379,35 @@ library GroupActionVerify {
         );
     }
 
-    function verifierApplications(
-        GroupActionStorage.Layout storage self,
-        GroupActionStorage.Protocol memory protocol,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (VerifierApplication[] memory applications, uint256 totalCount) {
-        uint256[] memory applicationIds;
-        (applicationIds, totalCount) = self.activeApplicationIds[tokenAddress][actionId].values(offset, limit, reverse);
-        uint256 round = IPhase(protocol.phaseAddress).currentPhase();
-        applications = new VerifierApplication[](applicationIds.length);
-        for (uint256 i = 0; i < applicationIds.length; i++) {
-            applications[i] = _verifierApplication(self, tokenAddress, round, actionId, applicationIds[i], round);
-        }
-    }
-
     function verifierApplicationsByRound(
         GroupActionStorage.Layout storage self,
         GroupActionStorage.Protocol memory protocol,
         address tokenAddress,
         uint256 actionId,
-        ApplicationPage memory page
+        bool active,
+        uint256 round,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
     ) external view returns (VerifierApplication[] memory applications, uint256[] memory voteAmounts, uint256 totalCount) {
         uint256[] memory applicationIds;
         {
-            RoundHistoryUint256Set.Storage storage active = self.activeApplicationIds[tokenAddress][actionId];
-            uint256 activeCount = active.countByRound(page.round);
-            uint256[] storage withdrawn = self.withdrawnVotedApplicationIds[tokenAddress][actionId][page.round];
-            totalCount = activeCount + withdrawn.length;
-            applicationIds = Pagination.paginateIndices(totalCount, page.offset, page.limit, page.reverse);
+            RoundHistoryUint256Set.Storage storage roster = self.activeApplicationIds[tokenAddress][actionId];
+            uint256 activeCount = roster.countByRound(round);
+            uint256[] storage withdrawn = self.withdrawnVotedApplicationIds[tokenAddress][actionId][round];
+            totalCount = active ? activeCount : withdrawn.length;
+            applicationIds = Pagination.paginateIndices(totalCount, offset, limit, reverse);
             for (uint256 i = 0; i < applicationIds.length; i++) {
                 uint256 index = applicationIds[i];
-                applicationIds[i] = index < activeCount
-                    ? active.slotHistory[index].value(page.round) : withdrawn[index - activeCount];
+                applicationIds[i] = active ? roster.slotHistory[index].value(round) : withdrawn[index];
             }
         }
         applications = new VerifierApplication[](applicationIds.length);
         voteAmounts = new uint256[](applicationIds.length);
         uint256 currentRound = IPhase(protocol.phaseAddress).currentPhase();
         for (uint256 i = 0; i < applicationIds.length; i++) {
-            applications[i] = _verifierApplication(self, tokenAddress, page.round, actionId, applicationIds[i], currentRound);
-            voteAmounts[i] = self.voteAmountByApplicationId[tokenAddress][actionId][page.round][applicationIds[i]];
+            applications[i] = _verifierApplication(self, tokenAddress, round, actionId, applicationIds[i], currentRound);
+            voteAmounts[i] = self.voteAmountByApplicationId[tokenAddress][actionId][round][applicationIds[i]];
         }
     }
 
@@ -485,31 +466,6 @@ library GroupActionVerify {
         return (self.verificationKeysByActionId[tokenAddress][actionId], self.verificationDescriptionsByActionId[tokenAddress][actionId]);
     }
 
-    function verificationValue(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 memberId,
-        string calldata key
-    ) external view returns (string memory value) {
-        string[] storage keys = self.verificationKeysByActionId[tokenAddress][actionId];
-        for (uint256 i = 0; i < keys.length; i++) {
-            if (keccak256(bytes(keys[i])) == keccak256(bytes(key))) {
-                return self.verificationValueHistory[tokenAddress][actionId][memberId][i].latestValue();
-            }
-        }
-        return "";
-    }
-
-    function verificationInfos(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 memberId
-    ) external view returns (string[] memory keys, string[] memory values) {
-        return _verificationValues(self, tokenAddress, 0, actionId, memberId, true);
-    }
-
     function verificationInfosByRound(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
@@ -517,7 +473,7 @@ library GroupActionVerify {
         uint256 actionId,
         uint256 memberId
     ) external view returns (string[] memory keys, string[] memory values) {
-        return _verificationValues(self, tokenAddress, round, actionId, memberId, false);
+        return _verificationValues(self, tokenAddress, round, actionId, memberId);
     }
 
     function onProposalVoted(
@@ -936,15 +892,12 @@ library GroupActionVerify {
         address tokenAddress,
         uint256 round,
         uint256 actionId,
-        uint256 memberId,
-        bool latest
+        uint256 memberId
     ) internal view returns (string[] memory keys, string[] memory values) {
         keys = self.verificationKeysByActionId[tokenAddress][actionId];
         values = new string[](keys.length);
         for (uint256 i = 0; i < keys.length; i++) {
-            values[i] = latest
-                ? self.verificationValueHistory[tokenAddress][actionId][memberId][i].latestValue()
-                : self.verificationValueHistory[tokenAddress][actionId][memberId][i].value(round);
+            values[i] = self.verificationValueHistory[tokenAddress][actionId][memberId][i].value(round);
         }
     }
 

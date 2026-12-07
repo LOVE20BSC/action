@@ -203,7 +203,7 @@ contract GroupActionEventsTest is
         executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 100e18, 0, _strings());
 
         require(
-            keccak256(bytes(executor.verificationValue(address(token), ACTION_ID, MEMBER1_ID, "twitter")))
+            keccak256(bytes(_verificationValue(address(token), ACTION_ID, MEMBER1_ID, "twitter")))
                 == keccak256(bytes("alice")),
             "stored value survives the top-up"
         );

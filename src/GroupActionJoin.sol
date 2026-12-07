@@ -104,6 +104,9 @@ library GroupActionJoin {
         if (attribution.providerId == 0) {
             attribution.providerId = providerId == 0 ? groupId : providerId;
             attribution.joinedRound = round;
+            // Load-bearing: mirrors a write-once record, so the reverse index only ever grows — no exit,
+            // withdrawal or re-join removes an entry, and its order stays insertion order.
+            _indexAttribution(self, groupId, memberId);
         }
 
         if (providerId == 0) {
@@ -641,6 +644,40 @@ library GroupActionJoin {
             .values(offset, limit, reverse);
     }
 
+    function groupIdsWithAttributionByProviderId(
+        GroupActionStorage.Layout storage self,
+        uint256 providerId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
+        return self.attributedGroupIdsByProviderId[providerId].values(offset, limit, reverse);
+    }
+
+    function memberIdsWithAttributionByProviderIdByGroupId(
+        GroupActionStorage.Layout storage self,
+        uint256 providerId,
+        uint256 groupId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    )
+        external
+        view
+        returns (
+            uint256[] memory memberIds,
+            uint256[] memory joinedRounds,
+            uint256 totalCount
+        )
+    {
+        (memberIds, totalCount) =
+            self.attributedMemberIdsByProviderIdByGroupId[providerId][groupId].values(offset, limit, reverse);
+        joinedRounds = new uint256[](memberIds.length);
+        for (uint256 i = 0; i < memberIds.length; i++) {
+            joinedRounds[i] = self.providerAttribution[groupId][memberIds[i]].joinedRound;
+        }
+    }
+
     // Invested amounts are tracked without a group, while grants are per group: a member who
     // left a group (their investment restored) and now uses the same provider elsewhere must
     // not report that usage against the old group's grant.
@@ -1073,6 +1110,17 @@ library GroupActionJoin {
         Uint256Set.Storage storage quotaActions = self.quotaActionIdsByProviderIdByGroupId[tokenAddress][providerId][groupId];
         if (quotaActions.add(actionId) && quotaActions.count() == 1) {
             self.quotaGroupIdsByProviderId[tokenAddress][providerId].add(groupId);
+        }
+    }
+
+    function _indexAttribution(
+        GroupActionStorage.Layout storage self,
+        uint256 groupId,
+        uint256 memberId
+    ) private {
+        uint256 providerId = self.providerAttribution[groupId][memberId].providerId;
+        if (self.attributedMemberIdsByProviderIdByGroupId[providerId][groupId].add(memberId)) {
+            self.attributedGroupIdsByProviderId[providerId].add(groupId);
         }
     }
 }

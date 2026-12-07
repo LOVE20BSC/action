@@ -387,6 +387,22 @@ abstract contract GroupActionExecutorTestBase {
         _activateGroup();
     }
 
+    // The per-key read lives on the round-aware entry now: the latest record is the one at the
+    // current join round, so matching the key over that page is the same value.
+    function _verificationValue(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 memberId,
+        string memory key
+    ) internal view returns (string memory) {
+        (string[] memory keys, string[] memory values) =
+            executor.verificationInfosByRound(tokenAddress, executor.currentJoinRound(), actionId, memberId);
+        for (uint256 i; i < keys.length; i++) {
+            if (keccak256(bytes(keys[i])) == keccak256(bytes(key))) return values[i];
+        }
+        return "";
+    }
+
     function _memberAddress(uint256 memberId) internal pure returns (address) {
         if (memberId == MEMBER1_ID) return MEMBER1;
         if (memberId == MEMBER2_ID) return MEMBER2;

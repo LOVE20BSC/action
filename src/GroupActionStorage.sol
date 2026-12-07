@@ -226,6 +226,10 @@ library GroupActionStorage {
         mapping(address => mapping(uint256 => mapping(uint256 => uint256))) generatedActionReward;
         // groupId => memberId => permanent first-join attribution across actions and tokens
         mapping(uint256 => mapping(uint256 => ProviderAttribution)) providerAttribution;
+        // providerId => group ids where the provider is the first-join attribution of at least one member
+        mapping(uint256 => Uint256Set.Storage) attributedGroupIdsByProviderId;
+        // providerId => groupId => member ids whose first-join attribution in the group is the provider
+        mapping(uint256 => mapping(uint256 => Uint256Set.Storage)) attributedMemberIdsByProviderIdByGroupId;
         // tokenAddress => actionId => round => groupId => Provider scores
         mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => ProviderScores)))) providerScoresByGroupId;
         // tokenAddress => round => groupId => actions for which the group finished verification with a positive score
