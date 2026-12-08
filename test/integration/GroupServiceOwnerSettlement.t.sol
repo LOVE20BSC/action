@@ -198,7 +198,7 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
 
     function _voteForSource(uint256 actionId, uint256 amount) private {
         vm.prank(member2);
-        group.submitVerifierApplication(address(token), actionId, VERIFIER_ID, "");
+        group.joinVerifierCandidate(address(token), actionId, VERIFIER_ID, "");
         bytes memory data = abi.encode(VERIFIER_ID);
         _voteOne(OWNER_ID, actionId, amount, data);
     }

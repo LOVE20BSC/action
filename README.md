@@ -20,7 +20,7 @@ Core 的接口以 `core` 代码库为准：生产代码通过 `@core/` 别名（
 ## 当前状态
 
 - 仓库骨架与工具链已建立，编译基线为 Solidity `0.8.37`、Foundry `1.8.1`、`evm_version = "osaka"`，不使用 `via_ir`。
-- 提案直接绑定 Proposal Executor；Core 负责保存绑定关系，并直接调用创建、推举和投票回调，不再经过统一路由层。LP 与 GroupAction 在自己的 Executor 中维护参与和退出状态，GroupService 按来源 GroupAction 的结果结算角色激励，没有独立的服务加入或退出状态。其参与查询汇总来源社区仍在锁定的链群激活质押和验证者申请押金。行动级奖励状态由 Core Mint 独占，各 Executor 首次有效领取时铸出整笔奖励并执行本地分配。
+- 提案直接绑定 Proposal Executor；Core 负责保存绑定关系，并直接调用创建、推举和投票回调，不再经过统一路由层。LP 与 GroupAction 在自己的 Executor 中维护参与和退出状态，GroupService 按来源 GroupAction 的结果结算角色激励，没有独立的服务加入或退出状态。其参与查询汇总来源社区仍在锁定的链群激活质押和验证候选人质押。行动级奖励状态由 Core Mint 独占，各 Executor 首次有效领取时铸出整笔奖励并执行本地分配。
 - 当前集成验收由本仓的 [`ExecutorCoreIntegration.t.sol`](test/integration/ExecutorCoreIntegration.t.sol)（真实 Core 回调、下一阶段链群加入和结算授权）与 [`LpExecutorRealIntegration.t.sol`](test/integration/LpExecutorRealIntegration.t.sol)（LP 生命周期）覆盖。旧 `love20-anvil/scenarios/lp-action-full-cycle.yml` 不再是工作区验收依赖，也不属于仓库级阻塞项。
 - GroupAction 已完成旧代码基线、改名、BSC 实现与单元测试（第 1-4 步），测试含事件、边界、fuzz 与 invariant 覆盖；GroupService 已完成旧代码基线、改名、BSC 实现与单元测试，`test/GroupService*.t.sol` 覆盖构造、来源结果结算、二次分配、事件与边界。
 - 自有接口以本仓 `src/interfaces/` 为唯一来源：`matt-gov` 的 `interfaces/` 自迁移后只保留说明（`interfaces/action/` 已迁出），不再存副本；Core 的接口不走暂存副本，直接使用 `lib/core/src/interfaces/`。
@@ -41,11 +41,11 @@ LP 与 GroupAction 各自通过 `IActionParticipationIndexes` 提供参与分页
 
 两种分页均返回真实总数，`limit = 0` 可只取总数，越界返回空页。`reverse` 按存储顺序反向读取。删除时可能将末尾元素移入空位。翻阅当前行动列表时固定在同一区块。翻阅按轮成员列表时可固定在同一区块，也可查询同一个已结束的加入轮。
 
-`IGroupServiceExecutor` 的 `joinedAmountByActionId` 汇总来源社区全部 GroupAction 在来源加入轮仍未释放的链群激活质押和验证者申请押金。`joinedAmountByMemberId` 对传入的 `memberId` 汇总同一来源社区中角色身份为 `groupId` 的激活质押与角色身份为 `verifierId` 的申请押金。`groupId` 与 `verifierId` 都是 MemberNFT 的 `memberId`，同一身份兼任两种角色或涉及多个来源行动时，实际锁定金额相加。
+`IGroupServiceExecutor` 的 `joinedAmountByActionId` 汇总来源社区全部 GroupAction 在来源加入轮仍未释放的链群激活质押和验证候选人质押。`joinedAmountByMemberId` 对传入的 `memberId` 汇总同一来源社区中角色身份为 `groupId` 的激活质押与角色身份为 `verifierId` 的候选人质押。`groupId` 与 `verifierId` 都是 MemberNFT 的 `memberId`，同一身份兼任两种角色或涉及多个来源行动时，实际锁定金额相加。
 
 两类锁定资金都使用来源社区代币，也就是服务的 `actionTokenAddress`。`joinTokenAddress` 返回该社区代币，并非来源 GroupAction 的成员参与资产。来源行动若使用 LP token 等不同资产，须用来源社区 `tokenAddress` 与来源 `actionId` 调用来源 `IGroupActionExecutor.joinTokenAddress(sourceTokenAddress, sourceActionId)`，服务行动 ID 不能代替来源行动 ID。
 
-GroupService 的两个金额查询按来源加入轮读取，输入 `round` 即 `phase - 1`。当前来源加入轮反映最新锁定余额，过去轮次保留该轮结束时快照。验证者申请押金按全部申请人的原始锁定金额计数，与得票和当选结果无关，已停止或已逾期但在成功取消前的申请同样计入，且不扣除预计惩罚。成功取消申请会从当前轮读数移除整笔原押金，包括已销毁部分。取消失败时押金与所有轮次读数不变。修改说明或停止申请不改变余额。上述查询只暴露来源社区锁定金额，不创建服务成员、服务加入、服务退出或 Group Chat 资格，也不改变角色结算规则。
+GroupService 的两个金额查询按来源加入轮读取，输入 `round` 即 `phase - 1`。当前来源加入轮反映最新锁定余额，过去轮次保留该轮结束时快照。验证候选人质押按结算前的整笔金额计入，包括已退出候选名单或已失职的人。成功取回质押会从当前读数移除整笔金额，包括被销毁的部分。上述查询只暴露来源社区锁定金额，不创建服务成员、服务加入、服务退出或 Group Chat 资格，也不改变角色结算规则。
 
 群主直接查询或领取分账后的奖励。权重按该链群当轮已验证的行动计算。合约先按整轮预算切出 Provider 激励，再按验证成果计算外部 Provider 份额和归属 owner 的部分。Provider 的取整尾差留在合约。
 

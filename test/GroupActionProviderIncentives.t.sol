@@ -30,7 +30,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _createActionWith(actionId, creationData);
         vote.setVotesNumByProposalId(address(token), CREATION_PHASE, actionId, 1000e18);
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), actionId, VERIFIER_ID, "verifier");
+        executor.joinVerifierCandidate(address(token), actionId, VERIFIER_ID, "verifier");
         _castVotesForActionAt(actionId, MEMBER1_ID, VERIFIER_ID, 100e18, CREATION_PHASE);
 
         _atPhase(3);
@@ -97,7 +97,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _createActionWith(actionId, _targetDataWithTraceDepth(MAX_PROVIDER_LAYERS));
         vote.setVotesNumByProposalId(address(token), CREATION_PHASE, actionId, 1000e18);
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), actionId, VERIFIER_ID, "verifier");
+        executor.joinVerifierCandidate(address(token), actionId, VERIFIER_ID, "verifier");
         _castVotesForActionAt(actionId, MEMBER1_ID, VERIFIER_ID, 100e18, CREATION_PHASE);
 
         _atPhase(3);
@@ -277,7 +277,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         vote.setVotesNumByProposalId(address(token), CREATION_PHASE, untracedAction, 1000e18);
         _fundVerifierStakeFor(VERIFIER);
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), untracedAction, VERIFIER_ID, "Verifier");
+        executor.joinVerifierCandidate(address(token), untracedAction, VERIFIER_ID, "Verifier");
         _castVotesForActionAt(untracedAction, MEMBER1_ID, VERIFIER_ID, 100e18, CREATION_PHASE);
         _prepareRound();
         _fundAndRejoinProvider(PROVIDER_QUOTA);

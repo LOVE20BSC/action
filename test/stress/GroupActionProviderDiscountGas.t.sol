@@ -133,7 +133,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
         _createActionWith(MEASURED_ACTION, _targetDataWithTraceDepth(MAX_PROVIDER_LAYERS));
         _fundVerifierStakeFor(VERIFIER);
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), MEASURED_ACTION, VERIFIER_ID, "benchmark verifier");
+        executor.joinVerifierCandidate(address(token), MEASURED_ACTION, VERIFIER_ID, "benchmark verifier");
         vote.setVotesNum(address(token), CREATION_PHASE, 2000e18);
         vote.setVotesNumByProposalId(address(token), CREATION_PHASE, MEASURED_ACTION, 1000e18);
         _castVotesForActionAt(MEASURED_ACTION, MEMBER1_ID, VERIFIER_ID, 100e18, CREATION_PHASE);

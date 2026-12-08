@@ -5,7 +5,10 @@ import {GroupActionExecutor} from "../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../src/GroupServiceExecutor.sol";
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IActionParticipationView} from "../src/interfaces/IActionParticipation.sol";
-import {IGroupActionVerifyErrors, VerifierApplication} from "../src/interfaces/IGroupActionVerify.sol";
+import {
+    IGroupActionVerifyErrors,
+    VerifierStakeWithdrawalStatus
+} from "../src/interfaces/IGroupActionVerify.sol";
 import {GroupServiceCreationParams} from "../src/interfaces/IGroupServiceExecutor.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 import {MockGroupActionToken} from "./mocks/GroupActionExecutorMocks.sol";
@@ -38,39 +41,42 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         _fundVerifierStakeFor(VERIFIER);
     }
 
-    function testApplicationDepositCountsBeforeAnyVotes() external {
+    function testVerifierDepositCountsBeforeAnyVotes() external {
         _assertServiceStake(0, 0, VERIFIER_ID, 0);
-        _submitApplication();
+        _joinVerifierCandidate();
         _assertServiceStake(0, VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
 
         _atPhase(2);
         _assertServiceStake(1, VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
         vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        executor.exitVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID);
+        vm.prank(VERIFIER);
+        executor.withdrawVerifierStake(address(token), ACTION_ID, VERIFIER_ID);
         _assertServiceStake(1, 0, VERIFIER_ID, 0);
         _assertServiceStake(0, VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
     }
 
-    function testStoppedNonleaderCountsUntilCancellationEvenWhenTheGroupOwnerAlsoDeposited() external {
-        _submitApplication();
+    function testExitedNonleaderStakeCountsUntilWithdrawalEvenForTheGroupOwner() external {
+        _joinVerifierCandidate();
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE + VERIFIER_STAKE);
         stake.setGovPower(address(token), GROUP_ID, 100e18);
         _activateGroup();
         vm.prank(GROUP_OWNER);
-        executor.submitVerifierApplication(address(token), ACTION_ID, GROUP_ID, "group owner verifies too");
+        executor.joinVerifierCandidate(address(token), ACTION_ID, GROUP_ID, "group owner verifies too");
         _castVotesForAt(VERIFIER_ID, 100, 1);
         _castVotesForAt(GROUP_ID, 90, 1);
-        (uint256 electedId,,) = executor.verifier(address(token), 1, ACTION_ID);
+        (uint256 electedId,,) = executor.verifierElectionByRound(address(token), 1, ACTION_ID);
         require(electedId == VERIFIER_ID, "owner is a nonleader");
         _assertServiceStake(0, ACTIVATION_STAKE + 2 * VERIFIER_STAKE, GROUP_ID, ACTIVATION_STAKE + VERIFIER_STAKE);
 
         vm.prank(GROUP_OWNER);
-        executor.stopVerifierApplication(address(token), ACTION_ID, GROUP_ID);
+        executor.exitVerifierCandidate(address(token), ACTION_ID, GROUP_ID);
         _assertServiceStake(0, ACTIVATION_STAKE + 2 * VERIFIER_STAKE, GROUP_ID, ACTIVATION_STAKE + VERIFIER_STAKE);
 
         vm.prank(GROUP_OWNER);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, GROUP_ID);
-        require(executor.hasVerifierApplicationByRound(address(token), 1, GROUP_ID), "withdrawn eligibility remains");
+        executor.withdrawVerifierStake(address(token), ACTION_ID, GROUP_ID);
+        (bool listed,) = executor.verifierCandidateByRound(address(token), 1, ACTION_ID, GROUP_ID);
+        require(!listed, "the settled stake leaves the candidate off the roster");
         require(token.balanceOf(GROUP_OWNER) == VERIFIER_STAKE, "nonleader received the full deposit");
         _assertServiceStake(0, ACTIVATION_STAKE + VERIFIER_STAKE, GROUP_ID, ACTIVATION_STAKE);
         _assertServiceStake(0, ACTIVATION_STAKE + VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
@@ -78,7 +84,7 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
 
     function testOverdueWinnerKeepsTheFullDepositUntilBurnAndRefundComplete() external {
         _atPhase(2);
-        _submitApplication();
+        _joinVerifierCandidate();
         _castVerifierVotes();
         _atPhase(3);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
@@ -92,8 +98,12 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
 
         _atPhase(4);
         vm.prank(VERIFIER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ApplicationStillResponsible.selector, 1, 2));
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        executor.exitVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID);
+        vm.prank(VERIFIER);
+        vm.expectRevert(abi.encodeWithSelector(
+            IGroupActionVerifyErrors.VerifierDutiesPending.selector, VERIFIER_ID, 2
+        ));
+        executor.withdrawVerifierStake(address(token), ACTION_ID, VERIFIER_ID);
         _assertWinnerDepositStillLocked(3, 0);
 
         _atPhase(5);
@@ -105,16 +115,16 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         );
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSelector(RefundTransferFailed.selector));
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        executor.withdrawVerifierStake(address(token), ACTION_ID, VERIFIER_ID);
         vm.clearMockedCalls();
         _assertWinnerDepositStillLocked(4, penalty);
 
         vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
-        require(token.totalSupply() == ACTIVATION_STAKE + VERIFIER_STAKE - penalty, "burn happened upon cancellation");
+        executor.withdrawVerifierStake(address(token), ACTION_ID, VERIFIER_ID);
+        require(token.totalSupply() == ACTIVATION_STAKE + VERIFIER_STAKE - penalty, "burn happened upon withdrawal");
         require(token.balanceOf(VERIFIER) == refund, "verifier received the remainder");
         require(token.balanceOf(address(executor)) == ACTIVATION_STAKE, "the full deposit left escrow");
-        require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == 0, "application deposit cleared");
+        require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == 0, "verifier deposit cleared");
         require(executor.totalVerifierStakeByRound(address(token), 4) == 0, "community snapshot cleared");
         require(executor.totalVerifierStakeByRoundByVerifierId(address(token), 4, VERIFIER_ID) == 0, "verifier snapshot cleared");
         _assertServiceStake(4, ACTIVATION_STAKE, VERIFIER_ID, 0);
@@ -124,19 +134,18 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         _assertServiceStake(0, 0, VERIFIER_ID, 0);
     }
 
-    function testMultipleApplicationsAddTheirOwnDepositsWithinTheSourceCommunity() external {
+    function testDepositsAcrossActionsAddWithinTheSourceCommunity() external {
         uint256 secondDeposit = 17e18;
         _createActionWith(
             SECOND_SOURCE_ACTION_ID, _targetDataWith(address(lpToken), ACTIVATION_STAKE, PRECISION, 0, secondDeposit)
         );
         _fundTokenFor(VERIFIER, secondDeposit);
-        _submitApplication();
+        _joinVerifierCandidate();
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), SECOND_SOURCE_ACTION_ID, VERIFIER_ID, "second application");
+        executor.joinVerifierCandidate(address(token), SECOND_SOURCE_ACTION_ID, VERIFIER_ID, "candidate on the second action");
 
         vm.prank(VERIFIER);
-        uint256 applicationId = executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "edited");
-        require(applicationId == 1, "description edit keeps the application");
+        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "edited");
         _assertServiceStake(0, VERIFIER_STAKE + secondDeposit, VERIFIER_ID, VERIFIER_STAKE + secondDeposit);
 
         MockGroupActionToken childToken = new MockGroupActionToken();
@@ -149,10 +158,12 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         vm.prank(VERIFIER);
         childToken.approve(address(executor), childDeposit);
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(childToken), ACTION_ID, VERIFIER_ID, "child application");
+        executor.joinVerifierCandidate(address(childToken), ACTION_ID, VERIFIER_ID, "candidate in the child community");
 
         vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), SECOND_SOURCE_ACTION_ID, VERIFIER_ID);
+        executor.exitVerifierCandidate(address(token), SECOND_SOURCE_ACTION_ID, VERIFIER_ID);
+        vm.prank(VERIFIER);
+        executor.withdrawVerifierStake(address(token), SECOND_SOURCE_ACTION_ID, VERIFIER_ID);
         _assertServiceStake(0, VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
         require(service.joinTokenAddress(address(token), SECOND_SERVICE_ACTION_ID) == address(childToken), "child denomination");
         require(
@@ -170,7 +181,7 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         token.approve(address(executor), 0);
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSignature("Panic(uint256)", 0x11));
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "no allowance");
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "no allowance");
         _assertServiceStake(0, 0, VERIFIER_ID, 0);
         require(token.balanceOf(VERIFIER) == VERIFIER_STAKE, "failed deposit leaves the applicant balance");
     }
@@ -206,9 +217,10 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         uint256 round,
         uint256 expectedPenalty
     ) private view {
-        VerifierApplication memory application = executor.verifierApplication(address(token), 2, ACTION_ID, VERIFIER_ID);
-        require(application.punishmentAmount == expectedPenalty, "penalty before withdrawal");
-        require(application.stoppedRound == 0 && application.withdrawnRound == 0, "application remains open");
+        VerifierStakeWithdrawalStatus memory status =
+            executor.verifierStakeWithdrawalStatus(address(token), ACTION_ID, VERIFIER_ID);
+        require(status.punishmentAmount == expectedPenalty, "penalty before withdrawal");
+        require(status.stakeStartRound == 2, "the same stake is still outstanding");
         require(token.totalSupply() == ACTIVATION_STAKE + VERIFIER_STAKE, "no burn");
         require(token.balanceOf(address(executor)) == ACTIVATION_STAKE + VERIFIER_STAKE, "deposit remains in escrow");
         require(token.balanceOf(VERIFIER) == 0, "no refund");

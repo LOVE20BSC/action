@@ -64,6 +64,16 @@ library GroupActionStorage {
         mapping(uint256 => ProviderActionRewardStats) byProviderId;
     }
 
+    struct VerifierCandidate {
+        // First vote round covered by the outstanding stake. Zero means no stake to settle, even for a zero deposit.
+        uint256 stakeStartRound;
+        RoundHistoryString.History descriptionHistory;
+        uint256 scheduledDescriptionRound;
+        string scheduledDescription;
+        // The current voting round can appear at the end as a provisional win.
+        uint256[] electedRounds;
+    }
+
     struct Layout {
         // tokenAddress => actionId => join token address
         mapping(address => mapping(uint256 => address)) joinTokenAddressByActionId;
@@ -159,32 +169,16 @@ library GroupActionStorage {
         mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256)))) finalScoreByGroupId;
         // tokenAddress => actionId => round => total final score across groups
         mapping(address => mapping(uint256 => mapping(uint256 => uint256))) totalActionFinalScore;
-        // tokenAddress => actionId => latest application id
-        mapping(address => mapping(uint256 => uint256)) applicationIdCount;
-        // tokenAddress => actionId => applicationId => the verifier holding it
-        mapping(address => mapping(uint256 => mapping(uint256 => uint256))) applicationVerifierId;
-        // tokenAddress => actionId => applicationId => description history; edits take effect next round
-        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryString.History))) applicationDescription;
-        // tokenAddress => actionId => verifierId => application id history by round
-        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) applicationIdHistory;
-        // tokenAddress => actionId => round => applicationId => votes cast in that round
-        mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256)))) voteAmountByApplicationId;
-        // tokenAddress => actionId => verifierId => current application id (0 = none)
-        mapping(address => mapping(uint256 => mapping(uint256 => uint256))) currentApplicationId;
-        // tokenAddress => actionId => unwithdrawn application ids history by round
-        mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) activeApplicationIds;
-        // tokenAddress => actionId => round => leading application id; final after voting closes
-        mapping(address => mapping(uint256 => mapping(uint256 => uint256))) electedApplicationId;
-        // tokenAddress => actionId => applicationId => ordered elected rounds; current-round entry is provisional
-        mapping(address => mapping(uint256 => mapping(uint256 => uint256[]))) electedRoundsByApplicationId;
-        // tokenAddress => actionId => applicationId => round in which accepting votes stopped (0 = accepting)
-        mapping(address => mapping(uint256 => mapping(uint256 => uint256))) applicationStoppedRound;
-        // tokenAddress => actionId => applicationId => withdrawal round (0 = not withdrawn)
-        mapping(address => mapping(uint256 => mapping(uint256 => uint256))) applicationWithdrawnRound;
-        // tokenAddress => actionId => round => applications with votes withdrawn during that round
-        mapping(address => mapping(uint256 => mapping(uint256 => uint256[]))) withdrawnVotedApplicationIds;
-        // tokenAddress => actionId => verifierId => collateral of the current unwithdrawn application
-        mapping(address => mapping(uint256 => mapping(uint256 => uint256))) verifierStakeByVerifierId;
+        // tokenAddress => actionId => candidate verifier ids, by vote round
+        mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) verifierCandidateIds;
+        // tokenAddress => actionId => verifierId => description, outstanding stake period, and election history
+        mapping(address => mapping(uint256 => mapping(uint256 => VerifierCandidate))) verifierCandidates;
+        // tokenAddress => actionId => round => verifierId => votes cast in that round
+        mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256)))) voteAmountByVerifierId;
+        // tokenAddress => actionId => round => verifier ids with votes, in first-vote order
+        mapping(address => mapping(uint256 => mapping(uint256 => uint256[]))) votedVerifierIds;
+        // tokenAddress => actionId => round => leading verifier id, final after voting closes
+        mapping(address => mapping(uint256 => mapping(uint256 => uint256))) electedVerifierId;
 
         // tokenAddress => total activation stake history by round
         mapping(address => RoundHistoryUint256.History) totalActivationStakeHistory;
@@ -201,21 +195,17 @@ library GroupActionStorage {
 
         // Load-bearing: append-only, never removed — a round's tally stops growing when its vote
         // phase closes — so `reverse` is exactly the reverse of first-vote order (no swap-and-pop).
-        // tokenAddress => actionId => round => applicationId => voter ids, in first-vote order
+        // tokenAddress => actionId => round => verifierId => voter ids, in first-vote order
         mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => Uint256Set.Storage))))
-            voterIdsByApplicationId;
-        // tokenAddress => actionId => round => applicationId => voterId => votes that voter cast
+            voterIdsByVerifierId;
+        // tokenAddress => actionId => round => verifierId => voterId => votes that voter cast
         mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256)))))
-            voteAmountByApplicationIdByVoterId;
+            voteAmountByVerifierIdByVoterId;
         // tokenAddress => actionId => fixed verifier punishment ratio (1e18 precision)
         mapping(address => mapping(uint256 => uint256)) verifierPunishmentRatioByActionId;
 
         // tokenAddress => groupId => actions with members in the group, by join round
         mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) joinedActionIdsByGroupId;
-        // tokenAddress => verifierId => actions with an application that has not been withdrawn
-        mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) applicationActionIdsByVerifierId;
-        // tokenAddress => verifierId => round => applications withdrawn and not replaced in that round
-        mapping(address => mapping(uint256 => mapping(uint256 => Uint256Set.Storage))) withdrawnApplicationActionIds;
         // tokenAddress => round => sum of rewards from fully verified actions
         mapping(address => mapping(uint256 => uint256)) totalGeneratedActionReward;
         // tokenAddress => round => verifierId => rewards from the actions verified by that verifier

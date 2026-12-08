@@ -410,7 +410,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
                 }),
                 ""
             );
-            if (electVerifier) group.submitVerifierApplication(address(sourceToken), actionId, MEMBER_ID, "");
+            if (electVerifier) group.joinVerifierCandidate(address(sourceToken), actionId, MEMBER_ID, "");
             actionIds[i] = actionId;
             proposalIds[0] = actionId;
             vote.vote(address(sourceToken), MEMBER_ID, proposalIds, voteAmounts, voteData);

@@ -16,17 +16,19 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
 
         uint256 before = token.balanceOf(VERIFIER);
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), ACTION_2, VERIFIER_ID, "v");
+        executor.joinVerifierCandidate(address(token), ACTION_2, VERIFIER_ID, "v");
         require(executor.verifierStake(address(token), ACTION_2, VERIFIER_ID) == stake, "stake recorded");
         require(token.balanceOf(VERIFIER) == before - stake, "stake pulled");
         require(token.balanceOf(address(executor)) == stake, "executor holds the stake");
 
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), ACTION_2, VERIFIER_ID, "v2");
-        require(token.balanceOf(VERIFIER) == before - stake, "replace does not stake twice");
+        executor.updateVerifierCandidate(address(token), ACTION_2, VERIFIER_ID, "v2");
+        require(token.balanceOf(VERIFIER) == before - stake, "an edit keeps the stake amount");
 
         vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_2, VERIFIER_ID);
+        executor.exitVerifierCandidate(address(token), ACTION_2, VERIFIER_ID);
+        vm.prank(VERIFIER);
+        executor.withdrawVerifierStake(address(token), ACTION_2, VERIFIER_ID);
         require(executor.verifierStake(address(token), ACTION_2, VERIFIER_ID) == 0, "stake cleared");
         require(token.balanceOf(VERIFIER) == before, "stake refunded");
         require(token.balanceOf(address(executor)) == 0, "executor emptied");

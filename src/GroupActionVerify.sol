@@ -8,7 +8,9 @@ import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
 import {IGroupActionExecutorErrors} from "./interfaces/IGroupActionExecutor.sol";
 import {ProposalReward} from "./ProposalReward.sol";
 import {
-    VerifierApplication,
+    VerifierElectionStatus,
+    VerifierStakeWithdrawalBlocker,
+    VerifierStakeWithdrawalStatus,
     IGroupActionVerifyEvents,
     IGroupActionVerifyErrors
 } from "./interfaces/IGroupActionVerify.sol";
@@ -35,13 +37,15 @@ library GroupActionVerify {
     using Uint256Set for Uint256Set.Storage;
 
     uint256 private constant VERIFIER_VOTE_DATA_BYTES = 32;
+    uint256 private constant MAX_VERIFIER_DUTIES = 3;
     uint256 private constant PROVIDER_TRACE_PATH_LENGTH = MAX_PROVIDER_LAYERS + 1;
     uint256 private constant PROVIDER_OWN_CACHE_SIZE = 16;
 
-    struct Penalty {
-        uint256 amount;
-        uint256[] failedRounds;
-        uint256 pendingRound;
+    struct RecentDuties {
+        uint256[MAX_VERIFIER_DUTIES] pendingRounds;
+        uint256[MAX_VERIFIER_DUTIES] failedRounds;
+        uint256 pendingCount;
+        uint256 failedCount;
     }
 
     struct OriginSubmission {
@@ -76,16 +80,6 @@ library GroupActionVerify {
         uint256 amount;
         uint256 originScore;
         uint256 weighted;
-    }
-
-    struct VoteRecord {
-        address tokenAddress;
-        uint256 actionId;
-        uint256 applicationId;
-        uint256 round;
-        uint256 voterId;
-        uint256 verifierId;
-        uint256 voteAmountAdded;
     }
 
     modifier onlyMemberOwner(
@@ -171,114 +165,120 @@ library GroupActionVerify {
         return self.roundVerified[tokenAddress][actionId][round];
     }
 
-    function verifier(
+    function verifierElectionByRound(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
+        uint256 phase,
         uint256 round,
         uint256 actionId
-    ) internal view returns (uint256 verifierId, uint256 applicationId, uint256 voteAmount) {
-        applicationId = self.electedApplicationId[tokenAddress][actionId][round];
-        verifierId = self.applicationVerifierId[tokenAddress][actionId][applicationId];
-        voteAmount = self.voteAmountByApplicationId[tokenAddress][actionId][round][applicationId];
+    ) external view returns (uint256 verifierId, uint256 voteAmount, VerifierElectionStatus status) {
+        if (round == 0 || round > phase) return (0, 0, VerifierElectionStatus.NoWinner);
+        verifierId = self.electedVerifierId[tokenAddress][actionId][round];
+        voteAmount = self.voteAmountByVerifierId[tokenAddress][actionId][round][verifierId];
+        if (round == phase) return (verifierId, voteAmount, VerifierElectionStatus.Voting);
+        if (verifierId == 0) return (0, 0, VerifierElectionStatus.NoWinner);
+        status = _dutyStatus(self, tokenAddress, phase, round, actionId);
     }
 
-    function verifierElectedRounds(
+    function electedRoundsByVerifierId(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
         uint256 actionId,
-        uint256 applicationId,
-        uint256 inProgressRound,
+        uint256 verifierId,
+        uint256 phase,
         uint256 offset,
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory rounds, uint256 totalCount) {
-        uint256[] storage history = self.electedRoundsByApplicationId[tokenAddress][actionId][applicationId];
-        totalCount = history.length;
-        if (totalCount != 0 && history[totalCount - 1] >= inProgressRound) --totalCount;
-        uint256[] memory indices = Pagination.paginateIndices(totalCount, offset, limit, reverse);
-        rounds = new uint256[](indices.length);
-        for (uint256 i = 0; i < indices.length; i++) rounds[i] = history[indices[i]];
+        uint256[] storage history = self.verifierCandidates[tokenAddress][actionId][verifierId].electedRounds;
+        totalCount = _finalizedWinCount(history, phase);
+        rounds = new uint256[](Pagination.pageCount(totalCount, offset, limit));
+        for (uint256 i = 0; i < rounds.length; ++i) {
+            rounds[i] = history[Pagination.pageIndex(totalCount, offset, i, reverse)];
+        }
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function submitVerifierApplication(
+    function joinVerifierCandidate(
         GroupActionStorage.Layout storage self,
         GroupActionStorage.Protocol memory protocol,
         address tokenAddress,
         uint256 actionId,
         uint256 verifierId,
         string calldata description
-    ) external onlyMemberOwner(self, protocol, verifierId) returns (uint256 applicationId) {
-        uint256 round = _checkApplicationSubmission(self, protocol, tokenAddress, actionId, verifierId, description);
-        applicationId = self.currentApplicationId[tokenAddress][actionId][verifierId];
-        if (applicationId != 0) {
-            _checkAcceptingVotes(self, tokenAddress, round, actionId, applicationId);
-            self.applicationDescription[tokenAddress][actionId][applicationId].record(round + 1, description);
-            emit IGroupActionVerifyEvents.VerifierApplicationDescriptionUpdated({
-                tokenAddress: tokenAddress,
-                actionId: actionId,
-                applicationId: applicationId,
-                effectiveRound: round + 1,
-                description: description
-            });
-            return applicationId;
+    ) external onlyMemberOwner(self, protocol, verifierId) {
+        uint256 round = _currentVoteRound(protocol.phaseAddress);
+        _checkDescription(description);
+        _checkCandidateRegistration(self, protocol.stakeAddress, tokenAddress, round, actionId, verifierId);
+        if (self.voteAmountByVerifierId[tokenAddress][actionId][round][verifierId] != 0) {
+            revert IGroupActionVerifyErrors.VerifierCandidateHasVotes(verifierId, round);
         }
-        uint256 previousApplicationId = self.applicationIdHistory[tokenAddress][actionId][verifierId].latestValue();
-        if (previousApplicationId != 0
-            && self.applicationStoppedRound[tokenAddress][actionId][previousApplicationId] == round) {
-            revert IGroupActionVerifyErrors.ReapplicationInStoppedRound(round);
-        }
-        applicationId = ++self.applicationIdCount[tokenAddress][actionId];
-        self.currentApplicationId[tokenAddress][actionId][verifierId] = applicationId;
-        self.applicationVerifierId[tokenAddress][actionId][applicationId] = verifierId;
-        self.activeApplicationIds[tokenAddress][actionId].add(round, applicationId);
-        self.applicationIdHistory[tokenAddress][actionId][verifierId].record(round, applicationId);
-        self.applicationActionIdsByVerifierId[tokenAddress][verifierId].add(round, actionId);
-        self.withdrawnApplicationActionIds[tokenAddress][verifierId][round].remove(actionId);
-        self.applicationDescription[tokenAddress][actionId][applicationId].record(round, description);
-        _depositVerifierStake(self, tokenAddress, round, actionId, verifierId);
-        _emitVerifierApplicationSubmitted(
-            tokenAddress, round, actionId, verifierId, applicationId, previousApplicationId, description
-        );
+        GroupActionStorage.VerifierCandidate storage candidate = self.verifierCandidates[tokenAddress][actionId][verifierId];
+        _recordScheduledDescription(candidate, round);
+        delete candidate.scheduledDescriptionRound;
+        delete candidate.scheduledDescription;
+        candidate.descriptionHistory.record(round, description);
+        _addVerifierCandidate(self, tokenAddress, round, actionId, verifierId);
+        emit IGroupActionVerifyEvents.VerifierCandidateJoined({
+            tokenAddress: tokenAddress,
+            actionId: actionId,
+            verifierId: verifierId,
+            round: round,
+            description: description
+        });
     }
 
-    function stopVerifierApplication(
+    // forge-lint: disable-next-item(missing-events-access-control)
+    function resumeVerifierCandidate(
         GroupActionStorage.Layout storage self,
         GroupActionStorage.Protocol memory protocol,
         address tokenAddress,
         uint256 actionId,
         uint256 verifierId
     ) external onlyMemberOwner(self, protocol, verifierId) {
-        uint256 applicationId = self.currentApplicationId[tokenAddress][actionId][verifierId];
-        if (applicationId == 0) revert IGroupActionVerifyErrors.NoActiveApplication(verifierId);
-        if (self.applicationStoppedRound[tokenAddress][actionId][applicationId] != 0) {
-            revert IGroupActionVerifyErrors.ApplicationStopped(applicationId);
+        uint256 round = _currentVoteRound(protocol.phaseAddress);
+        _checkCandidateRegistration(self, protocol.stakeAddress, tokenAddress, round, actionId, verifierId);
+        if (self.voteAmountByVerifierId[tokenAddress][actionId][round][verifierId] == 0) {
+            revert IGroupActionVerifyErrors.VerifierCandidateHasNoVotes(verifierId, round);
         }
-        _stopApplication(
-            self, tokenAddress, IPhase(protocol.phaseAddress).currentPhase(), actionId, verifierId, applicationId
-        );
-    }
-
-    function _stopApplication(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 verifierId,
-        uint256 applicationId
-    ) private {
-        self.applicationStoppedRound[tokenAddress][actionId][applicationId] = round;
-        emit IGroupActionVerifyEvents.VerifierApplicationStopped({
+        _addVerifierCandidate(self, tokenAddress, round, actionId, verifierId);
+        emit IGroupActionVerifyEvents.VerifierCandidateResumed({
             tokenAddress: tokenAddress,
             actionId: actionId,
             verifierId: verifierId,
-            applicationId: applicationId,
             round: round
         });
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function cancelVerifierApplication(
+    function updateVerifierCandidate(
+        GroupActionStorage.Layout storage self,
+        GroupActionStorage.Protocol memory protocol,
+        address tokenAddress,
+        uint256 actionId,
+        uint256 verifierId,
+        string calldata description
+    ) external onlyMemberOwner(self, protocol, verifierId) {
+        uint256 round = _currentVoteRound(protocol.phaseAddress);
+        _checkDescription(description);
+        _checkCandidateEligibility(self, protocol.stakeAddress, tokenAddress, round, actionId, verifierId);
+        _checkAcceptingVotes(self, tokenAddress, round, actionId, verifierId);
+        GroupActionStorage.VerifierCandidate storage candidate = self.verifierCandidates[tokenAddress][actionId][verifierId];
+        uint256 effectiveRound = round + 1;
+        if (keccak256(bytes(_descriptionAtRound(candidate, effectiveRound))) == keccak256(bytes(description))) return;
+        _recordScheduledDescription(candidate, effectiveRound);
+        candidate.scheduledDescriptionRound = effectiveRound;
+        candidate.scheduledDescription = description;
+        emit IGroupActionVerifyEvents.VerifierCandidateDescriptionUpdated({
+            tokenAddress: tokenAddress,
+            actionId: actionId,
+            verifierId: verifierId,
+            effectiveRound: effectiveRound,
+            description: description
+        });
+    }
+
+    function exitVerifierCandidate(
         GroupActionStorage.Layout storage self,
         GroupActionStorage.Protocol memory protocol,
         address tokenAddress,
@@ -286,62 +286,68 @@ library GroupActionVerify {
         uint256 verifierId
     ) external onlyMemberOwner(self, protocol, verifierId) {
         uint256 round = IPhase(protocol.phaseAddress).currentPhase();
-        uint256 applicationId = self.currentApplicationId[tokenAddress][actionId][verifierId];
-        if (applicationId == 0) revert IGroupActionVerifyErrors.NoActiveApplication(verifierId);
-        Penalty memory penalty = _applicationPenalty(self, tokenAddress, round, actionId, applicationId);
-        if (penalty.pendingRound != 0) {
-            revert IGroupActionVerifyErrors.ApplicationStillResponsible(applicationId, penalty.pendingRound);
+        if (!self.verifierCandidateIds[tokenAddress][actionId].remove(round, verifierId)) {
+            revert IGroupActionVerifyErrors.VerifierNotCandidate(verifierId);
         }
-        if (self.applicationStoppedRound[tokenAddress][actionId][applicationId] == 0) {
-            _stopApplication(self, tokenAddress, round, actionId, verifierId, applicationId);
+        emit IGroupActionVerifyEvents.VerifierCandidateExited({
+            tokenAddress: tokenAddress,
+            actionId: actionId,
+            verifierId: verifierId,
+            round: round
+        });
+    }
+
+    // forge-lint: disable-next-item(missing-events-access-control)
+    function withdrawVerifierStake(
+        GroupActionStorage.Layout storage self,
+        GroupActionStorage.Protocol memory protocol,
+        address tokenAddress,
+        uint256 actionId,
+        uint256 verifierId
+    ) external onlyMemberOwner(self, protocol, verifierId) {
+        uint256 round = IPhase(protocol.phaseAddress).currentPhase();
+        VerifierStakeWithdrawalStatus memory status = _withdrawalStatus(self, tokenAddress, round, actionId, verifierId);
+        if (status.blocker == VerifierStakeWithdrawalBlocker.NoOutstandingVerifierStake) {
+            revert IGroupActionVerifyErrors.NoOutstandingVerifierStake(verifierId);
         }
-        self.applicationWithdrawnRound[tokenAddress][actionId][applicationId] = round;
-        self.activeApplicationIds[tokenAddress][actionId].remove(round, applicationId);
-        self.applicationActionIdsByVerifierId[tokenAddress][verifierId].remove(round, actionId);
-        self.withdrawnApplicationActionIds[tokenAddress][verifierId][round].add(actionId);
-        if (self.voteAmountByApplicationId[tokenAddress][actionId][round][applicationId] != 0) {
-            self.withdrawnVotedApplicationIds[tokenAddress][actionId][round].push(applicationId);
+        if (status.blocker == VerifierStakeWithdrawalBlocker.VerifierCandidateStillListed) {
+            revert IGroupActionVerifyErrors.VerifierCandidateStillListed(verifierId);
         }
-        self.currentApplicationId[tokenAddress][actionId][verifierId] = 0;
-        uint256 refund = _releaseVerifierStake(self, tokenAddress, round, actionId, verifierId) - penalty.amount;
-        if (penalty.amount != 0) ILOVE20Token(tokenAddress).burn(penalty.amount);
-        if (penalty.failedRounds.length != 0) {
-            emit IGroupActionVerifyEvents.VerifierApplicationPunished({
-                tokenAddress: tokenAddress,
-                actionId: actionId,
-                applicationId: applicationId,
-                verifierId: verifierId,
-                failedRounds: penalty.failedRounds,
-                burnedAmount: penalty.amount
-            });
+        if (status.blocker == VerifierStakeWithdrawalBlocker.VerifierLeadingCurrentRound) {
+            revert IGroupActionVerifyErrors.VerifierLeadingCurrentRound(verifierId, round);
         }
-        if (refund != 0) {
-            IERC20(tokenAddress).safeTransfer(msg.sender, refund);
-            emit IGroupActionVerifyEvents.VerifierStakeRefunded({
-                tokenAddress: tokenAddress,
-                actionId: actionId,
-                verifierId: verifierId,
-                round: round,
-                amount: refund
-            });
+        if (status.blocker == VerifierStakeWithdrawalBlocker.VerifierDutiesPending) {
+            revert IGroupActionVerifyErrors.VerifierDutiesPending(verifierId, status.pendingRounds[0]);
         }
-        emit IGroupActionVerifyEvents.VerifierApplicationCancelled({
+        delete self.verifierCandidates[tokenAddress][actionId][verifierId].stakeStartRound;
+        uint256 stakeAmount = status.punishmentAmount + status.refundAmount;
+        if (stakeAmount != 0) {
+            uint256 joinRound = ActionRoundAxis.joinRoundAtPhase(round);
+            self.totalVerifierStakeHistory[tokenAddress].decrease(joinRound, stakeAmount);
+            self.verifierStakeHistoryByVerifierId[tokenAddress][verifierId].decrease(joinRound, stakeAmount);
+        }
+        if (status.punishmentAmount != 0) ILOVE20Token(tokenAddress).burn(status.punishmentAmount);
+        if (status.refundAmount != 0) IERC20(tokenAddress).safeTransfer(msg.sender, status.refundAmount);
+        emit IGroupActionVerifyEvents.VerifierStakeWithdrawn({
             tokenAddress: tokenAddress,
             actionId: actionId,
             verifierId: verifierId,
             round: round,
-            applicationId: applicationId
+            stakeStartRound: status.stakeStartRound,
+            refundedAmount: status.refundAmount,
+            burnedAmount: status.punishmentAmount,
+            failedRounds: status.failedRounds
         });
     }
 
-    function hasVerifierApplicationByRound(
+    function verifierStakeWithdrawalStatus(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
-        uint256 round,
+        uint256 phase,
+        uint256 actionId,
         uint256 verifierId
-    ) external view returns (bool) {
-        return self.applicationActionIdsByVerifierId[tokenAddress][verifierId].countByRound(round) != 0
-            || self.withdrawnApplicationActionIds[tokenAddress][verifierId][round].count() != 0;
+    ) external view returns (VerifierStakeWithdrawalStatus memory) {
+        return _withdrawalStatus(self, tokenAddress, phase, actionId, verifierId);
     }
 
     function totalVerifierStakeByRound(
@@ -361,54 +367,41 @@ library GroupActionVerify {
         return self.verifierStakeHistoryByVerifierId[tokenAddress][verifierId].value(round);
     }
 
-    function verifierApplication(
+    function verifierCandidateByRound(
         GroupActionStorage.Layout storage self,
-        GroupActionStorage.Protocol memory protocol,
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 verifierId
-    ) external view returns (VerifierApplication memory application) {
-        return _verifierApplication(
-            self,
-            tokenAddress,
-            round,
-            actionId,
-            _applicationAtRound(self, tokenAddress, round, actionId, verifierId),
-            IPhase(protocol.phaseAddress).currentPhase()
-        );
+    ) external view returns (bool listed, string memory description) {
+        listed = self.verifierCandidateIds[tokenAddress][actionId].containsByRound(verifierId, round);
+        if (listed || self.voteAmountByVerifierId[tokenAddress][actionId][round][verifierId] != 0) {
+            description = _descriptionAtRound(self.verifierCandidates[tokenAddress][actionId][verifierId], round);
+        }
     }
 
-    function verifierApplicationsByRound(
+    function verifierCandidateIdsByRound(
         GroupActionStorage.Layout storage self,
-        GroupActionStorage.Protocol memory protocol,
         address tokenAddress,
-        uint256 actionId,
-        bool active,
         uint256 round,
+        uint256 actionId,
         uint256 offset,
         uint256 limit,
         bool reverse
-    ) external view returns (VerifierApplication[] memory applications, uint256[] memory voteAmounts, uint256 totalCount) {
-        uint256[] memory applicationIds;
-        {
-            RoundHistoryUint256Set.Storage storage roster = self.activeApplicationIds[tokenAddress][actionId];
-            uint256 activeCount = roster.countByRound(round);
-            uint256[] storage withdrawn = self.withdrawnVotedApplicationIds[tokenAddress][actionId][round];
-            totalCount = active ? activeCount : withdrawn.length;
-            applicationIds = Pagination.paginateIndices(totalCount, offset, limit, reverse);
-            for (uint256 i = 0; i < applicationIds.length; i++) {
-                uint256 index = applicationIds[i];
-                applicationIds[i] = active ? roster.slotHistory[index].value(round) : withdrawn[index];
-            }
-        }
-        applications = new VerifierApplication[](applicationIds.length);
-        voteAmounts = new uint256[](applicationIds.length);
-        uint256 currentRound = IPhase(protocol.phaseAddress).currentPhase();
-        for (uint256 i = 0; i < applicationIds.length; i++) {
-            applications[i] = _verifierApplication(self, tokenAddress, round, actionId, applicationIds[i], currentRound);
-            voteAmounts[i] = self.voteAmountByApplicationId[tokenAddress][actionId][round][applicationIds[i]];
-        }
+    ) external view returns (uint256[] memory verifierIds, uint256 totalCount) {
+        return self.verifierCandidateIds[tokenAddress][actionId].valuesByRound(round, offset, limit, reverse);
+    }
+
+    function votedVerifierIdsByRound(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory verifierIds, uint256 totalCount) {
+        return Pagination.paginate(self.votedVerifierIds[tokenAddress][actionId][round], offset, limit, reverse);
     }
 
     function voteAmountsByVerifierIds(
@@ -418,30 +411,14 @@ library GroupActionVerify {
         uint256 actionId,
         uint256[] calldata verifierIds
     ) external view returns (uint256[] memory voteAmounts) {
+        mapping(uint256 => uint256) storage tally = self.voteAmountByVerifierId[tokenAddress][actionId][round];
         voteAmounts = new uint256[](verifierIds.length);
-        for (uint256 i = 0; i < verifierIds.length; i++) {
-            uint256 applicationId = _applicationAtRound(self, tokenAddress, round, actionId, verifierIds[i]);
-            if (applicationId != 0) {
-                voteAmounts[i] = self.voteAmountByApplicationId[tokenAddress][actionId][round][applicationId];
-            }
+        for (uint256 i = 0; i < verifierIds.length; ++i) {
+            voteAmounts[i] = tally[verifierIds[i]];
         }
     }
 
-
-    function applicationVoters(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 applicationId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory voterIds, uint256[] memory voteAmounts, uint256 totalCount) {
-        return _applicationVoters(self, tokenAddress, round, actionId, applicationId, offset, limit, reverse);
-    }
-
-    function applicationVotersByVerifierId(
+    function voterIdsByVerifierId(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
         uint256 round,
@@ -451,11 +428,13 @@ library GroupActionVerify {
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory voterIds, uint256[] memory voteAmounts, uint256 totalCount) {
-        uint256 applicationId = _applicationAtRound(self, tokenAddress, round, actionId, verifierId);
-        if (applicationId == 0) {
-            return (new uint256[](0), new uint256[](0), 0);
+        (voterIds, totalCount) = self.voterIdsByVerifierId[tokenAddress][actionId][round][verifierId]
+            .values(offset, limit, reverse);
+        mapping(uint256 => uint256) storage tally = self.voteAmountByVerifierIdByVoterId[tokenAddress][actionId][round][verifierId];
+        voteAmounts = new uint256[](voterIds.length);
+        for (uint256 i = 0; i < voterIds.length; ++i) {
+            voteAmounts[i] = tally[voterIds[i]];
         }
-        return _applicationVoters(self, tokenAddress, round, actionId, applicationId, offset, limit, reverse);
     }
 
     function verificationSchema(
@@ -490,94 +469,125 @@ library GroupActionVerify {
             revert IGroupActionExecutorErrors.InvalidVoteDataLength(voteData.length, VERIFIER_VOTE_DATA_BYTES);
         }
         uint256 verifierId = abi.decode(voteData, (uint256));
-        uint256 applicationId = self.currentApplicationId[tokenAddress][actionId][verifierId];
-        if (applicationId == 0) revert IGroupActionVerifyErrors.NoActiveApplication(verifierId);
-        _checkAcceptingVotes(self, tokenAddress, round, actionId, applicationId);
+        // The Core Vote callback supplies the current vote round.
+        _checkAcceptingVotes(self, tokenAddress, round, actionId, verifierId);
         if (voteAmount == 0) return;
-        self.voteAmountByApplicationId[tokenAddress][actionId][round][applicationId] += voteAmount;
-        self.voterIdsByApplicationId[tokenAddress][actionId][round][applicationId].add(voterId);
-        self.voteAmountByApplicationIdByVoterId[tokenAddress][actionId][round][applicationId][voterId] += voteAmount;
-        _updateElectedVerifier(self, tokenAddress, round, actionId, applicationId);
-        _emitApplicationVoteRecorded(self, VoteRecord({
-            tokenAddress: tokenAddress, actionId: actionId, applicationId: applicationId,
-            round: round, voterId: voterId, verifierId: verifierId, voteAmountAdded: voteAmount
-        }));
+
+        mapping(uint256 => uint256) storage tally = self.voteAmountByVerifierId[tokenAddress][actionId][round];
+        uint256 previousAmount = tally[verifierId];
+        if (previousAmount == 0) self.votedVerifierIds[tokenAddress][actionId][round].push(verifierId);
+        uint256 voteAmountTotal = previousAmount + voteAmount;
+        tally[verifierId] = voteAmountTotal;
+        self.voterIdsByVerifierId[tokenAddress][actionId][round][verifierId].add(voterId);
+        self.voteAmountByVerifierIdByVoterId[tokenAddress][actionId][round][verifierId][voterId] += voteAmount;
+        _updateElectedVerifier(self, tokenAddress, round, actionId, verifierId);
+        emit IGroupActionVerifyEvents.VerifierVoteRecorded({
+            tokenAddress: tokenAddress,
+            actionId: actionId,
+            voterId: voterId,
+            round: round,
+            verifierId: verifierId,
+            voteAmountAdded: voteAmount,
+            voteAmountTotal: voteAmountTotal
+        });
     }
 
-    function _verifierApplication(
+    function _withdrawalStatus(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
-        uint256 descriptionRound,
-        uint256 actionId,
-        uint256 applicationId,
-        uint256 currentRound
-    ) private view returns (VerifierApplication memory application) {
-        if (applicationId == 0) return application;
-        application.applicationId = applicationId;
-        application.verifierId = self.applicationVerifierId[tokenAddress][actionId][applicationId];
-        application.description = self.applicationDescription[tokenAddress][actionId][applicationId].value(descriptionRound);
-        application.stoppedRound = self.applicationStoppedRound[tokenAddress][actionId][applicationId];
-        application.withdrawnRound = self.applicationWithdrawnRound[tokenAddress][actionId][applicationId];
-        Penalty memory penalty = _applicationPenalty(self, tokenAddress, currentRound, actionId, applicationId);
-        application.punishmentAmount = penalty.amount;
-        application.failedRounds = penalty.failedRounds;
-        application.pendingRound = penalty.pendingRound;
-    }
-
-    function _applicationAtRound(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
+        uint256 phase,
         uint256 actionId,
         uint256 verifierId
-    ) private view returns (uint256 applicationId) {
-        applicationId = self.applicationIdHistory[tokenAddress][actionId][verifierId].value(round);
-        uint256 withdrawnRound = self.applicationWithdrawnRound[tokenAddress][actionId][applicationId];
-        if (withdrawnRound != 0 && round > withdrawnRound) return 0;
+    ) private view returns (VerifierStakeWithdrawalStatus memory status) {
+        status.stakeStartRound = self.verifierCandidates[tokenAddress][actionId][verifierId].stakeStartRound;
+        if (status.stakeStartRound == 0) {
+            status.blocker = VerifierStakeWithdrawalBlocker.NoOutstandingVerifierStake;
+            return status;
+        }
+        RecentDuties memory duties = _recentDuties(self, tokenAddress, phase, actionId, verifierId);
+        status.pendingRounds = _dutyRounds(duties.pendingRounds, duties.pendingCount);
+        status.failedRounds = _dutyRounds(duties.failedRounds, duties.failedCount);
+        uint256 stakeAmount = self.requiredVerifierStakeByActionId[tokenAddress][actionId];
+        status.punishmentAmount = Math.mulDiv(
+            stakeAmount,
+            self.verifierPunishmentRatioByActionId[tokenAddress][actionId] * duties.failedCount,
+            MAX_VERIFIER_DUTIES * GroupActionStorage.PRECISION
+        );
+        status.refundAmount = stakeAmount - status.punishmentAmount;
+        if (self.verifierCandidateIds[tokenAddress][actionId].contains(verifierId)) {
+            status.blocker = VerifierStakeWithdrawalBlocker.VerifierCandidateStillListed;
+        } else if (self.electedVerifierId[tokenAddress][actionId][phase] == verifierId) {
+            status.blocker = VerifierStakeWithdrawalBlocker.VerifierLeadingCurrentRound;
+        } else if (duties.pendingCount != 0) {
+            status.blocker = VerifierStakeWithdrawalBlocker.VerifierDutiesPending;
+        } else {
+            status.canWithdraw = true;
+        }
     }
 
-    function _applicationPenalty(
+    function _dutyRounds(uint256[MAX_VERIFIER_DUTIES] memory buffer, uint256 count)
+        private pure returns (uint256[] memory rounds)
+    {
+        rounds = new uint256[](count);
+        for (uint256 i = 0; i < count; ++i) rounds[i] = buffer[i];
+    }
+
+    function _finalizedWinCount(uint256[] storage history, uint256 phase) private view returns (uint256 count) {
+        count = history.length;
+        if (count != 0 && history[count - 1] >= phase) --count;
+    }
+
+    function _recentDuties(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
-        uint256 currentRound,
+        uint256 phase,
         uint256 actionId,
-        uint256 applicationId
-    ) private view returns (Penalty memory penalty) {
-        uint256[] storage rounds = self.electedRoundsByApplicationId[tokenAddress][actionId][applicationId];
-        uint256 start = rounds.length > 3 ? rounds.length - 3 : 0;
-        uint256[3] memory failed;
-        uint256 failedCount = 0;
-        for (uint256 i = start; i < rounds.length; i++) {
-            uint256 round = rounds[i];
-            if (self.roundVerified[tokenAddress][actionId][round]) continue;
-            // Joining is still open in R+1, so an empty roster cannot release the collateral yet.
-            if (currentRound <= round + 1) {
-                penalty.pendingRound = round;
-            } else if (self.groupIdsByRound[tokenAddress][actionId].countByRound(round) != 0) {
-                if (currentRound <= round + 2) penalty.pendingRound = round;
-                else failed[failedCount++] = round;
-            }
+        uint256 verifierId
+    ) private view returns (RecentDuties memory duties) {
+        GroupActionStorage.VerifierCandidate storage candidate = self.verifierCandidates[tokenAddress][actionId][verifierId];
+        uint256[] storage history = candidate.electedRounds;
+        uint256 stakeStartRound = candidate.stakeStartRound;
+        uint256 count = _finalizedWinCount(history, phase);
+        uint256 start = count > MAX_VERIFIER_DUTIES ? count - MAX_VERIFIER_DUTIES : 0;
+        // A fourth win can only occur after the first duty has resolved. The voting check keeps a
+        // failed duty from being displaced by a later win while the same stake is outstanding.
+        for (uint256 i = start; i < count; ++i) {
+            uint256 round = history[i];
+            if (round < stakeStartRound) continue;
+            VerifierElectionStatus status = _dutyStatus(self, tokenAddress, phase, round, actionId);
+            if (status == VerifierElectionStatus.Pending) duties.pendingRounds[duties.pendingCount++] = round;
+            if (status == VerifierElectionStatus.Failed) duties.failedRounds[duties.failedCount++] = round;
         }
-        penalty.failedRounds = new uint256[](failedCount);
-        for (uint256 i = 0; i < failedCount; i++) penalty.failedRounds[i] = failed[i];
-        penalty.amount = Math.mulDiv(self.requiredVerifierStakeByActionId[tokenAddress][actionId],
-            self.verifierPunishmentRatioByActionId[tokenAddress][actionId] * failedCount,
-            3 * GroupActionStorage.PRECISION);
+    }
+
+    function _dutyStatus(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 phase,
+        uint256 round,
+        uint256 actionId
+    ) private view returns (VerifierElectionStatus) {
+        // The winner is known after voting in R. The roster freezes after joining in R+1.
+        if (round >= ActionRoundAxis.joinRoundAtPhase(phase)) return VerifierElectionStatus.Pending;
+        if (self.roundVerified[tokenAddress][actionId][round]) return VerifierElectionStatus.Completed;
+        if (self.groupIdsByRound[tokenAddress][actionId].countByRound(round) == 0) return VerifierElectionStatus.NotRequired;
+        if (round >= GroupActionRoundAxis.verifyRoundAtPhase(phase)) return VerifierElectionStatus.Pending;
+        return VerifierElectionStatus.Failed;
     }
 
     function _checkAcceptingVotes(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
-        uint256 currentRound,
+        uint256 round,
         uint256 actionId,
-        uint256 applicationId
+        uint256 verifierId
     ) private view {
-        if (self.applicationStoppedRound[tokenAddress][actionId][applicationId] != 0) {
-            revert IGroupActionVerifyErrors.ApplicationStopped(applicationId);
+        if (!self.verifierCandidateIds[tokenAddress][actionId].contains(verifierId)) {
+            revert IGroupActionVerifyErrors.VerifierNotCandidate(verifierId);
         }
-        Penalty memory penalty = _applicationPenalty(self, tokenAddress, currentRound, actionId, applicationId);
-        if (penalty.failedRounds.length != 0) {
-            revert IGroupActionVerifyErrors.ApplicationOverdue(applicationId, penalty.failedRounds[0]);
+        RecentDuties memory duties = _recentDuties(self, tokenAddress, round, actionId, verifierId);
+        if (duties.failedCount != 0) {
+            revert IGroupActionVerifyErrors.VerifierOverdue(verifierId, duties.failedRounds[0]);
         }
     }
 
@@ -844,47 +854,25 @@ library GroupActionVerify {
         uint256 actionId,
         uint256 verifierId
     ) private view {
-        uint256 applicationId = self.electedApplicationId[tokenAddress][actionId][round];
-        if (applicationId == 0 || self.applicationVerifierId[tokenAddress][actionId][applicationId] != verifierId) {
+        if (verifierId == 0 || self.electedVerifierId[tokenAddress][actionId][round] != verifierId) {
             revert IGroupActionVerifyErrors.VerifierNotElected(verifierId, round);
         }
     }
-
 
     function _updateElectedVerifier(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
         uint256 round,
         uint256 actionId,
-        uint256 applicationId
+        uint256 verifierId
     ) private {
-        uint256 previousId = self.electedApplicationId[tokenAddress][actionId][round];
-        if (previousId == applicationId) return;
-        if (self.voteAmountByApplicationId[tokenAddress][actionId][round][applicationId]
-            <= self.voteAmountByApplicationId[tokenAddress][actionId][round][previousId]) return;
-        if (previousId != 0) self.electedRoundsByApplicationId[tokenAddress][actionId][previousId].pop();
-        self.electedApplicationId[tokenAddress][actionId][round] = applicationId;
-        self.electedRoundsByApplicationId[tokenAddress][actionId][applicationId].push(round);
-    }
-
-
-    function _applicationVoters(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 applicationId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) private view returns (uint256[] memory voterIds, uint256[] memory voteAmounts, uint256 total) {
-        Uint256Set.Storage storage voterSet =
-            self.voterIdsByApplicationId[tokenAddress][actionId][round][applicationId];
-        (voterIds, total) = voterSet.values(offset, limit, reverse);
-        voteAmounts = new uint256[](voterIds.length);
-        for (uint256 i = 0; i < voterIds.length; i++) {
-            voteAmounts[i] = self.voteAmountByApplicationIdByVoterId[tokenAddress][actionId][round][applicationId][voterIds[i]];
-        }
+        uint256 previousId = self.electedVerifierId[tokenAddress][actionId][round];
+        if (previousId == verifierId) return;
+        mapping(uint256 => uint256) storage tally = self.voteAmountByVerifierId[tokenAddress][actionId][round];
+        if (tally[verifierId] <= tally[previousId]) return;
+        if (previousId != 0) self.verifierCandidates[tokenAddress][actionId][previousId].electedRounds.pop();
+        self.electedVerifierId[tokenAddress][actionId][round] = verifierId;
+        self.verifierCandidates[tokenAddress][actionId][verifierId].electedRounds.push(round);
     }
 
     function _verificationValues(
@@ -988,108 +976,89 @@ library GroupActionVerify {
         self.actionIdsWithGeneratedActionReward[tokenAddress][round].push(actionId);
     }
 
-    function _depositVerifierStake(
+    function _addVerifierCandidate(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 verifierId
     ) private {
-        uint256 requiredStake = self.requiredVerifierStakeByActionId[tokenAddress][actionId];
-        self.verifierStakeByVerifierId[tokenAddress][actionId][verifierId] = requiredStake;
-        if (requiredStake == 0) return;
+        self.verifierCandidates[tokenAddress][actionId][verifierId].stakeStartRound = round;
+        self.verifierCandidateIds[tokenAddress][actionId].add(round, verifierId);
+        uint256 stakeAmount = self.requiredVerifierStakeByActionId[tokenAddress][actionId];
+        if (stakeAmount == 0) return;
 
         uint256 joinRound = ActionRoundAxis.joinRoundAtPhase(round);
-        self.totalVerifierStakeHistory[tokenAddress].increase(joinRound, requiredStake);
-        self.verifierStakeHistoryByVerifierId[tokenAddress][verifierId].increase(joinRound, requiredStake);
-        IERC20(tokenAddress).safeTransferFrom(msg.sender, address(this), requiredStake);
+        self.totalVerifierStakeHistory[tokenAddress].increase(joinRound, stakeAmount);
+        self.verifierStakeHistoryByVerifierId[tokenAddress][verifierId].increase(joinRound, stakeAmount);
+        IERC20(tokenAddress).safeTransferFrom(msg.sender, address(this), stakeAmount);
         emit IGroupActionVerifyEvents.VerifierStakeDeposited({
             tokenAddress: tokenAddress,
             actionId: actionId,
             verifierId: verifierId,
             round: round,
-            amount: requiredStake
+            amount: stakeAmount
         });
     }
 
-    function _releaseVerifierStake(
+    function _recordScheduledDescription(GroupActionStorage.VerifierCandidate storage candidate, uint256 beforeRound)
+        private
+    {
+        // Save effective descriptions before replacing the scheduled update. A fresh zero-vote join
+        // may replace its own round's description, including an update scheduled for that round.
+        uint256 scheduledRound = candidate.scheduledDescriptionRound;
+        if (scheduledRound != 0 && scheduledRound < beforeRound) {
+            candidate.descriptionHistory.record(scheduledRound, candidate.scheduledDescription);
+        }
+    }
+
+    function _descriptionAtRound(GroupActionStorage.VerifierCandidate storage candidate, uint256 round)
+        private view returns (string memory)
+    {
+        uint256 scheduledRound = candidate.scheduledDescriptionRound;
+        if (scheduledRound != 0 && scheduledRound <= round) return candidate.scheduledDescription;
+        return candidate.descriptionHistory.value(round);
+    }
+
+    function _checkDescription(string calldata description) private pure {
+        uint256 descriptionLength = bytes(description).length;
+        if (descriptionLength > GroupActionStorage.MAX_DESCRIPTION_BYTES) {
+            revert IGroupActionExecutorErrors.DescriptionTooLong(descriptionLength, GroupActionStorage.MAX_DESCRIPTION_BYTES);
+        }
+    }
+
+    function _checkCandidateRegistration(
         GroupActionStorage.Layout storage self,
+        address stakeAddress,
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 verifierId
-    ) private returns (uint256 stakeAmount) {
-        stakeAmount = self.verifierStakeByVerifierId[tokenAddress][actionId][verifierId];
-        delete self.verifierStakeByVerifierId[tokenAddress][actionId][verifierId];
-        if (stakeAmount == 0) return 0;
-
-        uint256 joinRound = ActionRoundAxis.joinRoundAtPhase(round);
-        self.totalVerifierStakeHistory[tokenAddress].decrease(joinRound, stakeAmount);
-        self.verifierStakeHistoryByVerifierId[tokenAddress][verifierId].decrease(joinRound, stakeAmount);
+    ) private view {
+        _checkCandidateEligibility(self, stakeAddress, tokenAddress, round, actionId, verifierId);
+        if (self.verifierCandidates[tokenAddress][actionId][verifierId].stakeStartRound != 0) {
+            revert IGroupActionVerifyErrors.VerifierStakeUnsettled(verifierId);
+        }
     }
 
-    function _emitVerifierApplicationSubmitted(
+    function _checkCandidateEligibility(
+        GroupActionStorage.Layout storage self,
+        address stakeAddress,
         address tokenAddress,
         uint256 round,
         uint256 actionId,
-        uint256 verifierId,
-        uint256 applicationId,
-        uint256 previousApplicationId,
-        string calldata description
-    ) private {
-        emit IGroupActionVerifyEvents.VerifierApplicationSubmitted({
-            tokenAddress: tokenAddress,
-            actionId: actionId,
-            verifierId: verifierId,
-            round: round,
-            applicationId: applicationId,
-            previousApplicationId: previousApplicationId,
-            hasPreviousApplication: previousApplicationId != 0,
-            description: description
-        });
-    }
-
-    function _emitApplicationVoteRecorded(
-        GroupActionStorage.Layout storage self,
-        VoteRecord memory record
-    ) private {
-        uint256 voteAmountTotal =
-            self.voteAmountByApplicationId[record.tokenAddress][record.actionId][record.round][record.applicationId];
-        emit IGroupActionVerifyEvents.ApplicationVoteRecorded({
-            tokenAddress: record.tokenAddress,
-            actionId: record.actionId,
-            voterId: record.voterId,
-            round: record.round,
-            applicationId: record.applicationId,
-            verifierId: record.verifierId,
-            voteAmountAdded: record.voteAmountAdded,
-            voteAmountTotal: voteAmountTotal
-        });
-    }
-
-    function _checkApplicationSubmission(
-        GroupActionStorage.Layout storage self,
-        GroupActionStorage.Protocol memory protocol,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 verifierId,
-        string calldata description
-    ) private view returns (uint256 round) {
-        round = IPhase(protocol.phaseAddress).currentPhase();
-        if (round == 0) {
-            revert IActionExecutorErrors.RoundNotStarted(1, 0);
-        }
-        uint256 descriptionLength = bytes(description).length;
-        if (descriptionLength > GroupActionStorage.MAX_DESCRIPTION_BYTES) {
-            revert IGroupActionExecutorErrors.DescriptionTooLong(
-                descriptionLength, GroupActionStorage.MAX_DESCRIPTION_BYTES
-            );
-        }
+        uint256 verifierId
+    ) private view {
         if (self.createdRoundByActionId[tokenAddress][actionId] == 0) {
             revert IActionExecutorErrors.ActionNotCreated(tokenAddress, actionId);
         }
-        if (IStake(protocol.stakeAddress).govPower(tokenAddress, round, verifierId) == 0) {
+        if (IStake(stakeAddress).govPower(tokenAddress, round, verifierId) == 0) {
             revert IGroupActionVerifyErrors.ZeroVerifierGovPower(tokenAddress, verifierId);
         }
+    }
+
+    function _currentVoteRound(address phaseAddress) private view returns (uint256 round) {
+        round = IPhase(phaseAddress).currentPhase();
+        if (round == 0) revert IActionExecutorErrors.RoundNotStarted(1, 0);
     }
 }

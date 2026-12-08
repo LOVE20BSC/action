@@ -124,7 +124,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
             uint256 actionId = _submitActionProposal(proposerId, "Group action", address(group), actionData);
             actionIds.push(actionId);
             vm.prank(member2);
-            group.submitVerifierApplication(address(token), actionId, VERIFIER_ID, "Verifier");
+            group.joinVerifierCandidate(address(token), actionId, VERIFIER_ID, "Verifier");
             _voteOne(OWNER_ID, actionId, 1, abi.encode(VERIFIER_ID));
         }
 

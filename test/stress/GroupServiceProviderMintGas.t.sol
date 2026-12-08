@@ -80,7 +80,7 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
         );
 
         vm.prank(member2);
-        group.submitVerifierApplication(address(token), sourceAction, TARGET_PROVIDER_ID, "Verifier");
+        group.joinVerifierCandidate(address(token), sourceAction, TARGET_PROVIDER_ID, "Verifier");
         _voteOne(OWNER_ID, sourceAction, 60, abi.encode(TARGET_PROVIDER_ID));
         _voteOne(OWNER_ID, serviceAction, 90, "");
     }

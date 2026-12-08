@@ -53,7 +53,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         _submitScores(_scores(100, 60));
 
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "round verified");
-        (uint256 verifierId,,) = executor.verifier(address(token), 2, ACTION_ID);
+        (uint256 verifierId,,) = executor.verifierElectionByRound(address(token), 2, ACTION_ID);
         require(verifierId == VERIFIER_ID, "elected verifier");
         require(executor.verifiedMemberCount(address(token), 2, ACTION_ID, GROUP_ID) == 2, "cursor complete");
 
@@ -252,7 +252,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         _createAction(secondActionId);
         _fundTokenFor(VERIFIER, VERIFIER_STAKE);
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), secondActionId, VERIFIER_ID, "verifier");
+        executor.joinVerifierCandidate(address(token), secondActionId, VERIFIER_ID, "verifier");
         vote.setVotesNumByProposalId(address(token), CREATION_PHASE, secondActionId, 1000e18);
         _castVotesForActionAt(secondActionId, MEMBER1_ID, VERIFIER_ID, 100e18, CREATION_PHASE);
 
@@ -442,26 +442,23 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
     ///      join, a verifier is locked from that round's own ranking, and the round settles on its
     ///      own weights. No state from the creation round leaks into the reused one.
     function testCrossRoundReuseRunsTheWholePipeline() external {
-        _submitApplication();
+        _joinVerifierCandidate();
         _atPhase(3);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE * 5);
         _activateGroup();
 
         // Round 5: the proposal is submitted again and the ranking is built from round 5 votes only.
-        // The application submitted in the creation round still stands, so nobody has to re-apply.
+        // The candidate registered in the creation round remains listed for this election.
         _atPhase(5);
         vote.setVotesNum(address(token), 5, 1000e18);
         vote.setVotesNumByProposalId(address(token), 5, ACTION_ID, 1000e18);
-        require(
-            executor.verifierApplication(address(token), 5, ACTION_ID, VERIFIER_ID).applicationId
-                == executor.verifierApplication(address(token), CREATION_PHASE, ACTION_ID, VERIFIER_ID).applicationId,
-            "the creation-round application still stands"
-        );
+        (bool listed, string memory description) = executor.verifierCandidateByRound(address(token), 5, ACTION_ID, VERIFIER_ID);
+        require(listed && keccak256(bytes(description)) == keccak256("verifier"), "the candidate carries forward");
         _castVotesForAt(VERIFIER_ID, 100e18, 5);
 
-        (uint256 round5Verifier,, uint256 round5Votes) = executor.verifier(address(token), 5, ACTION_ID);
+        (uint256 round5Verifier, uint256 round5Votes,) = executor.verifierElectionByRound(address(token), 5, ACTION_ID);
         require(round5Verifier == VERIFIER_ID && round5Votes == 100e18, "round 5 election");
-        (uint256 creationVerifier,,) = executor.verifier(address(token), CREATION_PHASE, ACTION_ID);
+        (uint256 creationVerifier,,) = executor.verifierElectionByRound(address(token), CREATION_PHASE, ACTION_ID);
         require(creationVerifier == 0, "creation round has no votes");
 
         _atPhase(6);
@@ -475,7 +472,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         _atPhase(7);
         _submitScores(_scores(100));
         require(executor.isRoundVerified(address(token), 5, ACTION_ID), "round 5 verified");
-        (uint256 verifierId,,) = executor.verifier(address(token), 5, ACTION_ID);
+        (uint256 verifierId,,) = executor.verifierElectionByRound(address(token), 5, ACTION_ID);
         require(verifierId == VERIFIER_ID, "round 5 verifier");
 
         _atPhase(8);

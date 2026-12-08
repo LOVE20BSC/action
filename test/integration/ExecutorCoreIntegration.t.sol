@@ -8,6 +8,7 @@ import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
 import {GroupActionCreationParams, IGroupActionExecutor} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {IGroupActionJoinErrors, JoinInfo} from "../../src/interfaces/IGroupActionJoin.sol";
+import {IGroupActionVerifyErrors, VerifierElectionStatus} from "../../src/interfaces/IGroupActionVerify.sol";
 import {GroupServiceCreationParams} from "../../src/interfaces/IGroupServiceExecutor.sol";
 import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
 import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
@@ -256,7 +257,7 @@ abstract contract ExecutorCoreIntegrationFixture {
         uint256 proposalId,
         uint256 votes,
         bytes memory proposalVoteData,
-        bytes4 expectedError
+        bytes memory expectedError
     ) internal {
         uint256[] memory proposalIds = new uint256[](1);
         proposalIds[0] = proposalId;
@@ -371,7 +372,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
             proposalId,
             100,
             "",
-            MockProposalExecutor.VotedCallbackReverted.selector
+            abi.encodeWithSelector(MockProposalExecutor.VotedCallbackReverted.selector)
         );
         require(
             vote.voteAmountByProposalId(address(token), round, proposalId) == voteBefore,
@@ -466,6 +467,58 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         require(group.isGroupMember(1, 1), "joined member is indexed");
     }
 
+    function testGroupActionCandidateCanResumeVotingThroughCore() external {
+        GroupActionExecutor group = new GroupActionExecutor(address(mint));
+        uint256 round = phase.currentPhase();
+        uint256 candidateStake = 40;
+        uint256 actionId = _submitActionProposal(
+            1,
+            "Group action election",
+            address(group),
+            abi.encode(GroupActionCreationParams({
+                joinTokenAddress: address(token),
+                activationStakeAmount: 0,
+                maxJoinAmountRatio: 1e18,
+                activationMinGovRatio: 0,
+                verifierStakeAmount: candidateStake,
+                verifierPunishmentRatio: 9e17,
+                providerTraceDepth: 0,
+                verificationKeys: new string[](0),
+                verificationDescriptions: new string[](0)
+            }))
+        );
+
+        vm.startPrank(member1);
+        token.approve(address(group), candidateStake);
+        group.joinVerifierCandidate(address(token), actionId, 1, "Alice");
+        vm.stopPrank();
+        vm.startPrank(member2);
+        token.approve(address(group), type(uint256).max);
+        group.joinVerifierCandidate(address(token), actionId, 2, "Bob");
+        vm.stopPrank();
+        _voteOne(1, actionId, 70, abi.encode(uint256(2)));
+        _voteOne(1, actionId, 90, abi.encode(uint256(1)));
+
+        vm.prank(member2);
+        group.exitVerifierCandidate(address(token), actionId, 2);
+        _voteOneExpectRevert(
+            1, actionId, 21, abi.encode(uint256(2)), abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierNotCandidate.selector, 2)
+        );
+        require(vote.voteAmountByProposalId(address(token), round, actionId) == 160, "Core rolls back the rejected vote");
+
+        vm.startPrank(member2);
+        group.withdrawVerifierStake(address(token), actionId, 2);
+        group.resumeVerifierCandidate(address(token), actionId, 2);
+        vm.stopPrank();
+        _voteOne(1, actionId, 21, abi.encode(uint256(2)));
+
+        (uint256 verifierId, uint256 voteAmount, VerifierElectionStatus election) =
+            group.verifierElectionByRound(address(token), round, actionId);
+        require(verifierId == 2 && voteAmount == 91 && election == VerifierElectionStatus.Voting, "the old and new votes agree on the lead");
+        require(vote.voteAmountByProposalId(address(token), round, actionId) == 181, "Core records only accepted votes");
+        require(group.verifierStake(address(token), actionId, 2) == candidateStake, "the resumed candidate has a fresh stake");
+    }
+
     function testGroupActionVerificationDefersMintUntilFirstClaim() external {
         GroupActionExecutor group = new GroupActionExecutor(address(mint));
         GroupServiceExecutor service = new GroupServiceExecutor(address(group));
@@ -492,7 +545,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         );
 
         vm.prank(member2);
-        group.submitVerifierApplication(address(token), sourceActionId, 2, "verifier");
+        group.joinVerifierCandidate(address(token), sourceActionId, 2, "verifier");
         _voteOne(1, sourceActionId, 100, abi.encode(uint256(2)));
         _voteOne(2, serviceActionId, 100, "");
 

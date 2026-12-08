@@ -373,7 +373,7 @@ contract GroupActionEventsTest is
 
     /// `GroupDeactivated` 是可逆状态迁移，不是终态：停用后可再次激活并重置 deactivatedRound。
     function testGroupDeactivatedIsReversible() external {
-        _submitApplication();
+        _joinVerifierCandidate();
         _castVerifierVotes();
         _atPhase(3);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE * 5);
@@ -436,7 +436,7 @@ contract GroupActionEventsTest is
     }
 
     function testGroupLifecycleEvents() external {
-        _submitApplication();
+        _joinVerifierCandidate();
         _castVerifierVotes();
         _atPhase(3);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE * 5);
@@ -505,17 +505,14 @@ contract GroupActionEventsTest is
             amount: VERIFIER_STAKE
         });
         vm.expectEmit(true, true, true, true, address(executor));
-        emit VerifierApplicationSubmitted({
+        emit VerifierCandidateJoined({
             tokenAddress: address(token),
             actionId: ACTION_ID,
             verifierId: VERIFIER_ID,
             round: 2,
-            applicationId: 1,
-            previousApplicationId: 0,
-            hasPreviousApplication: false,
             description: "verifier"
         });
-        _submitApplication();
+        _joinVerifierCandidate();
 
         _castVerifierVotes();
         _atPhase(3);
@@ -552,13 +549,13 @@ contract GroupActionEventsTest is
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "round verified");
     }
 
-    function testApplicationVoteRecordedEmitsFromTheExecutor() external {
-        _submitApplication();
+    function testVerifierVoteRecordedEmitsFromTheExecutor() external {
+        _joinVerifierCandidate();
         vm.recordLogs();
         _castVotesFrom(MEMBER2_ID, VERIFIER_ID, 100e18);
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
         bytes32 topic =
-            keccak256("ApplicationVoteRecorded(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256)");
+            keccak256("VerifierVoteRecorded(address,uint256,uint256,uint256,uint256,uint256,uint256)");
         bool found;
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].emitter != address(executor) || logs[i].topics.length == 0) continue;
@@ -566,21 +563,20 @@ contract GroupActionEventsTest is
             require(logs[i].topics.length == 4, "three indexed fields");
             found = true;
         }
-        require(found, "missing ApplicationVoteRecorded from executor");
+        require(found, "missing VerifierVoteRecorded from executor");
     }
 
-    function testApplicationVoteRecordedSeparatesRounds() external {
-        _submitApplication();
+    function testVerifierVoteRecordedSeparatesRounds() external {
+        _joinVerifierCandidate();
         _castVotesFor(VERIFIER_ID, 100e18);
         _atPhase(4);
 
         vm.expectEmit(true, true, true, true, address(executor));
-        emit ApplicationVoteRecorded({
+        emit VerifierVoteRecorded({
             tokenAddress: address(token),
             actionId: ACTION_ID,
             voterId: MEMBER2_ID,
             round: 4,
-            applicationId: 1,
             verifierId: VERIFIER_ID,
             voteAmountAdded: 60e18,
             voteAmountTotal: 60e18
@@ -588,18 +584,17 @@ contract GroupActionEventsTest is
         _castVotesFromAt(MEMBER2_ID, VERIFIER_ID, 60e18, 4);
     }
 
-    function testApplicationVoteRecordedEvent() external {
-        _submitApplication();
+    function testVerifierVoteRecordedEvent() external {
+        _joinVerifierCandidate();
 
         // Distinct integers for every uint256 field so a swapped argument cannot pass: voter 4,
-        // round 2, application 1, verifier 6, votes 100e18 / 60e18.
+        // round 2, verifier 6, votes 100e18 / 60e18.
         vm.expectEmit(true, true, true, true, address(executor));
-        emit ApplicationVoteRecorded({
+        emit VerifierVoteRecorded({
             tokenAddress: address(token),
             actionId: ACTION_ID,
             voterId: PROVIDER_ID,
             round: CREATION_PHASE,
-            applicationId: 1,
             verifierId: VERIFIER_ID,
             voteAmountAdded: 100e18,
             voteAmountTotal: 100e18
@@ -607,12 +602,11 @@ contract GroupActionEventsTest is
         _castVotesFrom(PROVIDER_ID, VERIFIER_ID, 100e18);
 
         vm.expectEmit(true, true, true, true, address(executor));
-        emit ApplicationVoteRecorded({
+        emit VerifierVoteRecorded({
             tokenAddress: address(token),
             actionId: ACTION_ID,
             voterId: PROVIDER_ID,
             round: CREATION_PHASE,
-            applicationId: 1,
             verifierId: VERIFIER_ID,
             voteAmountAdded: 60e18,
             voteAmountTotal: 160e18
@@ -620,110 +614,134 @@ contract GroupActionEventsTest is
         _castVotesFrom(PROVIDER_ID, VERIFIER_ID, 60e18);
 
         (uint256[] memory voterIds, uint256[] memory votes, ) =
-            executor.applicationVoters(address(token), CREATION_PHASE, ACTION_ID, 1, 0, 10, false);
+            executor.voterIdsByVerifierId(address(token), CREATION_PHASE, ACTION_ID, VERIFIER_ID, 0, 10, false);
         require(voterIds.length == 1 && voterIds[0] == PROVIDER_ID, "the event names the voter the roster holds");
         require(votes[0] == 160e18, "the roster agrees with the emitted cumulative total");
     }
 
-    function testVerifierApplicationCancelEvent() external {
-        _submitApplication();
-
+    function testVerifierExitAndWithdrawalEventsCarryTheirRounds() external {
+        _joinVerifierCandidate();
+        _atPhase(3);
         vm.expectEmit(true, true, true, true, address(executor));
-        emit VerifierStakeRefunded({
+        emit VerifierCandidateExited({
             tokenAddress: address(token),
             actionId: ACTION_ID,
             verifierId: VERIFIER_ID,
-            round: 2,
-            amount: VERIFIER_STAKE
-        });
-        vm.expectEmit(true, true, true, true, address(executor));
-        emit VerifierApplicationCancelled({
-            tokenAddress: address(token),
-            actionId: ACTION_ID,
-            verifierId: VERIFIER_ID,
-            round: 2,
-            applicationId: 1
+            round: 3
         });
         vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        executor.exitVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID);
+
+        _atPhase(4);
+        vm.expectEmit(true, true, true, true, address(executor));
+        emit VerifierStakeWithdrawn({
+            tokenAddress: address(token),
+            actionId: ACTION_ID,
+            verifierId: VERIFIER_ID,
+            round: 4,
+            stakeStartRound: 2,
+            refundedAmount: VERIFIER_STAKE,
+            burnedAmount: 0,
+            failedRounds: new uint256[](0)
+        });
+        vm.prank(VERIFIER);
+        executor.withdrawVerifierStake(address(token), ACTION_ID, VERIFIER_ID);
     }
 
-    function testVerifierApplicationCancelEventCarriesTheCancelRound() external {
-        _submitApplication();
-        _atPhase(4);
+    function testVerifierWithdrawalEventIncludesBurnAndFailedRounds() external {
+        _prepareRound();
+        _atPhase(5);
+        vm.prank(VERIFIER);
+        executor.exitVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID);
 
+        uint256[] memory failedRounds = new uint256[](1);
+        failedRounds[0] = 2;
         vm.expectEmit(true, true, true, true, address(executor));
-        emit VerifierStakeRefunded({
+        emit VerifierStakeWithdrawn({
             tokenAddress: address(token),
             actionId: ACTION_ID,
             verifierId: VERIFIER_ID,
-            round: 4,
+            round: 5,
+            stakeStartRound: 2,
+            refundedAmount: 28e18,
+            burnedAmount: 12e18,
+            failedRounds: failedRounds
+        });
+        vm.prank(VERIFIER);
+        executor.withdrawVerifierStake(address(token), ACTION_ID, VERIFIER_ID);
+    }
+
+    function testVerifierCandidateResumeEmitsWithFreshStakeDeposit() external {
+        _joinVerifierCandidate();
+        _fundVerifierStakeFor(MEMBER1);
+        vm.prank(MEMBER1);
+        executor.joinVerifierCandidate(address(token), ACTION_ID, MEMBER1_ID, "another candidate");
+        _castVotesFor(VERIFIER_ID, 1);
+        _castVotesFor(MEMBER1_ID, 2);
+        vm.prank(VERIFIER);
+        executor.exitVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID);
+        vm.prank(VERIFIER);
+        executor.withdrawVerifierStake(address(token), ACTION_ID, VERIFIER_ID);
+
+        vm.expectEmit(true, true, true, true, address(executor));
+        emit VerifierStakeDeposited({
+            tokenAddress: address(token),
+            actionId: ACTION_ID,
+            verifierId: VERIFIER_ID,
+            round: CREATION_PHASE,
             amount: VERIFIER_STAKE
         });
         vm.expectEmit(true, true, true, true, address(executor));
-        emit VerifierApplicationCancelled({
+        emit VerifierCandidateResumed({
             tokenAddress: address(token),
             actionId: ACTION_ID,
             verifierId: VERIFIER_ID,
-            round: 4,
-            applicationId: 1
+            round: CREATION_PHASE
         });
         vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        executor.resumeVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID);
     }
 
     function testVerifierDescriptionUpdateCarriesItsEffectiveRound() external {
-        _submitApplication();
+        _joinVerifierCandidate();
         vm.expectEmit(true, true, true, true, address(executor));
-        emit VerifierApplicationDescriptionUpdated({
+        emit VerifierCandidateDescriptionUpdated({
             tokenAddress: address(token),
             actionId: ACTION_ID,
-            applicationId: 1,
+            verifierId: VERIFIER_ID,
             effectiveRound: 3,
             description: "updated"
         });
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "updated");
+        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "updated");
+
+        vm.recordLogs();
+        vm.prank(VERIFIER);
+        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "updated");
+        require(vm.getRecordedLogs().length == 0, "a repeated edit emits no event");
     }
 
     function testVerifierStakeEventsFireOncePerPayment() external {
         vm.recordLogs();
-        _submitApplication();
+        _joinVerifierCandidate();
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "replaced");
+        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "updated");
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
 
         uint256 deposits;
-        uint256 submissions;
-        for (uint256 i = 0; i < logs.length; i++) {
+        uint256 registrations;
+        for (uint256 i; i < logs.length; i++) {
             if (logs[i].topics[0] == keccak256("VerifierStakeDeposited(address,uint256,uint256,uint256,uint256)")) {
                 deposits++;
                 (uint256 round, uint256 amount) = abi.decode(logs[i].data, (uint256, uint256));
-                require(round == 2 && amount == VERIFIER_STAKE, "deposit payload");
+                require(round == CREATION_PHASE && amount == VERIFIER_STAKE, "deposit payload");
                 require(logs[i].topics[3] == bytes32(VERIFIER_ID), "deposit member topic");
             }
-            if (
-                logs[i].topics[0]
-                    == keccak256("VerifierApplicationSubmitted(address,uint256,uint256,uint256,uint256,uint256,bool,string)")
-            ) {
-                submissions++;
+            if (logs[i].topics[0] == keccak256("VerifierCandidateJoined(address,uint256,uint256,uint256,string)")) {
+                registrations++;
             }
         }
-        require(deposits == 1 && submissions == 1, "editing does not submit or deposit again");
-
-        vm.recordLogs();
-        vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
-        logs = vm.getRecordedLogs();
-        uint256 refunds;
-        for (uint256 i = 0; i < logs.length; i++) {
-            if (logs[i].topics[0] == keccak256("VerifierStakeRefunded(address,uint256,uint256,uint256,uint256)")) {
-                refunds++;
-                (uint256 round, uint256 amount) = abi.decode(logs[i].data, (uint256, uint256));
-                require(round == 2 && amount == VERIFIER_STAKE, "refund payload");
-            }
-        }
-        require(refunds == 1, "refund event once");
+        require(deposits == 1 && registrations == 1, "editing preserves the single registration and deposit");
     }
 
     function testMemberRewardMintedEvent() external {
@@ -912,7 +930,7 @@ contract GroupActionEventsTest is
 
     /// 边界成功值：1024 字节 description 恰好等于上限时接受。
     function testGroupActivatedAcceptsMaxDescription() external {
-        _submitApplication();
+        _joinVerifierCandidate();
         _castVerifierVotes();
         _atPhase(3);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);

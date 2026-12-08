@@ -202,9 +202,9 @@ abstract contract GroupActionExecutorTestBase {
         executor.onProposalCreated(tokenAddress, actionId, targetData);
     }
 
-    function _submitApplication() internal {
+    function _joinVerifierCandidate() internal {
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "verifier");
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "verifier");
     }
 
     function _castVerifierVotes() internal {
@@ -380,7 +380,7 @@ abstract contract GroupActionExecutorTestBase {
     /// @dev Creation-phase application and votes, then the join phase with the
     ///      group active; ends at phase 3.
     function _openJoinPhase() internal {
-        _submitApplication();
+        _joinVerifierCandidate();
         _castVerifierVotes();
         _atPhase(3);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE * 5);

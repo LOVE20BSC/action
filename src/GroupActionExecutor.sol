@@ -11,7 +11,7 @@ import {GroupActionVerify} from "./GroupActionVerify.sol";
 import {ExecutorBase} from "./ExecutorBase.sol";
 import {IGroupActionExecutor, IGroupActionExecutorErrors} from "./interfaces/IGroupActionExecutor.sol";
 import {GroupConfig} from "./interfaces/IGroupActionManager.sol";
-import {VerifierApplication} from "./interfaces/IGroupActionVerify.sol";
+import {VerifierElectionStatus, VerifierStakeWithdrawalStatus} from "./interfaces/IGroupActionVerify.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
 import {JoinInfo} from "./interfaces/IGroupActionJoin.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
@@ -656,48 +656,64 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return _layout.roundVerified[tokenAddress][actionId][round];
     }
 
-    function verifier(
+    function verifierElectionByRound(
         address tokenAddress,
         uint256 round,
         uint256 actionId
-    )
-        external view returns (uint256 verifierId, uint256 applicationId, uint256 voteAmount)
-    {
-        return GroupActionVerify.verifier(_layout, tokenAddress, round, actionId);
+    ) external view returns (uint256 verifierId, uint256 voteAmount, VerifierElectionStatus status) {
+        return GroupActionVerify.verifierElectionByRound(_layout, tokenAddress, _currentPhase(), round, actionId);
     }
 
-    function verifierElectedRounds(
-        address tokenAddress, uint256 actionId, uint256 applicationId, uint256 offset, uint256 limit, bool reverse
+    function electedRoundsByVerifierId(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 verifierId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
     ) external view returns (uint256[] memory rounds, uint256 totalCount) {
-        return GroupActionVerify.verifierElectedRounds(
-            _layout, tokenAddress, actionId, applicationId, _currentPhase(), offset, limit, reverse
+        return GroupActionVerify.electedRoundsByVerifierId(
+            _layout, tokenAddress, actionId, verifierId, _currentPhase(), offset, limit, reverse
         );
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function stopVerifierApplication(address tokenAddress, uint256 actionId, uint256 verifierId) external nonReentrant {
-        GroupActionVerify.stopVerifierApplication(_layout, _protocol(), tokenAddress, actionId, verifierId);
-    }
-
-    // forge-lint: disable-next-item(missing-events-access-control)
-    function submitVerifierApplication(
+    function joinVerifierCandidate(
         address tokenAddress,
         uint256 actionId,
         uint256 verifierId,
         string calldata description
-    ) external nonReentrant returns (uint256 applicationId) {
-        return GroupActionVerify.submitVerifierApplication(
-            _layout, _protocol(), tokenAddress, actionId, verifierId, description
-        );
+    ) external nonReentrant {
+        GroupActionVerify.joinVerifierCandidate(_layout, _protocol(), tokenAddress, actionId, verifierId, description);
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function cancelVerifierApplication(
+    function resumeVerifierCandidate(
         address tokenAddress,
         uint256 actionId,
         uint256 verifierId
     ) external nonReentrant {
-        GroupActionVerify.cancelVerifierApplication(_layout, _protocol(), tokenAddress, actionId, verifierId);
+        GroupActionVerify.resumeVerifierCandidate(_layout, _protocol(), tokenAddress, actionId, verifierId);
+    }
+
+    // forge-lint: disable-next-item(missing-events-access-control)
+    function updateVerifierCandidate(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 verifierId,
+        string calldata description
+    ) external nonReentrant {
+        GroupActionVerify.updateVerifierCandidate(_layout, _protocol(), tokenAddress, actionId, verifierId, description);
+    }
+
+    // forge-lint: disable-next-item(missing-events-access-control)
+    function exitVerifierCandidate(address tokenAddress, uint256 actionId, uint256 verifierId) external nonReentrant {
+        GroupActionVerify.exitVerifierCandidate(_layout, _protocol(), tokenAddress, actionId, verifierId);
+    }
+
+    // forge-lint: disable-next-item(missing-events-access-control)
+    function withdrawVerifierStake(address tokenAddress, uint256 actionId, uint256 verifierId) external nonReentrant {
+        GroupActionVerify.withdrawVerifierStake(_layout, _protocol(), tokenAddress, actionId, verifierId);
     }
 
     function verifierStake(
@@ -705,7 +721,8 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 actionId,
         uint256 verifierId
     ) external view returns (uint256) {
-        return _layout.verifierStakeByVerifierId[tokenAddress][actionId][verifierId];
+        if (_layout.verifierCandidates[tokenAddress][actionId][verifierId].stakeStartRound == 0) return 0;
+        return _layout.requiredVerifierStakeByActionId[tokenAddress][actionId];
     }
 
     function totalVerifierStakeByRound(
@@ -725,35 +742,43 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return GroupActionVerify.totalVerifierStakeByRoundByVerifierId(_layout, tokenAddress, round, verifierId);
     }
 
-    function verifierApplication(
+    function verifierStakeWithdrawalStatus(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 verifierId
+    ) external view returns (VerifierStakeWithdrawalStatus memory status) {
+        return GroupActionVerify.verifierStakeWithdrawalStatus(_layout, tokenAddress, _currentPhase(), actionId, verifierId);
+    }
+
+    function verifierCandidateByRound(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 verifierId
-    ) external view returns (VerifierApplication memory application) {
-        return GroupActionVerify.verifierApplication(_layout, _protocol(), tokenAddress, round, actionId, verifierId);
+    ) external view returns (bool listed, string memory description) {
+        return GroupActionVerify.verifierCandidateByRound(_layout, tokenAddress, round, actionId, verifierId);
     }
 
-    function hasVerifierApplicationByRound(
-        address tokenAddress,
-        uint256 round,
-        uint256 verifierId
-    ) external view returns (bool) {
-        return GroupActionVerify.hasVerifierApplicationByRound(_layout, tokenAddress, round, verifierId);
-    }
-
-    function verifierApplicationsByRound(
+    function verifierCandidateIdsByRound(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
-        bool active,
         uint256 offset,
         uint256 limit,
         bool reverse
-    ) external view returns (VerifierApplication[] memory applications, uint256[] memory voteAmounts, uint256 totalCount) {
-        return GroupActionVerify.verifierApplicationsByRound(
-            _layout, _protocol(), tokenAddress, actionId, active, round, offset, limit, reverse
-        );
+    ) external view returns (uint256[] memory verifierIds, uint256 totalCount) {
+        return GroupActionVerify.verifierCandidateIdsByRound(_layout, tokenAddress, round, actionId, offset, limit, reverse);
+    }
+
+    function votedVerifierIdsByRound(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory verifierIds, uint256 totalCount) {
+        return GroupActionVerify.votedVerifierIdsByRound(_layout, tokenAddress, round, actionId, offset, limit, reverse);
     }
 
     function voteAmountsByVerifierIds(
@@ -765,20 +790,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return GroupActionVerify.voteAmountsByVerifierIds(_layout, tokenAddress, round, actionId, verifierIds);
     }
 
-    function applicationVoters(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 applicationId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory voterIds, uint256[] memory voteAmounts, uint256 totalCount) {
-        return
-            GroupActionVerify.applicationVoters(_layout, tokenAddress, round, actionId, applicationId, offset, limit, reverse);
-    }
-
-    function applicationVotersByVerifierId(
+    function voterIdsByVerifierId(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
@@ -787,9 +799,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory voterIds, uint256[] memory voteAmounts, uint256 totalCount) {
-        return GroupActionVerify.applicationVotersByVerifierId(
-            _layout, tokenAddress, round, actionId, verifierId, offset, limit, reverse
-        );
+        return GroupActionVerify.voterIdsByVerifierId(_layout, tokenAddress, round, actionId, verifierId, offset, limit, reverse);
     }
 
     function verificationSchema(

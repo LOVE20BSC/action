@@ -226,9 +226,9 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
             _submitActionProposal(actorId, "Group Service", address(service), serviceData);
 
         vm.prank(member2);
-        group.submitVerifierApplication(address(token), sourceA, PROVIDER_ID, "Verifier A");
+        group.joinVerifierCandidate(address(token), sourceA, PROVIDER_ID, "Verifier A");
         vm.startPrank(member1);
-        group.submitVerifierApplication(address(token), sourceB, OWNER_ID, "Verifier B");
+        group.joinVerifierCandidate(address(token), sourceB, OWNER_ID, "Verifier B");
         vm.stopPrank();
         _voteOne(OWNER_ID, sourceA, 57, abi.encode(PROVIDER_ID));
         _voteOne(OWNER_ID, sourceB, 43, abi.encode(OWNER_ID));
@@ -383,7 +383,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         uint256 expectedShare,
         bool minted
     ) private view {
-        (uint256 verifierId,,) = group.verifier(address(token), round, actionId);
+        (uint256 verifierId,,) = group.verifierElectionByRound(address(token), round, actionId);
         require(verifierId == expectedVerifier, "source verifier identity");
         {
             (uint256 pending, uint256 mintedAmount, MemberRewardStatus status) =

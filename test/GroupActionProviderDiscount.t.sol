@@ -203,7 +203,7 @@ contract GroupActionProviderDiscountTest is GroupActionExecutorTestBase {
     function _openDiscountAction(uint256 traceDepth) private {
         _createActionWith(SCORED_ACTION_ID, _targetDataWithTraceDepth(traceDepth));
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), SCORED_ACTION_ID, VERIFIER_ID, "verifier");
+        executor.joinVerifierCandidate(address(token), SCORED_ACTION_ID, VERIFIER_ID, "verifier");
         _voteForVerification(CREATION_PHASE);
         _atPhase(CREATION_PHASE + 1);
         _fundTokenFor(GROUP_OWNER, 2 * ACTIVATION_STAKE);

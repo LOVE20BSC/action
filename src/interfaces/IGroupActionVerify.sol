@@ -3,39 +3,59 @@ pragma solidity =0.8.37;
 
 import {IVerificationInfo} from "./IVerificationInfo.sol";
 
-struct VerifierApplication {
-    uint256 applicationId;
-    uint256 verifierId;
-    string description;
-    uint256 stoppedRound;
-    uint256 withdrawnRound;
-    uint256 pendingRound;
-    uint256 punishmentAmount;
+enum VerifierElectionStatus {
+    NoWinner,
+    Voting,
+    Pending,
+    Completed,
+    NotRequired,
+    Failed
+}
+
+enum VerifierStakeWithdrawalBlocker {
+    None,
+    NoOutstandingVerifierStake,
+    VerifierCandidateStillListed,
+    VerifierLeadingCurrentRound,
+    VerifierDutiesPending
+}
+
+struct VerifierStakeWithdrawalStatus {
+    bool canWithdraw;
+    VerifierStakeWithdrawalBlocker blocker;
+    uint256 stakeStartRound;
+    uint256[] pendingRounds;
     uint256[] failedRounds;
+    uint256 punishmentAmount;
+    uint256 refundAmount;
 }
 
 interface IGroupActionVerifyEvents {
-    event VerifierApplicationPunished(
-        address indexed tokenAddress,
-        uint256 indexed actionId,
-        uint256 indexed applicationId,
-        uint256 verifierId,
-        uint256[] failedRounds,
-        uint256 burnedAmount
-    );
-    event VerifierApplicationStopped(
+    event VerifierCandidateJoined(
         address indexed tokenAddress,
         uint256 indexed actionId,
         uint256 indexed verifierId,
-        uint256 applicationId,
-        uint256 round
+        uint256 round,
+        string description
     );
-    event VerifierApplicationDescriptionUpdated(
+    event VerifierCandidateResumed(
         address indexed tokenAddress,
         uint256 indexed actionId,
-        uint256 indexed applicationId,
+        uint256 indexed verifierId,
+        uint256 round
+    );
+    event VerifierCandidateDescriptionUpdated(
+        address indexed tokenAddress,
+        uint256 indexed actionId,
+        uint256 indexed verifierId,
         uint256 effectiveRound,
         string description
+    );
+    event VerifierCandidateExited(
+        address indexed tokenAddress,
+        uint256 indexed actionId,
+        uint256 indexed verifierId,
+        uint256 round
     );
     event OriginScoresSubmitted(
         address indexed tokenAddress,
@@ -50,23 +70,6 @@ interface IGroupActionVerifyEvents {
         bool groupVerified,
         uint256[] scores
     );
-    event VerifierApplicationSubmitted(
-        address indexed tokenAddress,
-        uint256 indexed actionId,
-        uint256 indexed verifierId,
-        uint256 round,
-        uint256 applicationId,
-        uint256 previousApplicationId,
-        bool hasPreviousApplication,
-        string description
-    );
-    event VerifierApplicationCancelled(
-        address indexed tokenAddress,
-        uint256 indexed actionId,
-        uint256 indexed verifierId,
-        uint256 round,
-        uint256 applicationId
-    );
     event VerifierStakeDeposited(
         address indexed tokenAddress,
         uint256 indexed actionId,
@@ -74,34 +77,49 @@ interface IGroupActionVerifyEvents {
         uint256 round,
         uint256 amount
     );
-    event VerifierStakeRefunded(
+    event VerifierStakeWithdrawn(
         address indexed tokenAddress,
         uint256 indexed actionId,
         uint256 indexed verifierId,
         uint256 round,
-        uint256 amount
+        uint256 stakeStartRound,
+        uint256 refundedAmount,
+        uint256 burnedAmount,
+        uint256[] failedRounds
     );
-    event ApplicationVoteRecorded(
+    event VerifierVoteRecorded(
         address indexed tokenAddress,
         uint256 indexed actionId,
         uint256 voterId,
         uint256 round,
-        uint256 indexed applicationId,
-        uint256 verifierId,
+        uint256 indexed verifierId,
         uint256 voteAmountAdded,
         uint256 voteAmountTotal
     );
 }
 
 interface IGroupActionVerifyErrors {
-    error ApplicationOverdue(
-        uint256 applicationId,
+    error VerifierOverdue(
+        uint256 verifierId,
         uint256 round
     );
-    error ApplicationStopped(uint256 applicationId);
-    error ReapplicationInStoppedRound(uint256 round);
-    error ApplicationStillResponsible(
-        uint256 applicationId,
+    error VerifierCandidateHasVotes(
+        uint256 verifierId,
+        uint256 round
+    );
+    error VerifierCandidateHasNoVotes(
+        uint256 verifierId,
+        uint256 round
+    );
+    error VerifierStakeUnsettled(uint256 verifierId);
+    error NoOutstandingVerifierStake(uint256 verifierId);
+    error VerifierCandidateStillListed(uint256 verifierId);
+    error VerifierLeadingCurrentRound(
+        uint256 verifierId,
+        uint256 round
+    );
+    error VerifierDutiesPending(
+        uint256 verifierId,
         uint256 round
     );
     error OriginScoresEmpty();
@@ -135,7 +153,7 @@ interface IGroupActionVerifyErrors {
         address tokenAddress,
         uint256 verifierId
     );
-    error NoActiveApplication(uint256 verifierId);
+    error VerifierNotCandidate(uint256 verifierId);
 }
 
 interface IGroupActionVerify is IVerificationInfo, IGroupActionVerifyEvents, IGroupActionVerifyErrors {
@@ -215,31 +233,48 @@ interface IGroupActionVerify is IVerificationInfo, IGroupActionVerifyEvents, IGr
         uint256 actionId
     ) external view returns (bool);
 
-    function verifier(
+    function verifierElectionByRound(
         address tokenAddress,
         uint256 round,
         uint256 actionId
-    ) external view returns (uint256 verifierId, uint256 applicationId, uint256 voteAmount);
+    ) external view returns (uint256 verifierId, uint256 voteAmount, VerifierElectionStatus status);
 
-    function verifierElectedRounds(
+    function electedRoundsByVerifierId(
         address tokenAddress,
         uint256 actionId,
-        uint256 applicationId,
+        uint256 verifierId,
         uint256 offset,
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory rounds, uint256 totalCount);
 
-    function submitVerifierApplication(
+    function joinVerifierCandidate(
         address tokenAddress,
         uint256 actionId,
         uint256 verifierId,
         string calldata description
-    ) external returns (uint256 applicationId);
+    ) external;
 
-    function stopVerifierApplication(address tokenAddress, uint256 actionId, uint256 verifierId) external;
+    function resumeVerifierCandidate(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 verifierId
+    ) external;
 
-    function cancelVerifierApplication(
+    function updateVerifierCandidate(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 verifierId,
+        string calldata description
+    ) external;
+
+    function exitVerifierCandidate(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 verifierId
+    ) external;
+
+    function withdrawVerifierStake(
         address tokenAddress,
         uint256 actionId,
         uint256 verifierId
@@ -262,28 +297,36 @@ interface IGroupActionVerify is IVerificationInfo, IGroupActionVerifyEvents, IGr
         uint256 verifierId
     ) external view returns (uint256 amount);
 
-    function verifierApplication(
+    function verifierStakeWithdrawalStatus(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 verifierId
+    ) external view returns (VerifierStakeWithdrawalStatus memory status);
+
+    function verifierCandidateByRound(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 verifierId
-    ) external view returns (VerifierApplication memory application);
+    ) external view returns (bool listed, string memory description);
 
-    function hasVerifierApplicationByRound(
-        address tokenAddress,
-        uint256 round,
-        uint256 verifierId
-    ) external view returns (bool);
-
-    function verifierApplicationsByRound(
+    function verifierCandidateIdsByRound(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
-        bool active,
         uint256 offset,
         uint256 limit,
         bool reverse
-    ) external view returns (VerifierApplication[] memory applications, uint256[] memory voteAmounts, uint256 totalCount);
+    ) external view returns (uint256[] memory verifierIds, uint256 totalCount);
+
+    function votedVerifierIdsByRound(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory verifierIds, uint256 totalCount);
 
     function voteAmountsByVerifierIds(
         address tokenAddress,
@@ -292,24 +335,7 @@ interface IGroupActionVerify is IVerificationInfo, IGroupActionVerifyEvents, IGr
         uint256[] calldata verifierIds
     ) external view returns (uint256[] memory voteAmounts);
 
-    function applicationVoters(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 applicationId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    )
-        external
-        view
-        returns (
-            uint256[] memory voterIds,
-            uint256[] memory voteAmounts,
-            uint256 totalCount
-        );
-
-    function applicationVotersByVerifierId(
+    function voterIdsByVerifierId(
         address tokenAddress,
         uint256 round,
         uint256 actionId,

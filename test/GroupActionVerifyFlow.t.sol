@@ -3,8 +3,12 @@ pragma solidity =0.8.37;
 
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {GroupActionCreationParams, IGroupActionExecutorErrors} from "../src/interfaces/IGroupActionExecutor.sol";
-import {IGroupActionVerifyErrors} from "../src/interfaces/IGroupActionVerify.sol";
-import {VerifierApplication} from "../src/interfaces/IGroupActionVerify.sol";
+import {
+    IGroupActionVerifyErrors,
+    VerifierElectionStatus,
+    VerifierStakeWithdrawalBlocker,
+    VerifierStakeWithdrawalStatus
+} from "../src/interfaces/IGroupActionVerify.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 
 contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
@@ -13,48 +17,93 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
 
     address internal constant VERIFIER2 = address(0x1007);
 
-    function testDescriptionEditsKeepTheIdStakeVotesAndCurrentText() external {
-        _submitApplication();
+    function testResumeKeepsTheDescriptionAndVotesAndBondsTheNewWin() external {
+        _joinVerifierCandidate();
+        _joinSecondCandidate();
+        _castVotesFor(VERIFIER_ID, 70);
+
+        _exitCandidate();
+        _expectWithdrawalBlocked(VerifierStakeWithdrawalBlocker.VerifierLeadingCurrentRound, 2);
+        _castVotesFor(VERIFIER2_ID, 90);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierNotCandidate.selector, VERIFIER_ID));
+        _castVotesFor(VERIFIER_ID, 25);
+
+        vm.prank(VERIFIER);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierStakeUnsettled.selector, VERIFIER_ID));
+        executor.resumeVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID);
+        _withdrawStake();
+        require(token.balanceOf(VERIFIER) == VERIFIER_STAKE, "settled the old stake in the exit round");
+
+        vm.prank(VERIFIER);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierCandidateHasVotes.selector, VERIFIER_ID, 2));
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "a different description");
+
+        vm.prank(VERIFIER);
+        executor.resumeVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID);
+        (bool listed, string memory description) =
+            executor.verifierCandidateByRound(address(token), 2, ACTION_ID, VERIFIER_ID);
+        require(listed && keccak256(bytes(description)) == keccak256("verifier"), "resumed with the original text");
+        require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == VERIFIER_STAKE, "new stake locked");
+        vm.prank(VERIFIER);
+        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "after resume");
+        require(keccak256(bytes(_candidateDescription(2))) == keccak256("verifier"), "resumed text frozen this round");
+        require(keccak256(bytes(_candidateDescription(3))) == keccak256("after resume"), "edit takes effect next round");
+
+        _castVotesFor(VERIFIER_ID, 21);
+        (uint256 verifierId, uint256 votes, VerifierElectionStatus election) =
+            executor.verifierElectionByRound(address(token), 2, ACTION_ID);
+        require(verifierId == VERIFIER_ID && votes == 91 && election == VerifierElectionStatus.Voting, "votes accumulate after resume");
+        (uint256[] memory votedIds, uint256 total) = executor.votedVerifierIdsByRound(address(token), 2, ACTION_ID, 0, 10, false);
+        require(total == 2 && votedIds[0] == VERIFIER_ID && votedIds[1] == VERIFIER2_ID, "resume preserves first-vote order");
+        _exitCandidate();
+        _expectWithdrawalBlocked(VerifierStakeWithdrawalBlocker.VerifierLeadingCurrentRound, 2);
+        _atPhase(3);
+        _expectWithdrawalBlocked(VerifierStakeWithdrawalBlocker.VerifierDutiesPending, 2);
+    }
+
+    function testDescriptionEditsKeepTheStakeVotesAndCurrentText() external {
+        _joinVerifierCandidate();
         _castVerifierVotes();
         vm.prank(VERIFIER);
-        uint256 id = executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "next text");
-        require(id == 1 && executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == VERIFIER_STAKE, "one application and deposit");
-        require(keccak256(bytes(_application(2).description)) == keccak256("verifier"), "current text frozen");
+        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "next text");
+        require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == VERIFIER_STAKE, "one deposit");
+        require(keccak256(bytes(_candidateDescription(2))) == keccak256("verifier"), "current text frozen");
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "latest next text");
-        require(keccak256(bytes(_application(3).description)) == keccak256("latest next text"), "next-round edit can be replaced");
-        (, uint256 applicationId, uint256 votes) = executor.verifier(address(token), 2, ACTION_ID);
-        require(applicationId == 1 && votes == 100e18, "edits preserve votes");
+        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "latest next text");
+        require(keccak256(bytes(_candidateDescription(3))) == keccak256("latest next text"), "next-round edit can be replaced");
+        (uint256 verifierId, uint256 votes,) = executor.verifierElectionByRound(address(token), 2, ACTION_ID);
+        require(verifierId == VERIFIER_ID && votes == 100e18, "edits preserve votes");
         _atPhase(3);
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "round four");
-        require(keccak256(bytes(_application(3).description)) == keccak256("latest next text"), "next edit cannot change current round");
-        require(keccak256(bytes(_application(2).description)) == keccak256("verifier"), "historical text frozen");
+        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "round four");
+        require(keccak256(bytes(_candidateDescription(3))) == keccak256("latest next text"), "next edit cannot change current round");
+        require(keccak256(bytes(_candidateDescription(2))) == keccak256("verifier"), "historical text frozen");
     }
 
     function testTiesKeepWhoReachedTheVoteAmountFirst() external {
-        _submitApplication();
-        _applySecond();
+        _joinVerifierCandidate();
+        _joinSecondCandidate();
         _castVotesFor(VERIFIER2_ID, 100);
         _castVotesFor(VERIFIER_ID, 100);
-        (uint256 electedId,,) = executor.verifier(address(token), 2, ACTION_ID);
-        require(electedId == VERIFIER2_ID, "older application does not break a tie");
+        (uint256 electedId,,) = executor.verifierElectionByRound(address(token), 2, ACTION_ID);
+        require(electedId == VERIFIER2_ID, "earlier registration does not break a tie");
         _castVotesFor(VERIFIER_ID, 1);
         _castVotesFor(VERIFIER2_ID, 1);
-        (electedId,,) = executor.verifier(address(token), 2, ACTION_ID);
+        (electedId,,) = executor.verifierElectionByRound(address(token), 2, ACTION_ID);
         require(electedId == VERIFIER_ID, "incumbent retains tied tally");
-        (, uint256 total) = executor.verifierElectedRounds(address(token), ACTION_ID, 1, 0, 10, false);
+        (, uint256 total) = executor.electedRoundsByVerifierId(address(token), ACTION_ID, VERIFIER_ID, 0, 10, false);
         require(total == 0, "current leader is not final history");
         _atPhase(3);
-        (uint256[] memory rounds, uint256 finalTotal) = executor.verifierElectedRounds(address(token), ACTION_ID, 1, 0, 10, false);
+        (uint256[] memory rounds, uint256 finalTotal) =
+            executor.electedRoundsByVerifierId(address(token), ACTION_ID, VERIFIER_ID, 0, 10, false);
         require(finalTotal == 1 && rounds[0] == 2, "final winner saved without another vote");
-        (, total) = executor.verifierElectedRounds(address(token), ACTION_ID, 2, 0, 10, false);
+        (, total) = executor.electedRoundsByVerifierId(address(token), ACTION_ID, VERIFIER2_ID, 0, 10, false);
         require(total == 0, "temporary winner owes no duty");
     }
 
     function testOnlyTheElectedVerifierCanSubmitThroughoutTheWholePeriod() external {
-        _submitApplication();
-        _applySecond();
+        _joinVerifierCandidate();
+        _joinSecondCandidate();
         _castVotesFor(VERIFIER_ID, 100);
         _castVotesFor(VERIFIER2_ID, 99);
         _atPhase(3);
@@ -73,118 +122,127 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "winner has the entire period");
     }
 
-    function testStoppingKeepsVotesAndOldVerificationRights() external {
+    function testExitingKeepsVotesAndOldVerificationRights() external {
         _prepareRound();
-        vm.prank(VERIFIER);
-        executor.stopVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
-        require(executor.hasVerifierApplicationByRound(address(token), 3, VERIFIER_ID), "stopping preserves eligibility");
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ApplicationStopped.selector, 1));
+        _expectWithdrawalBlocked(VerifierStakeWithdrawalBlocker.VerifierCandidateStillListed, 0);
+        _exitCandidate();
+        (bool listed,) = executor.verifierCandidateByRound(address(token), 3, ACTION_ID, VERIFIER_ID);
+        require(!listed, "exit removes candidacy immediately");
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierNotCandidate.selector, VERIFIER_ID));
         _castVotesForAt(VERIFIER_ID, 1, 3);
         vm.prank(VERIFIER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ApplicationStopped.selector, 1));
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "cannot restart");
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierNotCandidate.selector, VERIFIER_ID));
+        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "exited candidate");
         vm.prank(VERIFIER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ApplicationStillResponsible.selector, 1, 2));
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierStakeUnsettled.selector, VERIFIER_ID));
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "unsettled candidate");
+        _expectWithdrawalBlocked(VerifierStakeWithdrawalBlocker.VerifierDutiesPending, 2);
+
         _atPhase(4);
         _submitScores(_scores(0, 0));
-        require(executor.isRoundVerified(address(token), 2, ACTION_ID), "zero scores still fulfill the duty");
+        _assertElection(2, VERIFIER_ID, VerifierElectionStatus.Completed);
+        _withdrawStake();
+        (listed,) = executor.verifierCandidateByRound(address(token), 4, ACTION_ID, VERIFIER_ID);
+        require(!listed, "withdrawal does not relist the candidate");
         vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
-        require(executor.hasVerifierApplicationByRound(address(token), 4, VERIFIER_ID), "withdrawal round still counts");
-        require(!executor.hasVerifierApplicationByRound(address(token), 5, VERIFIER_ID), "withdrawal ends eligibility");
-        vm.prank(VERIFIER);
-        uint256 nextId = executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "new application");
-        require(nextId == 2, "earlier stop adds no extra wait after a later refund");
-        require(executor.hasVerifierApplicationByRound(address(token), 5, VERIFIER_ID), "replacement carries forward");
-        require(_application(2).applicationId == 1 && _application(2).stoppedRound == 3, "history keeps old application");
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "new description");
+        (listed,) = executor.verifierCandidateByRound(address(token), 4, ACTION_ID, VERIFIER_ID);
+        require(listed, "settlement allows an immediate rejoin");
+        require(keccak256(bytes(_candidateDescription(2))) == keccak256("verifier"), "history keeps the old description");
     }
 
-    function testStopAndRefundCannotReapplyInTheStoppedRound() external {
-        _submitApplication();
+    function testZeroVoteCandidateCanRejoinWithNewTextInTheExitRound() external {
+        _joinVerifierCandidate();
         vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "scheduled before exit");
+        _exitCandidate();
+        _withdrawStake();
         vm.prank(VERIFIER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ReapplicationInStoppedRound.selector, 2));
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "same round");
-        _atPhase(3);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierCandidateHasNoVotes.selector, VERIFIER_ID, 2));
+        executor.resumeVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID);
         vm.prank(VERIFIER);
-        require(executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "next round") == 2, "new deposit and id");
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "new zero-vote description");
+
+        require(keccak256(bytes(_candidateDescription(2))) == keccak256("new zero-vote description"), "new text takes effect now");
+        require(keccak256(bytes(_candidateDescription(3))) == keccak256("new zero-vote description"), "new text replaces the old scheduled edit");
+        _castVerifierVotes();
+        (uint256 electedId, uint256 votes,) = executor.verifierElectionByRound(address(token), 2, ACTION_ID);
+        require(electedId == VERIFIER_ID && votes == 100e18, "accepts votes again in the same round");
     }
 
     function testEmptyRosterCannotReleaseCurrentOrJoiningRoundWinner() external {
-        _submitApplication();
+        _joinVerifierCandidate();
         _castVerifierVotes();
-        vm.prank(VERIFIER);
-        executor.stopVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
-        for (uint256 round = 2; round <= 3; round++) {
-            _atPhase(round);
-            vm.prank(VERIFIER);
-            vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ApplicationStillResponsible.selector, 1, 2));
-            executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
-        }
+        _exitCandidate();
+        _assertElection(2, VERIFIER_ID, VerifierElectionStatus.Voting);
+        _expectWithdrawalBlocked(VerifierStakeWithdrawalBlocker.VerifierLeadingCurrentRound, 2);
+
+        _atPhase(3);
+        _assertElection(2, VERIFIER_ID, VerifierElectionStatus.Pending);
+        _expectWithdrawalBlocked(VerifierStakeWithdrawalBlocker.VerifierDutiesPending, 2);
+
         _atPhase(4);
-        vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        _assertElection(2, VERIFIER_ID, VerifierElectionStatus.NotRequired);
+        _assertElection(3, 0, VerifierElectionStatus.NoWinner);
+        VerifierStakeWithdrawalStatus memory status = _stakeStatus();
+        require(status.canWithdraw && status.punishmentAmount == 0 && status.failedRounds.length == 0, "no task no penalty");
+        _withdrawStake();
         require(token.balanceOf(VERIFIER) == VERIFIER_STAKE, "empty after joining closes is exempt");
-        require(_application(2).punishmentAmount == 0 && _application(2).failedRounds.length == 0, "no task no penalty");
     }
 
-    function testWithdrawnNonleaderKeepsHistoricalApplicationsAndVotes() external {
-        _submitApplication();
-        _applySecond();
+    function testExitedNonleaderKeepsHistoricalDescriptionAndVotes() external {
+        _joinVerifierCandidate();
+        _joinSecondCandidate();
         _castVotesFor(VERIFIER_ID, 70);
         _castVotesFor(VERIFIER2_ID, 90);
-        vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
-        // A round is read as two disjoint rosters: still on the roll, and withdrawn after voting.
-        (VerifierApplication[] memory applications, uint256[] memory votes, uint256 total) =
-            executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, true, 0, 10, false);
-        require(total == 1 && applications[0].applicationId == 2 && votes[0] == 90, "active roster keeps the survivor");
-        require(applications[0].withdrawnRound == 0, "survivor is not withdrawn");
+        _exitCandidate();
+        _withdrawStake();
 
-        (applications, votes, total) =
-            executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, false, 0, 10, false);
-        require(total == 1 && applications[0].applicationId == 1 && votes[0] == 70, "withdrawn roster archives the member");
-        require(applications[0].withdrawnRound == 2, "archived votes and lifecycle");
+        (uint256[] memory ids, uint256 total) = executor.verifierCandidateIdsByRound(address(token), 2, ACTION_ID, 0, 10, false);
+        require(total == 1 && ids[0] == VERIFIER2_ID, "candidate roster keeps the remaining candidate");
+        (ids, total) = executor.verifierCandidateIdsByRound(address(token), 2, ACTION_ID, 1, 10, false);
+        require(total == 1 && ids.length == 0, "offset past the roster still gives its size");
+        (ids, total) = executor.votedVerifierIdsByRound(address(token), 2, ACTION_ID, 0, 0, false);
+        require(total == 2 && ids.length == 0, "count-only returns the size of the vote ledger");
+        (ids, total) = executor.votedVerifierIdsByRound(address(token), 2, ACTION_ID, 0, 10, true);
+        require(total == 2 && ids[0] == VERIFIER2_ID && ids[1] == VERIFIER_ID, "vote ledger keeps both candidates");
+        uint256[] memory votes = executor.voteAmountsByVerifierIds(address(token), 2, ACTION_ID, ids);
+        require(votes[0] == 90 && votes[1] == 70, "exit preserves both vote totals");
+        (uint256[] memory voters,,) = executor.voterIdsByVerifierId(address(token), 2, ACTION_ID, VERIFIER_ID, 0, 10, false);
+        require(voters.length == 1 && voters[0] == MEMBER1_ID, "exit preserves voters");
 
-        (applications, votes, total) =
-            executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, true, 1, 10, false);
-        require(total == 1 && applications.length == 0 && votes.length == 0, "active offset past the roster");
-        (applications, votes, total) =
-            executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, false, 0, 0, false);
-        require(total == 1 && applications.length == 0, "count-only read returns the roster size alone");
-        (applications, votes, total) =
-            executor.verifierApplicationsByRound(address(token), 2, ACTION_ID, false, 0, 1, true);
-        require(total == 1 && applications[0].applicationId == 1 && votes[0] == 70, "reverse withdrawn page");
-        uint256[] memory ids = new uint256[](1);
-        ids[0] = VERIFIER_ID;
-        require(executor.voteAmountsByVerifierIds(address(token), 2, ACTION_ID, ids)[0] == 70, "member history keeps votes");
-        (uint256[] memory voters,,) = executor.applicationVotersByVerifierId(address(token), 2, ACTION_ID, VERIFIER_ID, 0, 10, false);
-        require(voters.length == 1 && voters[0] == MEMBER1_ID, "member history keeps voters");
         _atPhase(3);
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "fresh");
-        require(_application(2).applicationId == 1 && _application(3).applicationId == 3, "new application does not rewrite old rounds");
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "fresh");
+        (bool listed, string memory description) = executor.verifierCandidateByRound(address(token), 2, ACTION_ID, VERIFIER_ID);
+        require(!listed && keccak256(bytes(description)) == keccak256("verifier"), "keeps the round-end roster and the text voters saw");
+        require(keccak256(bytes(_candidateDescription(3))) == keccak256("fresh"), "the new round has its own text");
     }
 
-    function testOverdueApplicationIsBlockedWithoutAnySettlementOrBurn() external {
+    function testOldFailureBlocksNewVotesOnlyUntilTheStakeIsSettled() external {
         _prepareRound();
         _atPhase(10);
         uint256 before = token.balanceOf(address(executor));
-        require(_application(2).punishmentAmount == 12e18 && _application(2).failedRounds[0] == 2, "penalty is derived without a transaction");
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ApplicationOverdue.selector, 1, 2));
-        _castVotesForAt(VERIFIER_ID, 1, 10);
+        VerifierStakeWithdrawalStatus memory status = _stakeStatus();
+        require(status.punishmentAmount == 12e18 && status.failedRounds[0] == 2, "penalty is derived without a transaction");
+        _expectOverdueVote(10);
         require(token.balanceOf(address(executor)) == before, "voting does not burn");
         require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == VERIFIER_STAKE, "stake intact until withdrawal");
-        vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        _exitCandidate();
+        _withdrawStake();
         require(token.balanceOf(VERIFIER) == 28e18, "one failure is one third of maximum ratio");
-        require(token.balanceOf(address(executor)) == before - VERIFIER_STAKE, "burn and refund consume exactly this bond");
-        require(_application(2).punishmentAmount == 12e18, "historical punishment remains queryable");
+        require(token.balanceOf(address(executor)) == before - VERIFIER_STAKE, "burn and refund consume the stake");
+        _expectWithdrawalBlocked(VerifierStakeWithdrawalBlocker.NoOutstandingVerifierStake, 0);
+        _assertElection(2, VERIFIER_ID, VerifierElectionStatus.Failed);
+
+        token.mint(VERIFIER, 12e18);
         vm.prank(VERIFIER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.NoActiveApplication.selector, VERIFIER_ID));
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "fresh stake");
+        status = _stakeStatus();
+        require(status.stakeStartRound == 10 && status.failedRounds.length == 0 && status.punishmentAmount == 0, "prior failure excluded");
+        _castVotesForAt(VERIFIER_ID, 1, 10);
+        _assertElection(10, VERIFIER_ID, VerifierElectionStatus.Voting);
+        _assertElection(2, VERIFIER_ID, VerifierElectionStatus.Failed);
     }
 
     function testThreePendingWinsBlockAFourthButRemainingWorkStillReducesPenalty() external {
@@ -193,18 +251,22 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         _atPhase(4);
         _castVotesForAt(VERIFIER_ID, 100, 4);
         _atPhase(5);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ApplicationOverdue.selector, 1, 2));
-        _castVotesForAt(VERIFIER_ID, 100, 5);
-        require(_application(2).failedRounds.length == 1 && _application(2).pendingRound != 0, "one overdue and two pending");
-        vm.prank(VERIFIER);
-        executor.stopVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        _expectOverdueVote(5);
+        _exitCandidate();
+        VerifierStakeWithdrawalStatus memory status = _stakeStatus();
+        require(status.failedRounds.length == 1 && status.failedRounds[0] == 2, "one overdue");
+        require(status.pendingRounds.length == 2 && status.pendingRounds[0] == 3 && status.pendingRounds[1] == 4, "two pending");
+        _expectWithdrawalBlocked(VerifierStakeWithdrawalBlocker.VerifierDutiesPending, 3);
+
         _submitScores(_scores(100, 100));
         _atPhase(6);
         _submitScores(_scores(100, 100));
-        vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        status = _stakeStatus();
+        require(status.canWithdraw && status.pendingRounds.length == 0 && status.refundAmount == 28e18, "remaining duties resolved");
+        _withdrawStake();
         require(token.balanceOf(VERIFIER) == 28e18, "finishing the other duties avoids their two shares");
-        (uint256[] memory rounds, uint256 total) = executor.verifierElectedRounds(address(token), ACTION_ID, 1, 0, 10, true);
+        (uint256[] memory rounds, uint256 total) =
+            executor.electedRoundsByVerifierId(address(token), ACTION_ID, VERIFIER_ID, 0, 10, true);
         require(total == 3 && rounds[0] == 4 && rounds[1] == 3 && rounds[2] == 2, "actual election history");
     }
 
@@ -213,8 +275,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         _castVotesForAt(VERIFIER_ID, 100, 3);
         _atPhase(4);
         _castVotesForAt(VERIFIER_ID, 100, 4);
-        vm.prank(VERIFIER);
-        executor.stopVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        _exitCandidate();
         uint256 failures;
         for (uint256 bit = 0; bit < 3; bit++) {
             _atPhase(4 + bit);
@@ -223,27 +284,64 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         }
         _atPhase(7);
         uint256 amount = 12e18 * failures;
-        VerifierApplication memory application = _application(2);
-        require(application.failedRounds.length == failures && application.punishmentAmount == amount, "failed duties determine penalty");
-        vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        VerifierStakeWithdrawalStatus memory status = _stakeStatus();
+        require(status.canWithdraw && status.failedRounds.length == failures && status.punishmentAmount == amount, "failed duties determine penalty");
+        _withdrawStake();
         require(token.balanceOf(VERIFIER) == VERIFIER_STAKE - amount, "linear penalty refunds remainder");
     }
 
     function testFuzzPenaltyRoundsOnceEvenWhenItBecomesZero(uint96 stakeSeed, uint64 ratioSeed) external {
         uint256 collateral = uint256(stakeSeed);
         uint256 ratio = uint256(ratioSeed) % (PRECISION - 1) + 1;
+        _prepareFailedDutyOnSecondAction(collateral, ratio);
+        VerifierStakeWithdrawalStatus memory status =
+            executor.verifierStakeWithdrawalStatus(address(token), ACTION_2, VERIFIER_ID);
+        uint256 expected = collateral * ratio / (3 * PRECISION);
+        require(status.punishmentAmount == expected && status.failedRounds.length == 1, "single final rounding");
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierOverdue.selector, VERIFIER_ID, 2));
+        _castVotesForActionAt(ACTION_2, MEMBER1_ID, VERIFIER_ID, 1, 5);
+        uint256 before = token.balanceOf(VERIFIER);
+        vm.prank(VERIFIER);
+        executor.exitVerifierCandidate(address(token), ACTION_2, VERIFIER_ID);
+        vm.prank(VERIFIER);
+        executor.withdrawVerifierStake(address(token), ACTION_2, VERIFIER_ID);
+        require(token.balanceOf(VERIFIER) == before + collateral - expected, "refund based on the final rounding");
+    }
+
+    function testZeroStakeMustBeSettledBeforeRejoiningAfterAFailedDuty() external {
+        _prepareFailedDutyOnSecondAction(0, 9e17);
+        vm.prank(VERIFIER);
+        executor.exitVerifierCandidate(address(token), ACTION_2, VERIFIER_ID);
+        vm.prank(VERIFIER);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierStakeUnsettled.selector, VERIFIER_ID));
+        executor.joinVerifierCandidate(address(token), ACTION_2, VERIFIER_ID, "rejoin");
+
+        VerifierStakeWithdrawalStatus memory status =
+            executor.verifierStakeWithdrawalStatus(address(token), ACTION_2, VERIFIER_ID);
+        require(status.canWithdraw && status.failedRounds[0] == 2, "the zero stake still covers the failed duty");
+        require(status.refundAmount == 0 && status.punishmentAmount == 0, "settlement moves no tokens");
+        vm.prank(VERIFIER);
+        executor.withdrawVerifierStake(address(token), ACTION_2, VERIFIER_ID);
+        vm.prank(VERIFIER);
+        executor.joinVerifierCandidate(address(token), ACTION_2, VERIFIER_ID, "rejoin");
+        _castVotesForActionAt(ACTION_2, MEMBER1_ID, VERIFIER_ID, 1, 5);
+
+        (uint256 verifierId,, VerifierElectionStatus election) = executor.verifierElectionByRound(address(token), 2, ACTION_2);
+        require(verifierId == VERIFIER_ID && election == VerifierElectionStatus.Failed, "history retains the failed duty");
+        status = executor.verifierStakeWithdrawalStatus(address(token), ACTION_2, VERIFIER_ID);
+        require(status.stakeStartRound == 5 && status.failedRounds.length == 0, "new zero stake excludes the old duty");
+    }
+
+    function _prepareFailedDutyOnSecondAction(uint256 collateral, uint256 ratio) private {
         GroupActionCreationParams memory params = _groupCreationParams();
         params.verifierStakeAmount = collateral;
         params.verifierPunishmentRatio = ratio;
         _createActionWith(ACTION_2, abi.encode(params));
         vote.setVotesNumByProposalId(address(token), 2, ACTION_2, 1000e18);
-        _fundTokenFor(VERIFIER, collateral);
+        if (collateral != 0) _fundTokenFor(VERIFIER, collateral);
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), ACTION_2, VERIFIER_ID, "rounding");
-        bytes memory voteData = abi.encode(VERIFIER_ID);
-        vm.prank(address(vote));
-        executor.onProposalVoted(address(token), 2, ACTION_2, MEMBER1_ID, 1, voteData);
+        executor.joinVerifierCandidate(address(token), ACTION_2, VERIFIER_ID, "rounding");
+        _castVotesForActionAt(ACTION_2, MEMBER1_ID, VERIFIER_ID, 1, 2);
         _atPhase(3);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
         vm.prank(GROUP_OWNER);
@@ -252,40 +350,78 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         vm.prank(MEMBER1);
         executor.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, new string[](0));
         _atPhase(5);
-        VerifierApplication memory application = executor.verifierApplication(address(token), 2, ACTION_2, VERIFIER_ID);
-        uint256 expected = collateral * ratio / (3 * PRECISION);
-        require(application.punishmentAmount == expected && application.failedRounds.length == 1, "single final rounding");
-        vm.prank(address(vote));
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ApplicationOverdue.selector, 1, 2));
-        executor.onProposalVoted(address(token), 5, ACTION_2, MEMBER1_ID, 1, voteData);
-        uint256 before = token.balanceOf(VERIFIER);
-        vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_2, VERIFIER_ID);
-        require(token.balanceOf(VERIFIER) == before + collateral - expected, "zero penalty still allows only withdrawal");
     }
 
-    function testCompletedApplicationsCanKeepWinningWithoutALifetimeLimit() external {
-        _submitApplication();
+    function testCandidatesCanKeepWinningWithoutALifetimeLimit() external {
+        _joinVerifierCandidate();
         for (uint256 round = 2; round < 10; round++) {
             _atPhase(round);
             _castVotesForAt(VERIFIER_ID, 1, round);
         }
         _atPhase(10);
-        (uint256[] memory rounds, uint256 total) = executor.verifierElectedRounds(address(token), ACTION_ID, 1, 2, 3, false);
+        (uint256[] memory rounds, uint256 total) =
+            executor.electedRoundsByVerifierId(address(token), ACTION_ID, VERIFIER_ID, 2, 3, false);
         require(total == 8 && rounds.length == 3 && rounds[0] == 4 && rounds[2] == 6, "paginated final history across empty rounds");
-        require(_application(2).failedRounds.length == 0, "empty completed joining periods are not failures");
+        require(_stakeStatus().failedRounds.length == 0, "empty completed joining periods are not failures");
     }
 
-    function _applySecond() internal {
+    function _joinSecondCandidate() internal {
         memberNFT.setOwner(VERIFIER2_ID, VERIFIER2);
         stake.setGovPower(address(token), VERIFIER2_ID, 100e18);
         _fundVerifierStakeFor(VERIFIER2);
         vm.prank(VERIFIER2);
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER2_ID, "second");
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER2_ID, "second");
     }
 
-    function _application(uint256 round) internal view returns (VerifierApplication memory) {
-        return executor.verifierApplication(address(token), round, ACTION_ID, VERIFIER_ID);
+    function _assertNotListed(uint256 round, uint256 verifierId) private view {
+        (bool listed, string memory description) = executor.verifierCandidateByRound(address(token), round, ACTION_ID, verifierId);
+        require(!listed && bytes(description).length == 0, "absent candidate has no description for the round");
+    }
+
+    function _candidateDescription(uint256 round) private view returns (string memory description) {
+        (, description) = executor.verifierCandidateByRound(address(token), round, ACTION_ID, VERIFIER_ID);
+    }
+
+    function _stakeStatus() private view returns (VerifierStakeWithdrawalStatus memory) {
+        return executor.verifierStakeWithdrawalStatus(address(token), ACTION_ID, VERIFIER_ID);
+    }
+
+    function _exitCandidate() private {
+        vm.prank(VERIFIER);
+        executor.exitVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID);
+    }
+
+    function _withdrawStake() private {
+        vm.prank(VERIFIER);
+        executor.withdrawVerifierStake(address(token), ACTION_ID, VERIFIER_ID);
+    }
+
+    function _expectWithdrawalBlocked(VerifierStakeWithdrawalBlocker blocker, uint256 blockingRound) private {
+        VerifierStakeWithdrawalStatus memory status = _stakeStatus();
+        require(!status.canWithdraw && status.blocker == blocker, "view describes the withdrawal blocker");
+        bytes memory expectedError;
+        if (blocker == VerifierStakeWithdrawalBlocker.NoOutstandingVerifierStake) {
+            expectedError = abi.encodeWithSelector(IGroupActionVerifyErrors.NoOutstandingVerifierStake.selector, VERIFIER_ID);
+        } else if (blocker == VerifierStakeWithdrawalBlocker.VerifierCandidateStillListed) {
+            expectedError = abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierCandidateStillListed.selector, VERIFIER_ID);
+        } else if (blocker == VerifierStakeWithdrawalBlocker.VerifierLeadingCurrentRound) {
+            expectedError = abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierLeadingCurrentRound.selector, VERIFIER_ID, blockingRound);
+        } else {
+            expectedError = abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierDutiesPending.selector, VERIFIER_ID, blockingRound);
+        }
+        vm.prank(VERIFIER);
+        vm.expectRevert(expectedError);
+        executor.withdrawVerifierStake(address(token), ACTION_ID, VERIFIER_ID);
+    }
+
+    function _expectOverdueVote(uint256 round) private {
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierOverdue.selector, VERIFIER_ID, 2));
+        _castVotesForAt(VERIFIER_ID, 1, round);
+    }
+
+    function _assertElection(uint256 round, uint256 expectedId, VerifierElectionStatus expectedStatus) private view {
+        (uint256 verifierId,, VerifierElectionStatus status) = executor.verifierElectionByRound(address(token), round, ACTION_ID);
+        require(verifierId == expectedId && status == expectedStatus, "winner and duty status");
     }
 
     function testOriginScoreSubmissionReverts() external {
@@ -495,17 +631,14 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
 
         vm.prank(address(vote));
         vm.expectRevert(
-            abi.encodeWithSelector(IGroupActionVerifyErrors.NoActiveApplication.selector, VERIFIER_ID)
+            abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierNotCandidate.selector, VERIFIER_ID)
         );
         executor.onProposalVoted(address(token), 2, ACTION_ID, MEMBER2_ID, 1, votedData);
 
-        _submitApplication();
-        // An application stands for its creation round and every round after it, so a vote for a later
-        // round is accepted; a vote for a round before it existed is not reachable in practice, and the
-        // missing-verifier guard above already covers the only real rejection.
+        _joinVerifierCandidate();
         bytes memory zeroVerifier = abi.encode(uint256(0));
         vm.prank(address(vote));
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.NoActiveApplication.selector, uint256(0)));
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierNotCandidate.selector, uint256(0)));
         executor.onProposalVoted(address(token), 2, ACTION_ID, MEMBER2_ID, 1, zeroVerifier);
 
         vm.prank(address(vote));
@@ -513,13 +646,13 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
 
         vm.prank(address(vote));
         executor.onProposalVoted(address(token), 2, ACTION_ID, MEMBER2_ID, 0, votedData);
-        (uint256 verifierId,,) = executor.verifier(address(token), 2, ACTION_ID);
+        (uint256 verifierId,,) = executor.verifierElectionByRound(address(token), 2, ACTION_ID);
         require(verifierId == 0, "zero votes elect nobody");
-        (, , uint256 rosterTotal) = executor.applicationVoters(address(token), 2, ACTION_ID, 1, 0, 10, false);
+        (, , uint256 rosterTotal) = executor.voterIdsByVerifierId(address(token), 2, ACTION_ID, VERIFIER_ID, 0, 10, false);
         require(rosterTotal == 0, "zero votes name no voter");
 
         _castVotesFor(VERIFIER_ID, 5e18);
-        (verifierId,,) = executor.verifier(address(token), 2, ACTION_ID);
+        (verifierId,,) = executor.verifierElectionByRound(address(token), 2, ACTION_ID);
         require(verifierId == VERIFIER_ID, "positive vote elects the verifier");
     }
 
@@ -549,80 +682,75 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         stake.setGovPower(address(token), VERIFIER2_ID, 100e18);
 
         vm.prank(VERIFIER2);
+        token.approve(address(executor), VERIFIER_STAKE);
+        vm.prank(VERIFIER2);
         vm.expectRevert(abi.encodeWithSignature("Panic(uint256)", 0x11));
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER2_ID, "v2");
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER2_ID, "v2");
         require(executor.verifierStake(address(token), ACTION_ID, VERIFIER2_ID) == 0, "nothing recorded");
-        require(
-            executor.verifierApplication(address(token), 2, ACTION_ID, VERIFIER2_ID).applicationId == 0,
-            "no application"
-        );
+        _assertNotListed(2, VERIFIER2_ID);
 
         token.mint(VERIFIER2, VERIFIER_STAKE);
         vm.prank(VERIFIER2);
+        token.approve(address(executor), 0);
+        vm.prank(VERIFIER2);
         vm.expectRevert(abi.encodeWithSignature("Panic(uint256)", 0x11));
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER2_ID, "v2");
-        require(
-            executor.verifierApplication(address(token), 2, ACTION_ID, VERIFIER2_ID).applicationId == 0,
-            "no application"
-        );
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER2_ID, "v2");
+        _assertNotListed(2, VERIFIER2_ID);
 
         vm.prank(VERIFIER2);
         token.approve(address(executor), VERIFIER_STAKE);
         vm.prank(VERIFIER2);
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER2_ID, "v2");
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER2_ID, "v2");
         require(
             executor.verifierStake(address(token), ACTION_ID, VERIFIER2_ID) == VERIFIER_STAKE, "staked after approval"
         );
     }
 
     function testVerifierStakeRefundFollowsTheMemberNFT() external {
-        _submitApplication();
+        _joinVerifierCandidate();
 
         address nextHolder = address(0x2001);
         memberNFT.setOwner(VERIFIER_ID, nextHolder);
         uint256 before = token.balanceOf(nextHolder);
         vm.prank(nextHolder);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        executor.exitVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID);
+        vm.prank(nextHolder);
+        executor.withdrawVerifierStake(address(token), ACTION_ID, VERIFIER_ID);
         require(token.balanceOf(nextHolder) - before == VERIFIER_STAKE, "refund to the current holder");
     }
 
-    function testVerifierApplicationGuardsDoNotCharge() external {
+    function testCandidateRegistrationGuardsDoNotCharge() external {
         uint256 before = token.balanceOf(VERIFIER);
 
+        string memory longDescription = string(new bytes(1025));
         vm.prank(MEMBER1);
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotMemberOwner.selector, VERIFIER_ID));
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "v");
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, longDescription);
 
         stake.setGovPower(address(token), VERIFIER_ID, 0);
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ZeroVerifierGovPower.selector, address(token), VERIFIER_ID));
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "v");
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "v");
         stake.setGovPower(address(token), VERIFIER_ID, 100e18);
 
-        bytes memory longDescription = new bytes(1025);
-        for (uint256 i = 0; i < longDescription.length; i++) {
-            longDescription[i] = 0x61;
-        }
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.DescriptionTooLong.selector, 1025, 1024));
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, string(longDescription));
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, longDescription);
 
-        // An action that was never created cannot host an application, and the rejection charges nothing.
+        // Registration for an unknown action reverts before any charge.
         _atPhase(3);
         vm.prank(VERIFIER);
         vm.expectRevert(
             abi.encodeWithSelector(IActionExecutorErrors.ActionNotCreated.selector, address(token), ACTION_2)
         );
-        executor.submitVerifierApplication(address(token), ACTION_2, VERIFIER_ID, "v");
+        executor.joinVerifierCandidate(address(token), ACTION_2, VERIFIER_ID, "v");
 
-        require(token.balanceOf(VERIFIER) == before, "no charge on rejected applications");
+        require(token.balanceOf(VERIFIER) == before, "rejected registrations leave the balance intact");
         require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == 0, "nothing staked");
-        require(
-            executor.verifierApplication(address(token), 3, ACTION_ID, VERIFIER_ID).applicationId == 0, "no application"
-        );
+        _assertNotListed(3, VERIFIER_ID);
     }
 
-    function testVerifierApplicationDescriptionLimit() external {
+    function testCandidateDescriptionLimit() external {
         bytes memory longDescription = new bytes(1025);
         for (uint256 i = 0; i < longDescription.length; i++) {
             longDescription[i] = 0x61;
@@ -630,7 +758,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         uint256 before = token.balanceOf(VERIFIER);
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.DescriptionTooLong.selector, 1025, 1024));
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, string(longDescription));
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, string(longDescription));
         require(token.balanceOf(VERIFIER) == before, "no charge above the limit");
 
         bytes memory limitDescription = new bytes(1024);
@@ -638,29 +766,28 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
             limitDescription[i] = 0x61;
         }
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, string(limitDescription));
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, string(limitDescription));
         require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == VERIFIER_STAKE, "staked at limit");
         require(token.balanceOf(VERIFIER) == before - VERIFIER_STAKE, "charged at limit");
     }
 
-    function testApplicationChecksDescriptionBeforeActionExistence() external {
+    function testCandidateRegistrationChecksDescriptionBeforeActionExistence() external {
         bytes memory longDescription = new bytes(1025);
         for (uint256 i = 0; i < longDescription.length; i++) {
             longDescription[i] = 0x61;
         }
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.DescriptionTooLong.selector, 1025, 1024));
-        executor.submitVerifierApplication(address(token), uint256(99), VERIFIER_ID, string(longDescription));
+        executor.joinVerifierCandidate(address(token), uint256(99), VERIFIER_ID, string(longDescription));
     }
 
-    function testVerifierStakeCancelWithoutApplicationReverts() external {
+    function testVerifierStakeWithdrawalWithoutAnOutstandingStakeReverts() external {
         uint256 before = token.balanceOf(VERIFIER);
-        vm.prank(VERIFIER);
-        vm.expectRevert(
-            abi.encodeWithSelector(IGroupActionVerifyErrors.NoActiveApplication.selector, VERIFIER_ID)
-        );
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
-        require(token.balanceOf(VERIFIER) == before, "no refund without an application");
+        vm.prank(MEMBER1);
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotMemberOwner.selector, VERIFIER_ID));
+        executor.withdrawVerifierStake(address(token), ACTION_ID, VERIFIER_ID);
+        _expectWithdrawalBlocked(VerifierStakeWithdrawalBlocker.NoOutstandingVerifierStake, 0);
+        require(token.balanceOf(VERIFIER) == before, "balance stays intact without a stake");
     }
 
     function testVerifierStakeIsPerMember() external {
@@ -668,19 +795,21 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         stake.setGovPower(address(token), VERIFIER2_ID, 100e18);
         _fundVerifierStakeFor(VERIFIER2);
 
-        _submitApplication();
+        _joinVerifierCandidate();
         vm.prank(VERIFIER2);
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER2_ID, "v2");
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER2_ID, "v2");
         require(token.balanceOf(address(executor)) == VERIFIER_STAKE * 2, "both stakes held");
 
         vm.prank(VERIFIER2);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER2_ID);
+        executor.exitVerifierCandidate(address(token), ACTION_ID, VERIFIER2_ID);
+        vm.prank(VERIFIER2);
+        executor.withdrawVerifierStake(address(token), ACTION_ID, VERIFIER2_ID);
         require(token.balanceOf(address(executor)) == VERIFIER_STAKE, "only the cancelling member is refunded");
         require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == VERIFIER_STAKE, "other stake intact");
         require(executor.verifierStake(address(token), ACTION_ID, VERIFIER2_ID) == 0, "cancelled stake cleared");
 
-        vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_ID, VERIFIER_ID);
+        _exitCandidate();
+        _withdrawStake();
         require(token.balanceOf(address(executor)) == 0, "executor emptied after both cancel");
     }
 
@@ -690,106 +819,110 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         );
         _fundTokenFor(VERIFIER, VERIFIER_STAKE * 2);
 
-        _submitApplication();
+        _joinVerifierCandidate();
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), ACTION_2, VERIFIER_ID, "v");
+        executor.joinVerifierCandidate(address(token), ACTION_2, VERIFIER_ID, "v");
         require(executor.requiredVerifierStake(address(token), ACTION_2) == VERIFIER_STAKE * 2, "second action config");
         require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == VERIFIER_STAKE, "action 1 stake");
         require(executor.verifierStake(address(token), ACTION_2, VERIFIER_ID) == VERIFIER_STAKE * 2, "action 2 stake");
         require(token.balanceOf(address(executor)) == VERIFIER_STAKE * 3, "both action stakes held");
 
         vm.prank(VERIFIER);
-        executor.cancelVerifierApplication(address(token), ACTION_2, VERIFIER_ID);
+        executor.exitVerifierCandidate(address(token), ACTION_2, VERIFIER_ID);
+        vm.prank(VERIFIER);
+        executor.withdrawVerifierStake(address(token), ACTION_2, VERIFIER_ID);
         require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == VERIFIER_STAKE, "action 1 intact");
         require(executor.verifierStake(address(token), ACTION_2, VERIFIER_ID) == 0, "action 2 cleared");
         require(token.balanceOf(address(executor)) == VERIFIER_STAKE, "only action 2 refunded");
     }
 
-    function testApplicationVotersKeepOneRowPerVoter() external {
-        _submitApplication();
+    function testVerifierVotersKeepOneRowPerVoter() external {
+        _joinVerifierCandidate();
         _castVotesFrom(MEMBER2_ID, VERIFIER_ID, 30e18);
         _castVotesFrom(PROVIDER_ID, VERIFIER_ID, 20e18);
         _castVotesFrom(MEMBER2_ID, VERIFIER_ID, 10e18);
 
         (uint256[] memory voterIds, uint256[] memory votes, uint256 total) =
-            executor.applicationVoters(address(token), 2, ACTION_ID, 1, 0, 10, false);
+            executor.voterIdsByVerifierId(address(token), 2, ACTION_ID, VERIFIER_ID, 0, 10, false);
         require(total == 2, "one row per voter");
         require(voterIds[0] == MEMBER2_ID && voterIds[1] == PROVIDER_ID, "first-vote order");
         require(votes[0] == 40e18 && votes[1] == 20e18, "repeat votes accumulate on the voter row");
 
-        (uint256 electedId,, uint256 electedVotes) = executor.verifier(address(token), 2, ACTION_ID);
+        (uint256 electedId, uint256 electedVotes,) = executor.verifierElectionByRound(address(token), 2, ACTION_ID);
         require(electedId == VERIFIER_ID && electedVotes == votes[0] + votes[1], "voter totals match election");
 
-        (voterIds, votes, ) = executor.applicationVoters(address(token), 2, ACTION_ID, 1, 0, 10, true);
+        (voterIds, votes, ) = executor.voterIdsByVerifierId(address(token), 2, ACTION_ID, VERIFIER_ID, 0, 10, true);
         require(voterIds[0] == PROVIDER_ID && voterIds[1] == MEMBER2_ID, "reverse is first-vote reverse");
         require(votes[1] == 40e18, "votes follow their voter");
 
-        (voterIds, votes, total) = executor.applicationVoters(address(token), 2, ACTION_ID, 1, 2, 10, false);
+        (voterIds, votes, total) = executor.voterIdsByVerifierId(address(token), 2, ACTION_ID, VERIFIER_ID, 2, 10, false);
         require(voterIds.length == 0 && votes.length == 0 && total == 2, "out of range returns the true total");
 
-        (, , total) = executor.applicationVoters(address(token), 2, ACTION_ID, 1, 0, 0, false);
+        (, , total) = executor.voterIdsByVerifierId(address(token), 2, ACTION_ID, VERIFIER_ID, 0, 0, false);
         require(total == 2, "limit 0 is the count entry");
 
-        (, , total) = executor.applicationVoters(address(token), 2, ACTION_ID, 99, 0, 10, false);
-        require(total == 0, "an unknown application has no roster");
+        (, , total) = executor.voterIdsByVerifierId(address(token), 2, ACTION_ID, 99, 0, 10, false);
+        require(total == 0, "unknown candidate has no voters");
     }
 
-    function testApplicationVotersByVerifierIdFollowTheRound() external {
-        _submitApplication();
+    function testVerifierVotersFollowTheRound() external {
+        _joinVerifierCandidate();
         _castVotesFrom(MEMBER2_ID, VERIFIER_ID, 100e18);
 
         _atPhase(4);
         _castVotesFromAt(PROVIDER_ID, VERIFIER_ID, 60e18, 4);
 
-        (uint256[] memory voterIds, uint256[] memory votes, uint256 total) = executor.applicationVotersByVerifierId(
+        (uint256[] memory voterIds, uint256[] memory votes, uint256 total) = executor.voterIdsByVerifierId(
             address(token), 2, ACTION_ID, VERIFIER_ID, 0, 10, false
         );
         require(total == 1 && voterIds[0] == MEMBER2_ID && votes[0] == 100e18, "round 2 keeps its own voters");
 
-        (voterIds, votes, total) = executor.applicationVotersByVerifierId(
+        (voterIds, votes, total) = executor.voterIdsByVerifierId(
             address(token), 4, ACTION_ID, VERIFIER_ID, 0, 10, false
         );
         require(total == 1 && voterIds[0] == PROVIDER_ID && votes[0] == 60e18, "round 4 keeps only round-4 votes");
 
         _atPhase(7);
+        _exitCandidate();
+        _withdrawStake();
         vm.prank(VERIFIER);
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "round 7");
-        (voterIds, votes, total) = executor.applicationVotersByVerifierId(
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "round 7");
+        (voterIds, votes, total) = executor.voterIdsByVerifierId(
             address(token), 7, ACTION_ID, VERIFIER_ID, 0, 10, false
         );
-        require(total == 0 && voterIds.length == 0 && votes.length == 0, "a fresh application starts empty");
+        require(total == 0 && voterIds.length == 0 && votes.length == 0, "a new vote round starts empty");
 
-        (, , total) = executor.applicationVotersByVerifierId(
+        (, , total) = executor.voterIdsByVerifierId(
             address(token), 4, ACTION_ID, VERIFIER_ID, 0, 10, false
         );
-        require(total == 1, "the round that saw the earlier application keeps its roster");
+        require(total == 1, "the earlier vote round preserves its roster");
 
-        (, , total) = executor.applicationVotersByVerifierId(
+        (, , total) = executor.voterIdsByVerifierId(
             address(token), 2, ACTION_ID, MEMBER1_ID, 0, 10, false
         );
-        require(total == 0, "a member without an application has no roster");
+        require(total == 0, "a member without votes has no voter roster");
     }
 
-    function testApplicationVoterRostersStayPerVerifier() external {
-        _submitApplication();
+    function testVoterRostersStayPerVerifier() external {
+        _joinVerifierCandidate();
         memberNFT.setOwner(VERIFIER2_ID, VERIFIER2);
         stake.setGovPower(address(token), VERIFIER2_ID, 100e18);
         _fundVerifierStakeFor(VERIFIER2);
         vm.prank(VERIFIER2);
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER2_ID, "v2");
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER2_ID, "v2");
 
         _castVotesFrom(MEMBER2_ID, VERIFIER_ID, 70e18);
         _castVotesFrom(MEMBER2_ID, VERIFIER2_ID, 90e18);
         _castVotesFrom(PROVIDER_ID, VERIFIER2_ID, 10e18);
 
         (uint256[] memory voterIds, uint256[] memory votes, uint256 total) =
-            executor.applicationVoters(address(token), 2, ACTION_ID, 1, 0, 10, false);
+            executor.voterIdsByVerifierId(address(token), 2, ACTION_ID, VERIFIER_ID, 0, 10, false);
         require(total == 1 && voterIds[0] == MEMBER2_ID && votes[0] == 70e18, "verifier one keeps its own roster");
 
-        (voterIds, votes, total) = executor.applicationVoters(address(token), 2, ACTION_ID, 2, 0, 10, false);
+        (voterIds, votes, total) = executor.voterIdsByVerifierId(address(token), 2, ACTION_ID, VERIFIER2_ID, 0, 10, false);
         require(total == 2 && votes[0] == 90e18 && votes[1] == 10e18, "verifier two keeps both voters");
 
-        (uint256 electedId,, uint256 electedVotes) = executor.verifier(address(token), 2, ACTION_ID);
+        (uint256 electedId, uint256 electedVotes,) = executor.verifierElectionByRound(address(token), 2, ACTION_ID);
         require(electedId == VERIFIER2_ID && electedVotes == 100e18, "separate vote totals");
     }
 
@@ -806,11 +939,11 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
 }
 
 contract GroupActionVerifyRoundGuardTest is GroupActionExecutorTestBase {
-    function testSubmitApplicationRejectsBeforeTheFirstRound() external {
+    function testCandidateRegistrationRejectsBeforeTheFirstRound() external {
         phase.setCurrentPhase(0);
 
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, 1, 0));
-        executor.submitVerifierApplication(address(token), ACTION_ID, VERIFIER_ID, "v");
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "v");
     }
 }

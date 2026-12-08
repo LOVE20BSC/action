@@ -51,7 +51,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
     }
 
     function testVerifierStakeStaysOutOfActivationLedgers() external {
-        _submitApplication();
+        _joinVerifierCandidate();
         require(executor.requiredVerifierStake(address(token), ACTION_ID) == VERIFIER_STAKE, "stake configured");
 
         _castVerifierVotes();

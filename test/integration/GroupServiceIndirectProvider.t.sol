@@ -176,7 +176,7 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
             abi.encode(GroupServiceCreationParams(address(token), 0, 0.5e18, _ratios(0, PRECISION)))
         );
         vm.prank(member2);
-        group.submitVerifierApplication(address(token), sourceActionId, PROVIDER_ID, "Verifier");
+        group.joinVerifierCandidate(address(token), sourceActionId, PROVIDER_ID, "Verifier");
         _voteOne(GROUP_ID, sourceActionId, 60, abi.encode(PROVIDER_ID));
         _voteOne(GROUP_ID, serviceActionId, 90, "");
         _voteOne(GROUP_ID, indirectOnlyActionId, 50, "");
