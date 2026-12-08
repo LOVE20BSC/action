@@ -32,12 +32,13 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
 
     function setUp() public {
         _setUpProtocol(1, 0);
-        group = new GroupActionExecutor(address(mint));
+        group = _newGroupActionExecutor();
         service = new GroupServiceExecutor(address(group));
         round = phase.currentPhase();
 
         vm.startPrank(member1);
         token.approve(address(group), type(uint256).max);
+        token.approve(address(groupManager), type(uint256).max);
         (targetActor,) = memberNFT.mint("GasTargetActor");
         for (uint256 i; i < EXTRA_COUNT; ++i) {
             (extraActors[i],) = memberNFT.mint(string.concat("GasActor", vm.toString(i)));
@@ -46,6 +47,7 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
         vm.stopPrank();
         vm.prank(member2);
         token.approve(address(group), type(uint256).max);
+        token.approve(address(groupManager), type(uint256).max);
         _createActions();
         vm.roll(block.number + BLOCKS_PER_PHASE);
     }
@@ -123,7 +125,7 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
 
     function _join(uint256 count, bool distinctProviders) private {
         vm.startPrank(member1);
-        group.activateGroup(address(token), sourceAction, OWNER_ID, GroupConfig("Group", 0, 1, 0, 0));
+        groupManager.activateGroup(address(token), sourceAction, OWNER_ID, abi.encode(GroupConfig("Group", 0, 1, 0, 0)));
         group.join(address(token), sourceAction, OWNER_ID, OWNER_ID, OWNER_AMOUNT, 0, new string[](0));
         vm.stopPrank();
         vm.startPrank(member2);

@@ -163,7 +163,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
 
     function _activateBenchmarkAction(uint256 actionId) private {
         vm.prank(GROUP_OWNER);
-        executor.activateGroup(address(token), actionId, GROUP_ID, GroupConfig("benchmark", 0, 1, 0, 0));
+        groupManager.activateGroup(address(token), actionId, GROUP_ID, abi.encode(GroupConfig("benchmark", 0, 1, 0, 0)));
     }
 
     function _establishChain(uint256 chain) private {

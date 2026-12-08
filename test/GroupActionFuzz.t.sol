@@ -231,9 +231,9 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
         vm.expectRevert(expected);
         executor.verificationInfosByRound(address(token), ahead, ACTION_ID, MEMBER1_ID);
         vm.expectRevert(expected);
-        executor.totalActivationStakeByRound(address(token), ahead);
+        groupManager.totalActivationStakeByRound(address(token), ahead);
         vm.expectRevert(expected);
-        executor.activationStakeByGroupIdByRound(address(token), ahead, GROUP_ID);
+        groupManager.activationStakeByGroupIdByRound(address(token), ahead, GROUP_ID);
     }
 
     function _scores(uint256 a) internal pure returns (uint256[] memory out) {

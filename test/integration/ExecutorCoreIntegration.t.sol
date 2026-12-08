@@ -4,6 +4,8 @@ pragma solidity =0.8.37;
 import {Vm} from "@forge-std/Vm.sol";
 
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
+import {GroupManager} from "../../src/GroupManager.sol";
+import {GroupMemberRelation} from "../../src/GroupMemberRelation.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
 import {GroupActionCreationParams, IGroupActionExecutor} from "../../src/interfaces/IGroupActionExecutor.sol";
@@ -51,6 +53,14 @@ abstract contract ExecutorCoreIntegrationFixture {
     MockUniswapV2Router internal router;
     LOVE20Token internal rootToken;
     LOVE20Token internal token;
+    GroupManager internal groupManager;
+    GroupMemberRelation internal groupMemberRelation;
+
+    function _newGroupActionExecutor() internal returns (GroupActionExecutor group) {
+        groupManager = new GroupManager(address(mint));
+        groupMemberRelation = new GroupMemberRelation(address(groupManager));
+        group = new GroupActionExecutor(address(mint), address(groupManager), address(groupMemberRelation));
+    }
 
     address internal owner = address(this);
     address internal distributor = address(0x9001);
@@ -398,7 +408,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
     }
 
     function testGroupActionJoinOpensAfterCreationPhaseThroughCore() external {
-        GroupActionExecutor group = new GroupActionExecutor(address(mint));
+        GroupActionExecutor group = _newGroupActionExecutor();
         uint256 createdRound = phase.currentPhase();
         GroupActionCreationParams memory params = GroupActionCreationParams({
             joinTokenAddress: address(token),
@@ -416,11 +426,12 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
 
         vm.startPrank(member1);
         token.approve(address(group), type(uint256).max);
-        group.activateGroup(
+        token.approve(address(groupManager), type(uint256).max);
+        groupManager.activateGroup(
             address(token),
             sourceActionId,
             1,
-            GroupConfig("Alice group", 0, 1, 0, 0)
+            abi.encode(GroupConfig("Alice group", 0, 1, 0, 0))
         );
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -468,7 +479,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
     }
 
     function testGroupActionCandidateCanResumeVotingThroughCore() external {
-        GroupActionExecutor group = new GroupActionExecutor(address(mint));
+        GroupActionExecutor group = _newGroupActionExecutor();
         uint256 round = phase.currentPhase();
         uint256 candidateStake = 40;
         uint256 actionId = _submitActionProposal(
@@ -520,7 +531,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
     }
 
     function testGroupActionVerificationDefersMintUntilFirstClaim() external {
-        GroupActionExecutor group = new GroupActionExecutor(address(mint));
+        GroupActionExecutor group = _newGroupActionExecutor();
         GroupServiceExecutor service = new GroupServiceExecutor(address(group));
         uint256 round = phase.currentPhase();
 
@@ -552,11 +563,12 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         _advancePhase();
         vm.startPrank(member1);
         token.approve(address(group), type(uint256).max);
-        group.activateGroup(
+        token.approve(address(groupManager), type(uint256).max);
+        groupManager.activateGroup(
             address(token),
             sourceActionId,
             1,
-            GroupConfig("Alice group", 0, 1, 0, 0)
+            abi.encode(GroupConfig("Alice group", 0, 1, 0, 0))
         );
         group.join(
             address(token),
@@ -613,7 +625,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
     }
 
     function testNoVoteLeavesProposalWithoutReward() external {
-        GroupActionExecutor group = new GroupActionExecutor(address(mint));
+        GroupActionExecutor group = _newGroupActionExecutor();
         GroupActionCreationParams memory params = GroupActionCreationParams({
             joinTokenAddress: address(token),
             activationStakeAmount: 0,

@@ -23,7 +23,7 @@ if [ ! -d "$NETWORK_DIR" ]; then
 fi
 
 # Constructor arguments come from addresses.core.params (Mint) and addresses.action.params
-# (GroupActionExecutor) for executor bindings.
+# (GroupManager and GroupMemberRelation bindings).
 for config in network.params addresses.core.params addresses.action.params; do
     if [ ! -f "$NETWORK_DIR/$config" ]; then
         echo "Error: Missing required configuration: $NETWORK_DIR/$config"
@@ -70,7 +70,7 @@ source "$NETWORK_DIR/.account"
 set +a
 : "${ETHERSCAN_API_KEY:?Set ETHERSCAN_API_KEY in .account; source verification has not run.}"
 
-CONTRACT_ADDRESS_FIELDS="LP_EXECUTOR_ADDRESS GROUP_ACTION_EXECUTOR_ADDRESS GROUP_SERVICE_EXECUTOR_ADDRESS"
+CONTRACT_ADDRESS_FIELDS="LP_EXECUTOR_ADDRESS GROUP_MANAGER_ADDRESS GROUP_MEMBER_RELATION_ADDRESS GROUP_ACTION_EXECUTOR_ADDRESS GROUP_SERVICE_EXECUTOR_ADDRESS"
 GROUP_ACTION_LIBRARY_SPECS=(
     "GroupActionJoin src/GroupActionJoin.sol GROUP_ACTION_JOIN_LIBRARY_ADDRESS"
     "GroupActionManager src/GroupActionManager.sol GROUP_ACTION_MANAGER_LIBRARY_ADDRESS"
@@ -124,8 +124,18 @@ if ! LP_EXECUTOR_ARGS=$(cast abi-encode "constructor(address)" \
     echo "Error: Failed to encode LpExecutor constructor arguments"
     exit 1
 fi
-if ! GROUP_ACTION_EXECUTOR_ARGS=$(cast abi-encode "constructor(address)" \
+if ! GROUP_MANAGER_ARGS=$(cast abi-encode "constructor(address)" \
     "$MINT_ADDRESS"); then
+    echo "Error: Failed to encode GroupManager constructor arguments"
+    exit 1
+fi
+if ! GROUP_MEMBER_RELATION_ARGS=$(cast abi-encode "constructor(address)" \
+    "$GROUP_MANAGER_ADDRESS"); then
+    echo "Error: Failed to encode GroupMemberRelation constructor arguments"
+    exit 1
+fi
+if ! GROUP_ACTION_EXECUTOR_ARGS=$(cast abi-encode "constructor(address,address,address)" \
+    "$MINT_ADDRESS" "$GROUP_MANAGER_ADDRESS" "$GROUP_MEMBER_RELATION_ADDRESS"); then
     echo "Error: Failed to encode GroupActionExecutor constructor arguments"
     exit 1
 fi
@@ -145,6 +155,10 @@ verify_contract() {
 
 verify_contract "$LP_EXECUTOR_ADDRESS" "src/LpExecutor.sol:LpExecutor" \
     --constructor-args "$LP_EXECUTOR_ARGS"
+verify_contract "$GROUP_MANAGER_ADDRESS" "src/GroupManager.sol:GroupManager" \
+    --constructor-args "$GROUP_MANAGER_ARGS"
+verify_contract "$GROUP_MEMBER_RELATION_ADDRESS" "src/GroupMemberRelation.sol:GroupMemberRelation" \
+    --constructor-args "$GROUP_MEMBER_RELATION_ARGS"
 verify_contract "$GROUP_ACTION_EXECUTOR_ADDRESS" "src/GroupActionExecutor.sol:GroupActionExecutor" \
     --constructor-args "$GROUP_ACTION_EXECUTOR_ARGS" "${GROUP_ACTION_LIBRARY_ARGS[@]}"
 verify_contract "$GROUP_SERVICE_EXECUTOR_ADDRESS" "src/GroupServiceExecutor.sol:GroupServiceExecutor" \

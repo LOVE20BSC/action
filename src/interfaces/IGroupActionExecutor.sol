@@ -8,6 +8,7 @@ import {IGroupActionManager} from "./IGroupActionManager.sol";
 import {IActionExecutor} from "./IActionExecutor.sol";
 import {IActionParticipationIndexes} from "./IActionParticipationIndexes.sol";
 import {IMemberRewardExecutor} from "./IMemberRewardExecutor.sol";
+import {IGroupManagerExecutor} from "./IGroupManagerExecutor.sol";
 
 struct GroupActionCreationParams {
     address joinTokenAddress;
@@ -78,10 +79,13 @@ interface IGroupActionExecutor is
     IActionExecutor,
     IActionParticipationIndexes,
     IMemberRewardExecutor,
+    IGroupManagerExecutor,
     IGroupActionExecutorEvents,
     IGroupActionExecutorErrors
 {
-    function requiredActivationStake(address tokenAddress, uint256 actionId) external view returns (uint256);
+    function GROUP_MANAGER_ADDRESS() external view returns (address);
+
+    function GROUP_MEMBER_RELATION_ADDRESS() external view returns (address);
 
     function maxJoinAmountRatio(address tokenAddress, uint256 actionId) external view returns (uint256);
 

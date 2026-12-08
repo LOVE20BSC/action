@@ -8,6 +8,9 @@ import {GroupActionRewards} from "./GroupActionRewards.sol";
 import {GroupActionManager} from "./GroupActionManager.sol";
 import {GroupActionJoin} from "./GroupActionJoin.sol";
 import {GroupActionVerify} from "./GroupActionVerify.sol";
+import {IGroupManager} from "./interfaces/IGroupManager.sol";
+import {IGroupManagerExecutorErrors} from "./interfaces/IGroupManagerExecutor.sol";
+import {IGroupMemberRelation} from "./interfaces/IGroupMemberRelation.sol";
 import {ExecutorBase} from "./ExecutorBase.sol";
 import {IGroupActionExecutor, IGroupActionExecutorErrors} from "./interfaces/IGroupActionExecutor.sol";
 import {GroupConfig} from "./interfaces/IGroupActionManager.sol";
@@ -21,9 +24,21 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     uint256 public constant MAX_PROVIDER_LAYERS = PROVIDER_LAYER_LIMIT;
 
     GroupActionStorage.Layout internal _layout;
+    address public immutable override GROUP_MANAGER_ADDRESS;
+    address public immutable GROUP_MEMBER_RELATION_ADDRESS;
 
     // forge-lint: disable-next-item(missing-zero-check)
-    constructor(address mintAddress) ExecutorBase(mintAddress) {}
+    constructor(address mintAddress, address groupManagerAddress, address groupMemberRelationAddress)
+        ExecutorBase(mintAddress)
+    {
+        GROUP_MANAGER_ADDRESS = groupManagerAddress;
+        GROUP_MEMBER_RELATION_ADDRESS = groupMemberRelationAddress;
+    }
+
+    modifier onlyGroupManager() {
+        if (msg.sender != GROUP_MANAGER_ADDRESS) revert IGroupManagerExecutorErrors.NotGroupManager(msg.sender);
+        _;
+    }
 
     function _protocol() internal view returns (GroupActionStorage.Protocol memory protocol) {
         protocol.mintAddress = MINT_ADDRESS;
@@ -31,6 +46,8 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         protocol.memberNFTAddress = MEMBER_NFT_ADDRESS;
         protocol.phaseAddress = PHASE_ADDRESS;
         protocol.voteAddress = VOTE_ADDRESS;
+        protocol.groupManagerAddress = GROUP_MANAGER_ADDRESS;
+        protocol.groupMemberRelationAddress = GROUP_MEMBER_RELATION_ADDRESS;
     }
 
     function joinTokenAddress(
@@ -40,9 +57,35 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return _layout.joinTokenAddressByActionId[tokenAddress][actionId];
     }
 
-    function requiredActivationStake(address tokenAddress, uint256 actionId) external view returns (uint256) {
+    function requiredActivationStake(address tokenAddress, uint256 actionId)
+        external
+        view
+        override
+        returns (uint256)
+    {
         return _layout.requiredActivationStakeByActionId[tokenAddress][actionId];
     }
+
+    function onGroupActivated(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 stakeAmount,
+        uint256 round,
+        bytes calldata data
+    ) external override onlyGroupManager {
+        GroupActionManager.onGroupActivated(
+            _layout, _protocol(), tokenAddress, actionId, groupId, stakeAmount, round, data
+        );
+    }
+
+    function onGroupDeactivated(
+        address,
+        uint256,
+        uint256,
+        uint256,
+        uint256
+    ) external view override onlyGroupManager {}
 
     function maxJoinAmountRatio(address tokenAddress, uint256 actionId) external view returns (uint256) {
         return _layout.maxJoinAmountRatioByActionId[tokenAddress][actionId];
@@ -327,9 +370,8 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     function providerAttribution(
         uint256 groupId,
         uint256 memberId
-    ) external view returns (uint256 providerId, uint256 joinedRound) {
-        GroupActionStorage.ProviderAttribution storage attribution = _layout.providerAttribution[groupId][memberId];
-        return (attribution.providerId, attribution.joinedRound);
+    ) external view returns (uint256 providerId, uint256 joinRound) {
+        return IGroupMemberRelation(GROUP_MEMBER_RELATION_ADDRESS).parentId(groupId, memberId);
     }
 
     function groupIdsWithAttributionByProviderId(
@@ -338,7 +380,9 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
-        return GroupActionJoin.groupIdsWithAttributionByProviderId(_layout, providerId, offset, limit, reverse);
+        return GroupActionJoin.groupIdsWithAttributionByProviderId(
+            _layout, _protocol(), providerId, offset, limit, reverse
+        );
     }
 
     function memberIdsWithAttributionByProviderIdByGroupId(
@@ -352,12 +396,12 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         view
         returns (
             uint256[] memory memberIds,
-            uint256[] memory joinedRounds,
+            uint256[] memory joinRounds,
             uint256 totalCount
         )
     {
         return GroupActionJoin.memberIdsWithAttributionByProviderIdByGroupId(
-            _layout, providerId, groupId, offset, limit, reverse
+            _layout, _protocol(), providerId, groupId, offset, limit, reverse
         );
     }
 
@@ -822,21 +866,6 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function activateGroup(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId,
-        GroupConfig calldata config
-    ) external nonReentrant {
-        GroupActionManager.activateGroup(_layout, _protocol(), tokenAddress, actionId, groupId, config);
-    }
-
-    // forge-lint: disable-next-item(missing-events-access-control)
-    function deactivateGroup(address tokenAddress, uint256 actionId, uint256 groupId) external nonReentrant {
-        GroupActionManager.deactivateGroup(_layout, _protocol(), tokenAddress, actionId, groupId);
-    }
-
-    // forge-lint: disable-next-item(missing-events-access-control)
     function setGroupConfig(
         address tokenAddress,
         uint256 actionId,
@@ -846,21 +875,12 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         GroupActionManager.setGroupConfig(_layout, _protocol(), tokenAddress, actionId, groupId, config);
     }
 
-    function groupState(
+    function groupConfig(
         address tokenAddress,
         uint256 actionId,
         uint256 groupId
-    )
-        external
-        view
-        returns (
-            GroupConfig memory config,
-            bool active,
-            uint256 activatedRound,
-            uint256 deactivatedRound
-        )
-    {
-        return GroupActionManager.groupState(_layout, tokenAddress, actionId, groupId);
+    ) external view returns (GroupConfig memory config) {
+        return GroupActionManager.groupConfig(_layout, tokenAddress, actionId, groupId);
     }
 
     function descriptionByRound(
@@ -872,76 +892,8 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return GroupActionManager.descriptionByRound(_layout, tokenAddress, round, actionId, groupId);
     }
 
-    function activeGroupIds(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
-        return GroupActionManager.activeGroupIds(_layout, tokenAddress, actionId, offset, limit, reverse);
-    }
-
-    function isGroupActive(address tokenAddress, uint256 actionId, uint256 groupId) external view returns (bool) {
-        return GroupActionManager.isGroupActive(_layout, tokenAddress, actionId, groupId);
-    }
-
     function maxJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256) {
         return GroupActionManager.maxJoinAmount(_layout, _protocol(), tokenAddress, actionId);
-    }
-
-    function activationStakeByActionId(address tokenAddress, uint256 actionId) external view returns (uint256) {
-        return _layout.activationStakeByActionId[tokenAddress][actionId];
-    }
-
-    function totalActivationStake(address tokenAddress) external view returns (uint256) {
-        return _layout.totalActivationStake[tokenAddress];
-    }
-
-    function totalActivationStakeByRound(address tokenAddress, uint256 round) external view returns (uint256) {
-        _checkJoinRound(round);
-        return GroupActionManager.totalActivationStakeByRound(_layout, tokenAddress, round);
-    }
-
-    function activationStakeByGroupIdByRound(address tokenAddress, uint256 round, uint256 groupId) external view returns (uint256) {
-        _checkJoinRound(round);
-        return GroupActionManager.activationStakeByGroupIdByRound(_layout, tokenAddress, round, groupId);
-    }
-
-    function activationStakeByGroupId(address tokenAddress, uint256 groupId) external view returns (uint256) {
-        return _layout.activationStakeByGroupId[tokenAddress][groupId];
-    }
-
-    function tokenAddressesByGroupId(
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (address[] memory tokenAddresses, uint256 totalCount) {
-        return GroupActionManager.tokenAddressesByGroupId(_layout, groupId, offset, limit, reverse);
-    }
-
-    function actionIdsByGroupId(
-        address tokenAddress,
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory actionIds, uint256 totalCount) {
-        return GroupActionManager.actionIdsByGroupId(_layout, tokenAddress, groupId, offset, limit, reverse);
-    }
-
-    function actionIdsWithActiveGroups(
-        address tokenAddress,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory actionIds, uint256 totalCount) {
-        return GroupActionManager.actionIdsWithActiveGroups(_layout, tokenAddress, offset, limit, reverse);
-    }
-
-    function hasActiveGroups(address tokenAddress, uint256 memberId) external view returns (bool) {
-        return GroupActionManager.hasActiveGroups(_layout, tokenAddress, memberId);
     }
 
     function joinedAmountByActionId(

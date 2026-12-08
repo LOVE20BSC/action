@@ -2,6 +2,8 @@
 pragma solidity =0.8.37;
 
 import {GroupActionExecutor} from "../src/GroupActionExecutor.sol";
+import {GroupManager} from "../src/GroupManager.sol";
+import {GroupMemberRelation} from "../src/GroupMemberRelation.sol";
 import {IMemberRewardExecutor} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {GroupActionCreationParams} from "../src/interfaces/IGroupActionExecutor.sol";
 import {GroupConfig} from "../src/interfaces/IGroupActionManager.sol";
@@ -66,6 +68,8 @@ abstract contract GroupActionExecutorTestBase {
     address internal constant VERIFIER = address(0x1006);
 
     GroupActionExecutor internal executor;
+    GroupManager internal groupManager;
+    GroupMemberRelation internal groupMemberRelation;
     MockGroupActionPhase internal phase;
     MockGroupActionExecutorStake internal stake;
     MockGroupActionMemberNFT internal memberNFT;
@@ -77,14 +81,23 @@ abstract contract GroupActionExecutorTestBase {
 
     function setUp() public virtual {
         _deployMocks();
-        executor = new GroupActionExecutor(address(mint));
+        _deployActionInfrastructure();
         _configurePhase();
         _createAction(ACTION_ID);
         _fundTokenFor(VERIFIER, VERIFIER_STAKE);
     }
 
+    function _deployActionInfrastructure() internal {
+        groupManager = new GroupManager(address(mint));
+        groupMemberRelation = new GroupMemberRelation(address(groupManager));
+        executor = new GroupActionExecutor(address(mint), address(groupManager), address(groupMemberRelation));
+    }
+
     function _deployFreshExecutor() internal {
-        executor = new GroupActionExecutor(address(mint));
+        groupManager = new GroupManager(address(mint));
+        groupMemberRelation = new GroupMemberRelation(address(groupManager));
+        executor = new GroupActionExecutor(address(mint), address(groupManager), address(groupMemberRelation));
+        submit.setProposalExecutor(address(token), ACTION_ID, address(executor));
         vm.prank(VERIFIER);
         token.approve(address(executor), type(uint256).max);
     }
@@ -179,6 +192,7 @@ abstract contract GroupActionExecutorTestBase {
     }
 
     function _createAction(uint256 actionId) internal {
+        submit.setProposalExecutor(address(token), actionId, address(executor));
         vm.prank(address(submit));
         executor.onProposalCreated(address(token), actionId, _targetData());
     }
@@ -198,6 +212,7 @@ abstract contract GroupActionExecutorTestBase {
     }
 
     function _createActionOn(address tokenAddress, uint256 actionId, bytes memory targetData) internal {
+        submit.setProposalExecutor(tokenAddress, actionId, address(executor));
         vm.prank(address(submit));
         executor.onProposalCreated(tokenAddress, actionId, targetData);
     }
@@ -245,7 +260,7 @@ abstract contract GroupActionExecutorTestBase {
 
     function _activateGroupWith(uint256 groupId, GroupConfig memory config) internal {
         vm.prank(GROUP_OWNER);
-        executor.activateGroup(address(token), ACTION_ID, groupId, config);
+        groupManager.activateGroup(address(token), ACTION_ID, groupId, abi.encode(config));
     }
 
     function _defaultConfig() internal pure returns (GroupConfig memory) {
@@ -254,12 +269,16 @@ abstract contract GroupActionExecutorTestBase {
 
     function _deactivateGroup(uint256 groupId) internal {
         vm.prank(GROUP_OWNER);
-        executor.deactivateGroup(address(token), ACTION_ID, groupId);
+        groupManager.deactivateGroup(address(token), ACTION_ID, groupId);
     }
 
     function _activateGroupOn(address tokenAddress, uint256 actionId, uint256 groupId) internal {
-        vm.prank(GROUP_OWNER);
-        executor.activateGroup(tokenAddress, actionId, groupId, _defaultConfig());
+        submit.setProposalExecutor(tokenAddress, actionId, address(executor));
+        address groupOwner = memberNFT.ownerOf(groupId);
+        vm.prank(groupOwner);
+        MockGroupActionToken(tokenAddress).approve(address(groupManager), type(uint256).max);
+        vm.prank(groupOwner);
+        groupManager.activateGroup(tokenAddress, actionId, groupId, abi.encode(_defaultConfig()));
     }
 
     function _joinOn(address tokenAddress, uint256 actionId, uint256 groupId, uint256 memberId, uint256 amount)
@@ -278,6 +297,8 @@ abstract contract GroupActionExecutorTestBase {
         token.mint(account, amount);
         vm.prank(account);
         token.approve(address(executor), type(uint256).max);
+        vm.prank(account);
+        token.approve(address(groupManager), type(uint256).max);
     }
 
     function _fundJoinTokenFor(address account, uint256 amount) internal {

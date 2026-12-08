@@ -27,6 +27,7 @@ import {RoundHistoryString} from "@libs/RoundHistoryString.sol";
 import {Uint256Set} from "@libs/Uint256Set.sol";
 import {Pagination} from "@libs/Pagination.sol";
 import {IActionExecutorErrors} from "./interfaces/IActionExecutor.sol";
+import {IGroupMemberRelation} from "./interfaces/IGroupMemberRelation.sol";
 
 library GroupActionVerify {
     using GroupActionStorage for GroupActionStorage.Layout;
@@ -38,7 +39,6 @@ library GroupActionVerify {
 
     uint256 private constant VERIFIER_VOTE_DATA_BYTES = 32;
     uint256 private constant MAX_VERIFIER_DUTIES = 3;
-    uint256 private constant PROVIDER_TRACE_PATH_LENGTH = MAX_PROVIDER_LAYERS + 1;
     uint256 private constant PROVIDER_OWN_CACHE_SIZE = 16;
 
     struct RecentDuties {
@@ -54,14 +54,6 @@ library GroupActionVerify {
         uint256 groupId;
         uint256 verifierId;
         uint256 startIndex;
-    }
-
-    struct ProviderTrace {
-        uint256 groupId;
-        uint256 currentProviderId;
-        uint256 verifiedRound;
-        uint256 pathLength;
-        uint256[PROVIDER_TRACE_PATH_LENGTH] path;
     }
 
     struct ProviderOwn {
@@ -592,6 +584,7 @@ library GroupActionVerify {
     }
 
     function _scoreBatch(
+        GroupActionStorage.Protocol memory protocol,
         GroupActionStorage.Layout storage self,
         OriginSubmission memory submission,
         uint256 round,
@@ -607,7 +600,7 @@ library GroupActionVerify {
             submission.startIndex,
             originScores.length
         );
-        uint256 batchTotal = _scoreMembers(self, submission, round, memberIds, originScores);
+        uint256 batchTotal = _scoreMembers(protocol, self, submission, round, memberIds, originScores);
         uint256 groupScore =
             self.finalScoreByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId] + batchTotal;
         self.finalScoreByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId] = groupScore;
@@ -621,6 +614,7 @@ library GroupActionVerify {
     }
 
     function _scoreMembers(
+        GroupActionStorage.Protocol memory protocol,
         GroupActionStorage.Layout storage self,
         OriginSubmission memory submission,
         uint256 round,
@@ -643,13 +637,14 @@ library GroupActionVerify {
             );
             batchTotal += member.weighted;
             if (member.weighted != 0 && batch.traceDepth != 0) {
-                _recordProviderScores(self, submission, batch, scores, member, ownerRemainder);
+                _recordProviderScores(protocol, self, submission, batch, scores, member, ownerRemainder);
             }
         }
         if (batchTotal != 0) _recordOwnerScores(self, submission, batch, scores, ownerRemainder);
     }
 
     function _recordProviderScores(
+        GroupActionStorage.Protocol memory protocol,
         GroupActionStorage.Layout storage self,
         OriginSubmission memory submission,
         BatchScoring memory batch,
@@ -657,17 +652,22 @@ library GroupActionVerify {
         ScoredMember memory member,
         uint256[MAX_PROVIDER_LAYERS] memory ownerRemainder
     ) private {
-        ProviderTrace memory trace;
-        trace.groupId = submission.groupId;
-        // Load-bearing: the member already belongs to the closed join-round snapshot, which fixes the first hop.
-        trace.currentProviderId = self.providerAttribution[trace.groupId][member.memberId].providerId;
-        if (trace.currentProviderId == 0) trace.currentProviderId = trace.groupId;
-        trace.verifiedRound = batch.round;
-        trace.path[0] = member.memberId;
-        trace.pathLength = 1;
+        (uint256[] memory parentIds, uint256[] memory joinRounds, uint256 parentCount) =
+            IGroupMemberRelation(protocol.groupMemberRelationAddress).parentPath(
+                submission.groupId, member.memberId, batch.traceDepth
+            );
+        bool ownerFallback = false;
         for (uint256 layer = 0; layer < batch.traceDepth; ++layer) {
-            uint256 providerId = trace.currentProviderId;
-            if (providerId == trace.groupId) {
+            uint256 providerId = submission.groupId;
+            if (!ownerFallback && layer < parentCount) {
+                if (joinRounds[layer] > batch.round) {
+                    ownerFallback = true;
+                } else {
+                    providerId = parentIds[layer];
+                }
+            }
+
+            if (providerId == submission.groupId) {
                 ownerRemainder[layer] += member.weighted;
             } else {
                 uint256 own = _effectiveProviderOwn(self, submission, batch, providerId);
@@ -677,10 +677,6 @@ library GroupActionVerify {
                     _recordPositiveProvider(self, submission, batch.round, scores, providerId);
                 }
                 ownerRemainder[layer] += member.weighted - providerScore;
-            }
-            if (layer + 1 < batch.traceDepth && providerId != trace.groupId) {
-                trace.path[trace.pathLength++] = providerId;
-                trace.currentProviderId = _nextProviderId(self, trace);
             }
         }
     }
@@ -753,35 +749,6 @@ library GroupActionVerify {
         self.providerIdsByGroupIdByActionId[submission.tokenAddress][round][submission.actionId][submission.groupId]
             .push(providerId);
         if (providerId != submission.groupId) _recordProviderRewardSource(self, submission, round, providerId);
-    }
-
-    function _nextProviderId(
-        GroupActionStorage.Layout storage self,
-        ProviderTrace memory trace
-    ) private view returns (uint256) {
-        GroupActionStorage.ProviderAttribution storage currentAttribution =
-            self.providerAttribution[trace.groupId][trace.currentProviderId];
-        uint256 upstreamId = currentAttribution.providerId;
-        // Load-bearing: joins record `currentJoinRound = phase - 1` and scores are only submitted at
-        // `phase - 2` (`GroupActionRoundAxis`), while `Phase` appends future segments and never moves a
-        // past boundary — so the verified round's join window is closed, and an edge formed afterwards
-        // carries a strictly later round.
-        if (upstreamId == 0 || currentAttribution.joinedRound > trace.verifiedRound) {
-            return trace.groupId;
-        }
-        if (_containsProvider(trace.path, trace.pathLength, upstreamId)) return trace.groupId;
-        return upstreamId;
-    }
-
-    function _containsProvider(
-        uint256[PROVIDER_TRACE_PATH_LENGTH] memory providerPath,
-        uint256 providerPathLength,
-        uint256 providerId
-    ) private pure returns (bool) {
-        for (uint256 i = 0; i < providerPathLength; ++i) {
-            if (providerPath[i] == providerId) return true;
-        }
-        return false;
     }
 
     function _recordProviderRewardSource(
@@ -933,7 +900,7 @@ library GroupActionVerify {
                 );
             }
 
-            groupVerified = _scoreBatch(self, submission, round, memberCount, originScores);
+            groupVerified = _scoreBatch(protocol, self, submission, round, memberCount, originScores);
         }
 
         if (groupVerified && self.roundVerified[submission.tokenAddress][submission.actionId][round]) {

@@ -18,6 +18,8 @@ import {RoundHistoryUint256} from "@libs/RoundHistoryUint256.sol";
 import {RoundHistoryUint256Set} from "@libs/RoundHistoryUint256Set.sol";
 import {Uint256Set} from "@libs/Uint256Set.sol";
 import {RoundHistoryString} from "@libs/RoundHistoryString.sol";
+import {IGroupMemberRelation} from "./interfaces/IGroupMemberRelation.sol";
+import {IGroupManager, IGroupManagerErrors} from "./interfaces/IGroupManager.sol";
 
 library GroupActionJoin {
     using AddressSet for AddressSet.Storage;
@@ -99,14 +101,14 @@ library GroupActionJoin {
         _applyVerificationInfos(self, tokenAddress, round, actionId, memberId, verificationValues, joinedGroupId == 0);
         _increaseAmount(self, tokenAddress, round, actionId, groupId, memberId, amount, providerId);
 
-        // Load-bearing: the raw first hop is permanent across actions and tokens, and is zero until the first join.
-        GroupActionStorage.ProviderAttribution storage attribution = self.providerAttribution[groupId][memberId];
-        if (attribution.providerId == 0) {
-            attribution.providerId = providerId == 0 ? groupId : providerId;
-            attribution.joinedRound = round;
-            // Load-bearing: mirrors a write-once record, so the reverse index only ever grows — no exit,
-            // withdrawal or re-join removes an entry, and its order stays insertion order.
-            _indexAttribution(self, groupId, memberId);
+        // The shared relation is written only after the complete join transition succeeds.
+        if (
+            memberId != groupId
+                && !IGroupMemberRelation(protocol.groupMemberRelationAddress).hasRelation(groupId, memberId)
+        ) {
+            IGroupMemberRelation(protocol.groupMemberRelationAddress).setParent(
+                tokenAddress, actionId, groupId, memberId, providerId == 0 ? groupId : providerId
+            );
         }
 
         if (providerId == 0) {
@@ -419,8 +421,8 @@ library GroupActionJoin {
             revert IGroupActionJoinErrors.ZeroGroupId();
         }
         GroupActionManager.groupOwnerOrRevert(protocol, groupId);
-        if (!self.groupState[tokenAddress][actionId][groupId].active) {
-            revert IGroupActionManagerErrors.GroupNotActive(groupId);
+        if (!IGroupManager(protocol.groupManagerAddress).isGroupActive(tokenAddress, actionId, groupId)) {
+            revert IGroupManagerErrors.GroupNotActive(groupId);
         }
         if (memberIds.length != amounts.length) {
             revert IGroupActionJoinErrors.QuotaArrayLengthMismatch(memberIds.length, amounts.length);
@@ -445,9 +447,10 @@ library GroupActionJoin {
 
             // Load-bearing: before a recipient can establish its first hop, a non-owner Provider
             // must already have a permanent hop in this group. This orders every edge's endpoints.
+            IGroupMemberRelation relation = IGroupMemberRelation(protocol.groupMemberRelationAddress);
             if (
-                providerId != groupId && self.providerAttribution[groupId][memberId].providerId == 0
-                    && self.providerAttribution[groupId][providerId].providerId == 0
+                providerId != groupId && !relation.hasRelation(groupId, memberId)
+                    && !relation.hasRelation(groupId, providerId)
             ) {
                 revert IGroupActionJoinErrors.ProviderNotInGroup(groupId, providerId, actionId);
             }
@@ -645,17 +648,21 @@ library GroupActionJoin {
     }
 
     function groupIdsWithAttributionByProviderId(
-        GroupActionStorage.Layout storage self,
+        GroupActionStorage.Layout storage,
+        GroupActionStorage.Protocol memory protocol,
         uint256 providerId,
         uint256 offset,
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
-        return self.attributedGroupIdsByProviderId[providerId].values(offset, limit, reverse);
+        return IGroupMemberRelation(protocol.groupMemberRelationAddress).groupIdsWithChildrenByParentId(
+            providerId, offset, limit, reverse
+        );
     }
 
     function memberIdsWithAttributionByProviderIdByGroupId(
-        GroupActionStorage.Layout storage self,
+        GroupActionStorage.Layout storage,
+        GroupActionStorage.Protocol memory protocol,
         uint256 providerId,
         uint256 groupId,
         uint256 offset,
@@ -666,16 +673,13 @@ library GroupActionJoin {
         view
         returns (
             uint256[] memory memberIds,
-            uint256[] memory joinedRounds,
+            uint256[] memory joinRounds,
             uint256 totalCount
         )
     {
-        (memberIds, totalCount) =
-            self.attributedMemberIdsByProviderIdByGroupId[providerId][groupId].values(offset, limit, reverse);
-        joinedRounds = new uint256[](memberIds.length);
-        for (uint256 i = 0; i < memberIds.length; i++) {
-            joinedRounds[i] = self.providerAttribution[groupId][memberIds[i]].joinedRound;
-        }
+        return IGroupMemberRelation(protocol.groupMemberRelationAddress).memberIdsByParentId(
+            providerId, groupId, offset, limit, reverse
+        );
     }
 
     // Invested amounts are tracked without a group, while grants are per group: a member who
@@ -827,8 +831,8 @@ library GroupActionJoin {
         bool isFirstJoin
     ) internal view {
         GroupActionStorage.GroupState storage group = self.groupState[tokenAddress][actionId][groupId];
-        if (!group.active) {
-            revert IGroupActionManagerErrors.GroupNotActive(groupId);
+        if (!IGroupManager(protocol.groupManagerAddress).isGroupActive(tokenAddress, actionId, groupId)) {
+            revert IGroupManagerErrors.GroupNotActive(groupId);
         }
 
         uint256 newTotal = self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue()
@@ -1113,14 +1117,4 @@ library GroupActionJoin {
         }
     }
 
-    function _indexAttribution(
-        GroupActionStorage.Layout storage self,
-        uint256 groupId,
-        uint256 memberId
-    ) private {
-        uint256 providerId = self.providerAttribution[groupId][memberId].providerId;
-        if (self.attributedMemberIdsByProviderIdByGroupId[providerId][groupId].add(memberId)) {
-            self.attributedGroupIdsByProviderId[providerId].add(groupId);
-        }
-    }
 }

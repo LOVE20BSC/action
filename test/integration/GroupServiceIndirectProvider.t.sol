@@ -3,6 +3,8 @@ pragma solidity =0.8.37;
 
 import {ExecutorCoreIntegrationFixture} from "./ExecutorCoreIntegration.t.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
+import {GroupManager} from "../../src/GroupManager.sol";
+import {GroupMemberRelation} from "../../src/GroupMemberRelation.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
@@ -37,7 +39,10 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
 
     function setUp() public {
         _setUpProtocol(1, 0);
-        group = new GroupActionExecutor(address(mint));
+        groupManager = new GroupManager(address(mint));
+        group = new GroupActionExecutor(
+            address(mint), address(groupManager), address(new GroupMemberRelation(address(groupManager)))
+        );
         service = new GroupServiceExecutor(address(group));
         round = phase.currentPhase();
         vm.startPrank(member1);
@@ -45,6 +50,7 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
         stake.stakeLiquidity(address(token), 100, 100, PROMISED_WAITING_PHASES, upstreamId, type(uint256).max);
         (actorId,) = memberNFT.mint("Actor");
         token.approve(address(group), type(uint256).max);
+        token.approve(address(groupManager), type(uint256).max);
         vm.stopPrank();
         vm.prank(member2);
         token.approve(address(group), type(uint256).max);
@@ -184,7 +190,7 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
 
     function _joinSource() private {
         vm.prank(member1);
-        group.activateGroup(address(token), sourceActionId, GROUP_ID, GroupConfig("Group", 0, 1, 0, 0));
+        groupManager.activateGroup(address(token), sourceActionId, GROUP_ID, abi.encode(GroupConfig("Group", 0, 1, 0, 0)));
         _join(upstreamId, 5, 0);
         vm.prank(member1);
         group.addProviderQuota(address(token), sourceActionId, GROUP_ID, upstreamId, _single(PROVIDER_ID), _single(2));

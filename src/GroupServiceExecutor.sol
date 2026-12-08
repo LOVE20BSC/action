@@ -16,6 +16,7 @@ import {
 } from "./interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
 import {IGroupActionExecutor} from "./interfaces/IGroupActionExecutor.sol";
+import {IGroupManager} from "./interfaces/IGroupManager.sol";
 import {ILaunch} from "@core/interfaces/ILaunch.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
 import {IStake} from "@core/interfaces/IStake.sol";
@@ -31,6 +32,7 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
     GroupServiceStorage.Layout internal _layout;
 
     address public immutable GROUP_ACTION_EXECUTOR_ADDRESS;
+    address public immutable GROUP_MANAGER_ADDRESS;
     address public immutable override LAUNCH_ADDRESS;
 
     modifier onlyGroupOwner(uint256 groupId) {
@@ -50,6 +52,7 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
     {
         GROUP_ACTION_EXECUTOR_ADDRESS = groupActionExecutorAddress;
         LAUNCH_ADDRESS = IStake(STAKE_ADDRESS).LAUNCH_ADDRESS();
+        GROUP_MANAGER_ADDRESS = IGroupActionExecutor(groupActionExecutorAddress).GROUP_MANAGER_ADDRESS();
     }
 
     function _protocol() internal view returns (GroupServiceStorage.Protocol memory protocol) {
@@ -347,7 +350,8 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         _checkJoinRound(round);
         address sourceTokenAddress = _layout.actionTokenAddressByActionId[tokenAddress][actionId];
         IGroupActionExecutor source = IGroupActionExecutor(GROUP_ACTION_EXECUTOR_ADDRESS);
-        return source.totalActivationStakeByRound(sourceTokenAddress, round)
+        IGroupManager manager = IGroupManager(GROUP_MANAGER_ADDRESS);
+        return manager.totalActivationStakeByRound(sourceTokenAddress, round)
             + source.totalVerifierStakeByRound(sourceTokenAddress, round);
     }
 
@@ -360,7 +364,8 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         _checkJoinRound(round);
         address sourceTokenAddress = _layout.actionTokenAddressByActionId[tokenAddress][actionId];
         IGroupActionExecutor source = IGroupActionExecutor(GROUP_ACTION_EXECUTOR_ADDRESS);
-        return source.activationStakeByGroupIdByRound(sourceTokenAddress, round, memberId)
+        IGroupManager manager = IGroupManager(GROUP_MANAGER_ADDRESS);
+        return manager.activationStakeByGroupIdByRound(sourceTokenAddress, round, memberId)
             + source.totalVerifierStakeByRoundByVerifierId(sourceTokenAddress, round, memberId);
     }
 

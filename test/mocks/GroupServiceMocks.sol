@@ -134,6 +134,7 @@ contract MockGroupServiceGroupActionExecutor {
     }
 
     address public MINT_ADDRESS;
+    address private _groupManagerAddress;
 
     // tokenAddress => memberId => the member owns an active group
     mapping(address => mapping(uint256 => bool)) internal _activeGroups;
@@ -167,6 +168,10 @@ contract MockGroupServiceGroupActionExecutor {
 
     function setMintAddress(address mintAddress) external {
         MINT_ADDRESS = mintAddress;
+    }
+
+    function setGroupManagerAddress(address groupManagerAddress) external {
+        _groupManagerAddress = groupManagerAddress;
     }
 
     function setJoinTokenAddress(address tokenAddress, uint256 actionId, address joinTokenAddressValue) external {
@@ -484,6 +489,10 @@ contract MockGroupServiceGroupActionExecutor {
 
     function totalActivationStakeByRound(address tokenAddress, uint256 round) external view returns (uint256) {
         return _totalStaked[tokenAddress][round];
+    }
+
+    function GROUP_MANAGER_ADDRESS() external view returns (address) {
+        return _groupManagerAddress;
     }
 
     function activationStakeByGroupIdByRound(address tokenAddress, uint256 round, uint256 groupId) external view returns (uint256) {

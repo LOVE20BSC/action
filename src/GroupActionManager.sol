@@ -5,31 +5,26 @@ import {MAX_PROVIDER_LAYERS} from "./ProviderIncentives.sol";
 import {GroupActionStorage} from "./GroupActionStorage.sol";
 import {ActionRoundAxis} from "./ActionRoundAxis.sol";
 import {MemberOwner} from "./MemberOwner.sol";
-import {AddressSet} from "@libs/AddressSet.sol";
-import {RoundHistoryUint256} from "@libs/RoundHistoryUint256.sol";
 import {RoundHistoryString} from "@libs/RoundHistoryString.sol";
-import {Uint256Set} from "@libs/Uint256Set.sol";
 import {
     GroupActionCreationParams,
     IGroupActionExecutorErrors,
     IGroupActionExecutorEvents
 } from "./interfaces/IGroupActionExecutor.sol";
 import {GroupConfig, IGroupActionManagerEvents, IGroupActionManagerErrors} from "./interfaces/IGroupActionManager.sol";
+import {IGroupManagerErrors} from "./interfaces/IGroupManager.sol";
 import {IStake} from "@core/interfaces/IStake.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
 import {IVote} from "@core/interfaces/IVote.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IActionExecutorErrors} from "./interfaces/IActionExecutor.sol";
+import {IGroupManager} from "./interfaces/IGroupManager.sol";
+import {IGroupManagerExecutorErrors} from "./interfaces/IGroupManagerExecutor.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 library GroupActionManager {
-    using RoundHistoryUint256 for RoundHistoryUint256.History;
-    using AddressSet for AddressSet.Storage;
     using GroupActionStorage for GroupActionStorage.Layout;
     using RoundHistoryString for RoundHistoryString.History;
-    using SafeERC20 for IERC20;
-    using Uint256Set for Uint256Set.Storage;
 
     modifier onlyGroupOwner(
         GroupActionStorage.Layout storage self,
@@ -37,7 +32,7 @@ library GroupActionManager {
         uint256 groupId
     ) {
         if (groupOwnerOrRevert(protocol, groupId) != msg.sender) {
-            revert IGroupActionManagerErrors.NotGroupOwner(groupId);
+            revert IGroupManagerErrors.NotGroupOwner(groupId);
         }
         _;
     }
@@ -48,7 +43,7 @@ library GroupActionManager {
     ) internal view returns (address) {
         address owner = MemberOwner.ownerOrZero(protocol.memberNFTAddress, groupId);
         if (owner == address(0)) {
-            revert IGroupActionManagerErrors.GroupNotExist(groupId);
+            revert IGroupManagerErrors.GroupNotExist(groupId);
         }
         return owner;
     }
@@ -107,98 +102,38 @@ library GroupActionManager {
         _emitGroupActionCreated(self, tokenAddress, actionId);
     }
 
-    // forge-lint: disable-next-item(missing-events-access-control)
-    function activateGroup(
+    function onGroupActivated(
         GroupActionStorage.Layout storage self,
         GroupActionStorage.Protocol memory protocol,
         address tokenAddress,
         uint256 actionId,
         uint256 groupId,
-        GroupConfig calldata config
-    ) external onlyGroupOwner(self, protocol, groupId) {
+        uint256 stakeAmount,
+        uint256 round,
+        bytes calldata data
+    ) external {
+        GroupConfig memory config = abi.decode(data, (GroupConfig));
         _checkGroupConfig(config);
 
         if (self.createdRoundByActionId[tokenAddress][actionId] == 0) {
-            revert IActionExecutorErrors.ActionNotCreated(tokenAddress, actionId);
+            revert IGroupManagerExecutorErrors.GroupNotCreated(tokenAddress, actionId);
         }
 
-        GroupActionStorage.GroupState storage group = self.groupState[tokenAddress][actionId][groupId];
-        if (group.active) {
-            revert IGroupActionManagerErrors.GroupAlreadyActivated(groupId);
-        }
-
-        uint256 round = IPhase(protocol.phaseAddress).currentPhase();
         _checkActivationMinGovRatio(self, protocol, tokenAddress, actionId, groupId);
 
-        group.config = config;
-        group.active = true;
-        group.activatedRound = round;
-        group.deactivatedRound = 0;
+        self.groupState[tokenAddress][actionId][groupId].config = config;
         self.descriptionHistoryByGroupId[tokenAddress][actionId][groupId].record(round, config.description);
-
-        uint256 stakeAmount = self.requiredActivationStakeByActionId[tokenAddress][actionId];
-        self.activeGroupIdsByActionId[tokenAddress][actionId].add(groupId);
-        self.activationStakeByActionId[tokenAddress][actionId] += stakeAmount;
-        self.totalActivationStake[tokenAddress] += stakeAmount;
-        self.activationStakeByGroupId[tokenAddress][groupId] += stakeAmount;
-        _recordActivationStake(self, tokenAddress, round, groupId);
-        self.tokenAddressesByGroupId[groupId].add(tokenAddress);
-        self.actionIdsByGroupId[tokenAddress][groupId].add(actionId);
-        self.activeActionIds[tokenAddress].add(actionId);
-
-        if (stakeAmount != 0) {
-            IERC20(tokenAddress).safeTransferFrom(msg.sender, address(this), stakeAmount);
-        }
-
-        _emitGroupActivated(tokenAddress, round, actionId, groupId, stakeAmount, config);
-    }
-
-    // forge-lint: disable-next-item(missing-events-access-control)
-    function deactivateGroup(
-        GroupActionStorage.Layout storage self,
-        GroupActionStorage.Protocol memory protocol,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId
-    ) external onlyGroupOwner(self, protocol, groupId) {
-        GroupActionStorage.GroupState storage group = self.groupState[tokenAddress][actionId][groupId];
-        if (!group.active) {
-            revert IGroupActionManagerErrors.GroupNotActive(groupId);
-        }
-
-        uint256 round = IPhase(protocol.phaseAddress).currentPhase();
-        if (round == group.activatedRound) {
-            revert IGroupActionManagerErrors.DeactivationLockedInActivatedRound(groupId, round);
-        }
-
-        uint256 stakeAmount = self.requiredActivationStakeByActionId[tokenAddress][actionId];
-
-        group.active = false;
-        group.deactivatedRound = round;
-
-        self.activeGroupIdsByActionId[tokenAddress][actionId].remove(groupId);
-        self.activationStakeByActionId[tokenAddress][actionId] -= stakeAmount;
-        self.totalActivationStake[tokenAddress] -= stakeAmount;
-        self.activationStakeByGroupId[tokenAddress][groupId] -= stakeAmount;
-        _recordActivationStake(self, tokenAddress, round, groupId);
-        self.actionIdsByGroupId[tokenAddress][groupId].remove(actionId);
-        if (self.actionIdsByGroupId[tokenAddress][groupId].count() == 0) {
-            self.tokenAddressesByGroupId[groupId].remove(tokenAddress);
-        }
-        if (self.activeGroupIdsByActionId[tokenAddress][actionId].count() == 0) {
-            self.activeActionIds[tokenAddress].remove(actionId);
-        }
-
-        if (stakeAmount != 0) {
-            IERC20(tokenAddress).safeTransfer(msg.sender, stakeAmount);
-        }
-
-        emit IGroupActionManagerEvents.GroupDeactivated({
+        emit IGroupActionManagerEvents.GroupActivated({
             tokenAddress: tokenAddress,
             actionId: actionId,
             round: round,
             groupId: groupId,
-            stakeAmount: stakeAmount
+            stakeAmount: stakeAmount,
+            maxCapacity: config.maxCapacity,
+            minJoinAmount: config.minJoinAmount,
+            maxJoinAmount: config.maxJoinAmount,
+            maxAccounts: config.maxAccounts,
+            description: config.description
         });
     }
 
@@ -213,8 +148,8 @@ library GroupActionManager {
         _checkGroupConfig(config);
 
         GroupActionStorage.GroupState storage group = self.groupState[tokenAddress][actionId][groupId];
-        if (!group.active) {
-            revert IGroupActionManagerErrors.GroupNotActive(groupId);
+        if (!IGroupManager(protocol.groupManagerAddress).isGroupActive(tokenAddress, actionId, groupId)) {
+            revert IGroupManagerErrors.GroupNotActive(groupId);
         }
 
         GroupConfig memory previousConfig = group.config;
@@ -226,23 +161,13 @@ library GroupActionManager {
         _emitGroupConfigChanged(tokenAddress, round, actionId, groupId, previousConfig, config);
     }
 
-    function groupState(
+    function groupConfig(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
         uint256 actionId,
         uint256 groupId
-    )
-        external
-        view
-        returns (
-            GroupConfig memory config,
-            bool active,
-            uint256 activatedRound,
-            uint256 deactivatedRound
-        )
-    {
-        GroupActionStorage.GroupState storage group = self.groupState[tokenAddress][actionId][groupId];
-        return (group.config, group.active, group.activatedRound, group.deactivatedRound);
+    ) external view returns (GroupConfig memory config) {
+        return self.groupState[tokenAddress][actionId][groupId].config;
     }
 
     function descriptionByRound(
@@ -255,26 +180,6 @@ library GroupActionManager {
         return self.descriptionHistoryByGroupId[tokenAddress][actionId][groupId].value(round);
     }
 
-    function activeGroupIds(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
-        return self.activeGroupIdsByActionId[tokenAddress][actionId].values(offset, limit, reverse);
-    }
-
-    function isGroupActive(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId
-    ) internal view returns (bool) {
-        return self.groupState[tokenAddress][actionId][groupId].active;
-    }
-
     function maxJoinAmount(
         GroupActionStorage.Layout storage self,
         GroupActionStorage.Protocol memory protocol,
@@ -282,62 +187,6 @@ library GroupActionManager {
         uint256 actionId
     ) external view returns (uint256) {
         return _maxJoinAmount(self, protocol, tokenAddress, actionId);
-    }
-
-    function totalActivationStakeByRound(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round
-    ) external view returns (uint256) {
-        return self.totalActivationStakeHistory[tokenAddress].value(round);
-    }
-
-    function activationStakeByGroupIdByRound(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 groupId
-    ) external view returns (uint256) {
-        return self.activationStakeHistoryByGroupId[tokenAddress][groupId].value(round);
-    }
-
-    function tokenAddressesByGroupId(
-        GroupActionStorage.Layout storage self,
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (address[] memory tokenAddresses, uint256 totalCount) {
-        return self.tokenAddressesByGroupId[groupId].values(offset, limit, reverse);
-    }
-
-    function actionIdsByGroupId(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory actionIds, uint256 totalCount) {
-        return self.actionIdsByGroupId[tokenAddress][groupId].values(offset, limit, reverse);
-    }
-
-    function actionIdsWithActiveGroups(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory actionIds, uint256 totalCount) {
-        return self.activeActionIds[tokenAddress].values(offset, limit, reverse);
-    }
-
-    function hasActiveGroups(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 memberId
-    ) internal view returns (bool) {
-        return self.actionIdsByGroupId[tokenAddress][memberId].count() != 0;
     }
 
     function _checkVerificationInfo(
@@ -411,7 +260,7 @@ library GroupActionManager {
         return Math.mulDiv(baseAmount, actionVoteAmount, totalVoteAmount);
     }
 
-    function _checkGroupConfig(GroupConfig calldata config) internal pure {
+    function _checkGroupConfig(GroupConfig memory config) internal pure {
         if (config.minJoinAmount == 0) {
             revert IGroupActionManagerErrors.ZeroMinJoinAmount();
         }
@@ -498,38 +347,4 @@ library GroupActionManager {
         });
     }
 
-    function _recordActivationStake(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 phase,
-        uint256 groupId
-    ) private {
-        uint256 joinRound = ActionRoundAxis.joinRoundAtPhase(phase);
-        self.totalActivationStakeHistory[tokenAddress].record(joinRound, self.totalActivationStake[tokenAddress]);
-        self.activationStakeHistoryByGroupId[tokenAddress][groupId].record(
-            joinRound, self.activationStakeByGroupId[tokenAddress][groupId]
-        );
-    }
-
-    function _emitGroupActivated(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 groupId,
-        uint256 stakeAmount,
-        GroupConfig calldata config
-    ) private {
-        emit IGroupActionManagerEvents.GroupActivated({
-            tokenAddress: tokenAddress,
-            actionId: actionId,
-            round: round,
-            groupId: groupId,
-            stakeAmount: stakeAmount,
-            maxCapacity: config.maxCapacity,
-            minJoinAmount: config.minJoinAmount,
-            maxJoinAmount: config.maxJoinAmount,
-            maxAccounts: config.maxAccounts,
-            description: config.description
-        });
-    }
 }

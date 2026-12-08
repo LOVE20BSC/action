@@ -6,15 +6,23 @@ import {console2} from "@forge-std/console2.sol";
 import {LpExecutor} from "../../src/LpExecutor.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
+import {GroupManager} from "../../src/GroupManager.sol";
+import {GroupMemberRelation} from "../../src/GroupMemberRelation.sol";
 import {ILaunch} from "@core/interfaces/ILaunch.sol";
 import {IMint} from "@core/interfaces/IMint.sol";
 import {IStake} from "@core/interfaces/IStake.sol";
 import {ISubmit} from "@core/interfaces/ISubmit.sol";
 import {IVote} from "@core/interfaces/IVote.sol";
+import {IDeployActionErrors} from "../../src/interfaces/IDeployActionErrors.sol";
+import {IGroupActionExecutor} from "../../src/interfaces/IGroupActionExecutor.sol";
+import {IGroupManager} from "../../src/interfaces/IGroupManager.sol";
+import {IGroupMemberRelation} from "../../src/interfaces/IGroupMemberRelation.sol";
 
 contract DeployAction is Script {
     struct DeploymentAddresses {
         address lpExecutor;
+        address groupManager;
+        address groupMemberRelation;
         address groupActionExecutor;
         address groupServiceExecutor;
     }
@@ -27,6 +35,12 @@ contract DeployAction is Script {
         address expectedPhase;
         address expectedVote;
         address expectedSubmit;
+    }
+
+    function _validateBinding(bytes4 getter, address expected, address actual) internal pure {
+        if (actual != expected) {
+            revert IDeployActionErrors.DeploymentBindingMismatch(getter, expected, actual);
+        }
     }
 
     function run() external returns (DeploymentAddresses memory addrs) {
@@ -119,7 +133,15 @@ contract DeployAction is Script {
         addrs.lpExecutor = address(new LpExecutor(mint));
         console2.log("LpExecutor deployed at:", addrs.lpExecutor);
 
-        addrs.groupActionExecutor = address(new GroupActionExecutor(mint));
+        addrs.groupManager = address(new GroupManager(mint));
+        console2.log("GroupManager deployed at:", addrs.groupManager);
+
+        addrs.groupMemberRelation = address(new GroupMemberRelation(addrs.groupManager));
+        console2.log("GroupMemberRelation deployed at:", addrs.groupMemberRelation);
+
+        addrs.groupActionExecutor = address(
+            new GroupActionExecutor(mint, addrs.groupManager, addrs.groupMemberRelation)
+        );
         console2.log("GroupActionExecutor deployed at:", addrs.groupActionExecutor);
 
         addrs.groupServiceExecutor = address(new GroupServiceExecutor(addrs.groupActionExecutor));
@@ -141,6 +163,12 @@ contract DeployAction is Script {
         require(lpExecutor.PHASE_ADDRESS() == mint.PHASE_ADDRESS(), "LpExecutor phase mismatch");
 
         GroupActionExecutor groupActionExecutor = GroupActionExecutor(addrs.groupActionExecutor);
+        address actual = groupActionExecutor.GROUP_MANAGER_ADDRESS();
+        _validateBinding(IGroupActionExecutor.GROUP_MANAGER_ADDRESS.selector, addrs.groupManager, actual);
+        actual = groupActionExecutor.GROUP_MEMBER_RELATION_ADDRESS();
+        _validateBinding(
+            IGroupActionExecutor.GROUP_MEMBER_RELATION_ADDRESS.selector, addrs.groupMemberRelation, actual
+        );
         require(groupActionExecutor.MINT_ADDRESS() == mintAddress, "GroupActionExecutor mint mismatch");
         require(groupActionExecutor.SUBMIT_ADDRESS() == mint.SUBMIT_ADDRESS(), "GroupActionExecutor submit mismatch");
         require(groupActionExecutor.VOTE_ADDRESS() == mint.VOTE_ADDRESS(), "GroupActionExecutor vote mismatch");
@@ -150,6 +178,23 @@ contract DeployAction is Script {
             "GroupActionExecutor member NFT mismatch"
         );
         require(groupActionExecutor.PHASE_ADDRESS() == mint.PHASE_ADDRESS(), "GroupActionExecutor phase mismatch");
+
+        GroupManager groupManager = GroupManager(addrs.groupManager);
+        actual = groupManager.SUBMIT_ADDRESS();
+        _validateBinding(IGroupManager.SUBMIT_ADDRESS.selector, mint.SUBMIT_ADDRESS(), actual);
+        actual = groupManager.MEMBER_NFT_ADDRESS();
+        _validateBinding(IMint.MEMBER_NFT_ADDRESS.selector, mint.MEMBER_NFT_ADDRESS(), actual);
+        actual = groupManager.PHASE_ADDRESS();
+        _validateBinding(IMint.PHASE_ADDRESS.selector, mint.PHASE_ADDRESS(), actual);
+
+        GroupMemberRelation groupMemberRelation = GroupMemberRelation(addrs.groupMemberRelation);
+        actual = groupMemberRelation.GROUP_MANAGER_ADDRESS();
+        _validateBinding(IGroupMemberRelation.GROUP_MANAGER_ADDRESS.selector, addrs.groupManager, actual);
+        actual = groupMemberRelation.MEMBER_NFT_ADDRESS();
+        _validateBinding(IMint.MEMBER_NFT_ADDRESS.selector, mint.MEMBER_NFT_ADDRESS(), actual);
+        actual = groupMemberRelation.PHASE_ADDRESS();
+        _validateBinding(IMint.PHASE_ADDRESS.selector, mint.PHASE_ADDRESS(), actual);
+
         GroupServiceExecutor groupServiceExecutor = GroupServiceExecutor(addrs.groupServiceExecutor);
         require(groupServiceExecutor.MINT_ADDRESS() == mintAddress, "GroupServiceExecutor mint mismatch");
         require(groupServiceExecutor.SUBMIT_ADDRESS() == mint.SUBMIT_ADDRESS(), "GroupServiceExecutor submit mismatch");
@@ -169,6 +214,8 @@ contract DeployAction is Script {
     function _logDeploymentSummary(DeploymentAddresses memory addrs) private pure {
         console2.log("\n=== Deployment Summary ===");
         console2.log("LP_EXECUTOR_ADDRESS=", addrs.lpExecutor);
+        console2.log("GROUP_MANAGER_ADDRESS=", addrs.groupManager);
+        console2.log("GROUP_MEMBER_RELATION_ADDRESS=", addrs.groupMemberRelation);
         console2.log("GROUP_ACTION_EXECUTOR_ADDRESS=", addrs.groupActionExecutor);
         console2.log("GROUP_SERVICE_EXECUTOR_ADDRESS=", addrs.groupServiceExecutor);
     }

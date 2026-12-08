@@ -27,9 +27,6 @@ library GroupActionStorage {
 
     struct GroupState {
         GroupConfig config;
-        bool active;
-        uint256 activatedRound;
-        uint256 deactivatedRound;
     }
 
     struct Protocol {
@@ -38,12 +35,8 @@ library GroupActionStorage {
         address memberNFTAddress;
         address phaseAddress;
         address voteAddress;
-    }
-
-    struct ProviderAttribution {
-        uint256 providerId;
-        // Join round of the first attribution; zero until the member first joins the group.
-        uint256 joinedRound;
+        address groupManagerAddress;
+        address groupMemberRelationAddress;
     }
 
     struct ProviderScores {
@@ -94,22 +87,8 @@ library GroupActionStorage {
 
         // tokenAddress => actionId => groupId => group info
         mapping(address => mapping(uint256 => mapping(uint256 => GroupState))) groupState;
-        // tokenAddress => actionId => active group ids
-        mapping(address => mapping(uint256 => Uint256Set.Storage)) activeGroupIdsByActionId;
         // tokenAddress => actionId => groupId => description history by round
         mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryString.History))) descriptionHistoryByGroupId;
-        // tokenAddress => actionId => total activation stake of active groups in the action
-        mapping(address => mapping(uint256 => uint256)) activationStakeByActionId;
-        // tokenAddress => total activation stake across actions
-        mapping(address => uint256) totalActivationStake;
-        // tokenAddress => groupId => total activation stake across actions
-        mapping(address => mapping(uint256 => uint256)) activationStakeByGroupId;
-        // groupId => token addresses with active groups of the group
-        mapping(uint256 => AddressSet.Storage) tokenAddressesByGroupId;
-        // tokenAddress => groupId => action ids with active groups of the group
-        mapping(address => mapping(uint256 => Uint256Set.Storage)) actionIdsByGroupId;
-        // tokenAddress => action ids with any active group
-        mapping(address => Uint256Set.Storage) activeActionIds;
 
         // tokenAddress => actionId => memberId => joined round history
         mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) joinedRoundHistoryByMemberId;
@@ -180,11 +159,6 @@ library GroupActionStorage {
         // tokenAddress => actionId => round => leading verifier id, final after voting closes
         mapping(address => mapping(uint256 => mapping(uint256 => uint256))) electedVerifierId;
 
-        // tokenAddress => total activation stake history by round
-        mapping(address => RoundHistoryUint256.History) totalActivationStakeHistory;
-        // tokenAddress => groupId => activation stake history across actions, by round
-        mapping(address => mapping(uint256 => RoundHistoryUint256.History)) activationStakeHistoryByGroupId;
-
         // tokenAddress => actionId => memberId => schema key index => value history
         mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => RoundHistoryString.History)))) verificationValueHistory;
 
@@ -214,12 +188,6 @@ library GroupActionStorage {
         mapping(address => mapping(uint256 => uint256[])) actionIdsWithGeneratedActionReward;
         // tokenAddress => actionId => round => proposal reward recorded at verification completion
         mapping(address => mapping(uint256 => mapping(uint256 => uint256))) generatedActionReward;
-        // groupId => memberId => permanent first-join attribution across actions and tokens
-        mapping(uint256 => mapping(uint256 => ProviderAttribution)) providerAttribution;
-        // providerId => group ids where the provider is the first-join attribution of at least one member
-        mapping(uint256 => Uint256Set.Storage) attributedGroupIdsByProviderId;
-        // providerId => groupId => member ids whose first-join attribution in the group is the provider
-        mapping(uint256 => mapping(uint256 => Uint256Set.Storage)) attributedMemberIdsByProviderIdByGroupId;
         // tokenAddress => actionId => round => groupId => Provider scores
         mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => ProviderScores)))) providerScoresByGroupId;
         // tokenAddress => round => groupId => actions for which the group finished verification with a positive score

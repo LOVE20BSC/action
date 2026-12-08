@@ -3,6 +3,7 @@ pragma solidity =0.8.37;
 
 import {IGroupActionJoinErrors} from "../src/interfaces/IGroupActionJoin.sol";
 import {GroupConfig, IGroupActionManagerErrors} from "../src/interfaces/IGroupActionManager.sol";
+import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 
 contract GroupActionEdgeCasesTest is GroupActionExecutorTestBase {
@@ -67,20 +68,21 @@ contract GroupActionEdgeCasesTest is GroupActionExecutorTestBase {
 
         _atPhase(4);
         _deactivateGroup(GROUP_ID);
-        require(executor.activationStakeByActionId(address(token), ACTION_ID) == 0, "stake returned on deactivation");
+        require(groupManager.activationStakeByActionId(address(token), ACTION_ID) == 0, "stake returned on deactivation");
         vm.prank(MEMBER2);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionManagerErrors.GroupNotActive.selector, GROUP_ID));
+        vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.GroupNotActive.selector, GROUP_ID));
         executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 1e18, 0, new string[](0));
 
         _atPhase(5);
         vote.setVotesNum(address(token), 4, 1000e18);
         vote.setVotesNumByProposalId(address(token), 4, ACTION_ID, 1000e18);
         _activateGroup();
-        (GroupConfig memory config, bool active, uint256 activatedRound, uint256 deactivatedRound) =
-            executor.groupState(address(token), ACTION_ID, GROUP_ID);
-        require(active && activatedRound == 5 && deactivatedRound == 0, "reactivated at the new round");
+        GroupConfig memory config = executor.groupConfig(address(token), ACTION_ID, GROUP_ID);
+        (bool active, uint256 activatedRound, uint256 deactivatedRound,) =
+            groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
+        require(active && activatedRound == 5 && deactivatedRound == 4, "reactivated at the new round");
         require(config.minJoinAmount == 1e18, "config restored");
-        require(executor.activationStakeByActionId(address(token), ACTION_ID) == ACTIVATION_STAKE, "stake taken again");
+        require(groupManager.activationStakeByActionId(address(token), ACTION_ID) == ACTIVATION_STAKE, "stake taken again");
 
         _join(MEMBER2_ID, 1e18, 0);
         require(executor.joinedAmountByMemberId(address(token), 4, ACTION_ID, MEMBER2_ID) == 1e18, "join resumed");
@@ -102,6 +104,6 @@ contract GroupActionEdgeCasesTest is GroupActionExecutorTestBase {
         require(total == 0, "empty group leaves the later round");
         (groupIds, total) = executor.groupIdsByRound(address(token), 2, ACTION_ID, 0, 10, false);
         require(total == 1 && groupIds[0] == GROUP_B_ID, "join-round history kept");
-        require(executor.isGroupActive(address(token), ACTION_ID, GROUP_B_ID), "group stays active");
+        require(groupManager.isGroupActive(address(token), ACTION_ID, GROUP_B_ID), "group stays active");
     }
 }

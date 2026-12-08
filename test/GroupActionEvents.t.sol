@@ -9,6 +9,9 @@ import {IGroupActionVerifyEvents} from "../src/interfaces/IGroupActionVerify.sol
 import {GroupConfig} from "../src/interfaces/IGroupActionManager.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {GroupActionExecutorTestBase, GroupActionExecutorVm} from "./GroupActionExecutorTestBase.sol";
+import {IGroupMemberRelationEvents} from "../src/interfaces/IGroupMemberRelation.sol";
+import {IGroupManagerEvents} from "../src/interfaces/IGroupManager.sol";
+import {IGroupActionManagerEvents} from "../src/interfaces/IGroupActionManager.sol";
 
 contract GroupActionEventsTest is
     GroupActionExecutorTestBase,
@@ -16,7 +19,8 @@ contract GroupActionEventsTest is
     IGroupActionVerifyEvents,
     IGroupActionManagerEvents,
     IGroupActionExecutorEvents,
-    IActionExecutorEvents
+    IActionExecutorEvents,
+    IGroupMemberRelationEvents
 {
     uint256 internal constant ACTION_2 = 22;
 
@@ -60,6 +64,7 @@ contract GroupActionEventsTest is
         string[] memory descriptions = _strings("Twitter handle", "GitHub handle");
         bytes memory data = _targetDataWithSchema(keys, descriptions);
 
+        submit.setProposalExecutor(address(token), ACTION_2, address(executor));
         vm.prank(address(submit));
         vm.expectEmit(true, true, true, true, address(executor));
         emit GroupActionCreated({
@@ -215,17 +220,23 @@ contract GroupActionEventsTest is
         vm.recordLogs();
         _join(MEMBER1_ID, 100e18, 0);
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
-        require(logs.length == 1, "single join event");
-        require(logs[0].emitter == address(executor), "emitter is the executor");
-        require(logs[0].topics.length == 4, "three indexed fields");
+        require(logs.length == 2, "relation and join events");
+        require(logs[0].emitter == address(groupMemberRelation), "parent event is emitted by the registry");
         require(
             logs[0].topics[0]
+                == keccak256("ParentSet(uint256,uint256,uint256,uint256,address)"),
+            "parent event signature"
+        );
+        require(logs[1].emitter == address(executor), "join event is emitted by the executor");
+        require(logs[1].topics.length == 4, "three indexed fields");
+        require(
+            logs[1].topics[0]
                 == keccak256("GroupActionJoined(address,uint256,uint256,uint256,uint256,uint256,uint256,string[])"),
             "join signature"
         );
-        require(logs[0].topics[1] == bytes32(uint256(uint160(address(token)))), "token topic");
-        require(logs[0].topics[2] == bytes32(ACTION_ID), "action topic");
-        require(logs[0].topics[3] == bytes32(MEMBER1_ID), "member topic");
+        require(logs[1].topics[1] == bytes32(uint256(uint160(address(token)))), "token topic");
+        require(logs[1].topics[2] == bytes32(ACTION_ID), "action topic");
+        require(logs[1].topics[3] == bytes32(MEMBER1_ID), "member topic");
     }
 
     function testExitEmitsPerSourceWithdrawnThenExited() external {
@@ -387,8 +398,8 @@ contract GroupActionEventsTest is
             logs[0].topics[0] == keccak256("GroupDeactivated(address,uint256,uint256,uint256,uint256)"),
             "deactivated"
         );
-        (, bool active, uint256 activatedRound, uint256 deactivatedRound) =
-            executor.groupState(address(token), ACTION_ID, GROUP_ID);
+        (bool active, uint256 activatedRound, uint256 deactivatedRound,) =
+            groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
         require(!active && deactivatedRound == 4, "inactive with deactivated round");
 
         _atPhase(5);
@@ -396,18 +407,30 @@ contract GroupActionEventsTest is
         _activateGroup();
         logs = vm.getRecordedLogs();
         require(
-            logs[0].topics[0] == keccak256("GroupActivated(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,string)"),
-            "reactivated"
+            logs[0].emitter == address(executor),
+            "executor emits decoded business event"
         );
-        (bool activeAfter, uint256 reactivatedRound, uint256 deactivatedRoundAfter) = _groupState();
+        require(
+            logs[0].topics[0]
+                == keccak256("GroupActivated(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,string)"),
+            "executor event signature"
+        );
+        require(
+            logs[1].emitter == address(groupManager),
+            "manager emits opaque activation data"
+        );
+        require(
+            logs[1].topics[0]
+                == keccak256("GroupActivated(address,uint256,uint256,uint256,uint256,bytes)"),
+            "manager records activation data"
+        );
+        (bool activeAfter, uint256 reactivatedRound, uint256 deactivatedRoundAfter, address activeExecutor) =
+            groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
+        require(activeExecutor == address(executor), "active executor recorded");
         require(activeAfter, "active again");
         require(reactivatedRound == 5, "reactivation round");
-        require(deactivatedRoundAfter == 0, "deactivation round reset");
+        require(deactivatedRoundAfter == 4, "deactivation round remains historical");
         require(activatedRound == 3, "original activation round");
-    }
-
-    function _groupState() private view returns (bool active, uint256 activatedRound, uint256 deactivatedRound) {
-        (, active, activatedRound, deactivatedRound) = executor.groupState(address(token), ACTION_ID, GROUP_ID);
     }
 
     function _assertWithdrawal(
@@ -442,7 +465,7 @@ contract GroupActionEventsTest is
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE * 5);
 
         vm.expectEmit(true, true, true, true, address(executor));
-        emit GroupActivated({
+        emit IGroupActionManagerEvents.GroupActivated({
             tokenAddress: address(token),
             actionId: ACTION_ID,
             round: 3,
@@ -453,6 +476,15 @@ contract GroupActionEventsTest is
             maxJoinAmount: 0,
             maxAccounts: 0,
             description: "group"
+        });
+        vm.expectEmit(true, true, true, true, address(groupManager));
+        emit IGroupManagerEvents.GroupActivated({
+            tokenAddress: address(token),
+            actionId: ACTION_ID,
+            round: 3,
+            groupId: GROUP_ID,
+            stakeAmount: ACTIVATION_STAKE,
+            data: abi.encode(_defaultConfig())
         });
         _activateGroup();
 
@@ -484,8 +516,8 @@ contract GroupActionEventsTest is
         vm.prank(GROUP_OWNER);
         executor.setGroupConfig(address(token), ACTION_ID, GROUP_ID, updated);
 
-        vm.expectEmit(true, true, true, true, address(executor));
-        emit GroupDeactivated({
+        vm.expectEmit(true, true, true, true, address(groupManager));
+        emit IGroupManagerEvents.GroupDeactivated({
             tokenAddress: address(token),
             actionId: ACTION_ID,
             round: 4,
@@ -928,7 +960,7 @@ contract GroupActionEventsTest is
         executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 100e18, 0, values);
     }
 
-    /// 边界成功值：1024 字节 description 恰好等于上限时接受。
+    /// 边界成功值：1024 字节 description 恰好等于上限时接受，并写入激活所在的 phase。
     function testGroupActivatedAcceptsMaxDescription() external {
         _joinVerifierCandidate();
         _castVerifierVotes();
@@ -939,8 +971,10 @@ contract GroupActionEventsTest is
         config.description = _repeat("D", 1024);
         _activateGroupWith(GROUP_ID, config);
 
-        (GroupConfig memory stored,,,) = executor.groupState(address(token), ACTION_ID, GROUP_ID);
+        GroupConfig memory stored = executor.groupConfig(address(token), ACTION_ID, GROUP_ID);
         require(bytes(stored.description).length == 1024, "max description stored");
+        require(keccak256(bytes(executor.descriptionByRound(address(token), 3, ACTION_ID, GROUP_ID)))
+            == keccak256(bytes(config.description)), "description history uses the activation phase");
     }
 
     function _repeat(bytes1 char, uint256 count) private pure returns (string memory result) {

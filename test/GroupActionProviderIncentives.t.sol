@@ -37,7 +37,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
         _fundJoinTokenFor(GROUP_OWNER, 1e18);
         vm.prank(GROUP_OWNER);
-        executor.activateGroup(address(token), actionId, GROUP_ID, _defaultConfig());
+        groupManager.activateGroup(address(token), actionId, GROUP_ID, abi.encode(_defaultConfig()));
         _joinOn(address(token), actionId, GROUP_ID, GROUP_OWNER_ID, 1e18);
 
         for (uint256 reverseIndex = chain.length; reverseIndex > 0; --reverseIndex) {
@@ -452,7 +452,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _openJoinPhase();
         _fundTokenFor(PROVIDER, ACTIVATION_STAKE);
         vm.prank(PROVIDER);
-        executor.activateGroup(address(token), ACTION_ID, PROVIDER_ID, _defaultConfig());
+        groupManager.activateGroup(address(token), ACTION_ID, PROVIDER_ID, abi.encode(_defaultConfig()));
         _fundJoinTokenFor(MEMBER1, 100e18);
         _fundJoinTokenFor(PROVIDER, 2 * PROVIDER_QUOTA);
         _join(PROVIDER_ID, PROVIDER_QUOTA, 0);
@@ -593,7 +593,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _fundJoinTokenFor(GROUP_OWNER, PROVIDER_QUOTA + 2e18);
         _join(GROUP_ID, 1e18, 0);
         _joinSelfFunded(ACTION_ID, GROUP_B_ID, 1e18);
-        _assertAttribution(GROUP_ID, GROUP_ID, GROUP_ID, executor.currentJoinRound());
+        _assertAttribution(GROUP_ID, GROUP_ID, 0, 0);
         _assertAttribution(GROUP_ID, GROUP_B_ID, GROUP_ID, executor.currentJoinRound());
         vm.prank(GROUP_OWNER);
         executor.addProviderQuota(

@@ -40,7 +40,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
     function setUp() public {
         // A one-vote submit threshold and zero reward threshold let all 1,000 actions earn a share.
         _setUpProtocol(1, 0);
-        group = new GroupActionExecutor(address(mint));
+        group = _newGroupActionExecutor();
         service = new GroupServiceExecutor(address(group));
         vm.prank(address(mint));
         launch.addLaunchCount(address(token), MEMBER_ID, 1);
@@ -53,6 +53,8 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         vm.startPrank(member1);
         sourceToken.approve(address(stake), type(uint256).max);
         sourceToken.approve(address(group), type(uint256).max);
+        token.approve(address(groupManager), type(uint256).max);
+        sourceToken.approve(address(groupManager), type(uint256).max);
         token.approve(address(stake), type(uint256).max);
         stake.stakeLiquidity(address(sourceToken), 5_000, 5_000, 1, MEMBER_ID, type(uint256).max);
         vm.stopPrank();
@@ -423,7 +425,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
             GroupConfig({description: "Group", maxCapacity: 0, minJoinAmount: 1, maxJoinAmount: 0, maxAccounts: 0});
         vm.startPrank(groupOwner);
         for (uint256 i; i < actionIds.length; ++i) {
-            group.activateGroup(address(sourceToken), actionIds[i], groupId, config);
+            groupManager.activateGroup(address(sourceToken), actionIds[i], groupId, abi.encode(config));
             group.join(address(sourceToken), actionIds[i], groupId, groupId, 1, 0, new string[](0));
         }
         vm.stopPrank();

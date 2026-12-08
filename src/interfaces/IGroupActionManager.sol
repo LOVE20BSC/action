@@ -22,13 +22,6 @@ interface IGroupActionManagerEvents {
         uint256 maxAccounts,
         string description
     );
-    event GroupDeactivated(
-        address indexed tokenAddress,
-        uint256 indexed actionId,
-        uint256 round,
-        uint256 indexed groupId,
-        uint256 stakeAmount
-    );
     event GroupConfigChanged(
         address indexed tokenAddress,
         uint256 indexed actionId,
@@ -48,19 +41,11 @@ interface IGroupActionManagerEvents {
 }
 
 interface IGroupActionManagerErrors {
-    error GroupAlreadyActivated(uint256 groupId);
-    error GroupNotActive(uint256 groupId);
-    error GroupNotExist(uint256 groupId);
     error ZeroMinJoinAmount();
     error InvalidMaxJoinAmount(
         uint256 minAmount,
         uint256 maxAmount
     );
-    error DeactivationLockedInActivatedRound(
-        uint256 groupId,
-        uint256 round
-    );
-    error NotGroupOwner(uint256 groupId);
     error InsufficientActivationMinGovRatio(
         uint256 groupId,
         uint256 required,
@@ -89,19 +74,6 @@ interface IGroupActionManagerErrors {
 }
 
 interface IGroupActionManager is IGroupActionManagerEvents, IGroupActionManagerErrors {
-    function activateGroup(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId,
-        GroupConfig calldata config
-    ) external;
-
-    function deactivateGroup(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId
-    ) external;
-
     function setGroupConfig(
         address tokenAddress,
         uint256 actionId,
@@ -109,19 +81,14 @@ interface IGroupActionManager is IGroupActionManagerEvents, IGroupActionManagerE
         GroupConfig calldata config
     ) external;
 
-    function groupState(
+    function groupConfig(
         address tokenAddress,
         uint256 actionId,
         uint256 groupId
     )
         external
         view
-        returns (
-            GroupConfig memory config,
-            bool active,
-            uint256 activatedRound,
-            uint256 deactivatedRound
-        );
+        returns (GroupConfig memory config);
 
     function descriptionByRound(
         address tokenAddress,
@@ -130,89 +97,8 @@ interface IGroupActionManager is IGroupActionManagerEvents, IGroupActionManagerE
         uint256 groupId
     ) external view returns (string memory);
 
-    function activeGroupIds(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    )
-        external
-        view
-        returns (
-            uint256[] memory groupIds,
-            uint256 totalCount
-        );
-
-    function isGroupActive(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId
-    ) external view returns (bool);
-
     function maxJoinAmount(
         address tokenAddress,
         uint256 actionId
     ) external view returns (uint256);
-
-    function activationStakeByActionId(
-        address tokenAddress,
-        uint256 actionId
-    ) external view returns (uint256);
-
-    function totalActivationStake(address tokenAddress) external view returns (uint256);
-
-    function totalActivationStakeByRound(address tokenAddress, uint256 round) external view returns (uint256);
-
-    function activationStakeByGroupIdByRound(address tokenAddress, uint256 round, uint256 groupId) external view returns (uint256);
-
-    function activationStakeByGroupId(
-        address tokenAddress,
-        uint256 groupId
-    ) external view returns (uint256);
-
-    function tokenAddressesByGroupId(
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    )
-        external
-        view
-        returns (
-            address[] memory tokenAddresses,
-            uint256 totalCount
-        );
-
-    function actionIdsByGroupId(
-        address tokenAddress,
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    )
-        external
-        view
-        returns (
-            uint256[] memory actionIds,
-            uint256 totalCount
-        );
-
-    function actionIdsWithActiveGroups(
-        address tokenAddress,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    )
-        external
-        view
-        returns (
-            uint256[] memory actionIds,
-            uint256 totalCount
-        );
-
-    function hasActiveGroups(
-        address tokenAddress,
-        uint256 memberId
-    ) external view returns (bool);
 }

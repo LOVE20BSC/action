@@ -10,6 +10,7 @@ import {
     VerifierStakeWithdrawalStatus
 } from "../src/interfaces/IGroupActionVerify.sol";
 import {GroupServiceCreationParams} from "../src/interfaces/IGroupServiceExecutor.sol";
+import {IGroupManager} from "../src/interfaces/IGroupManager.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 import {MockGroupActionToken} from "./mocks/GroupActionExecutorMocks.sol";
 import {MockGroupServiceLaunch} from "./mocks/GroupServiceMocks.sol";
@@ -23,18 +24,20 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
     uint256 private constant SECOND_SOURCE_ACTION_ID = 22;
 
     GroupServiceExecutor private service;
+    IGroupManager private sourceGroupManager;
     MockGroupServiceLaunch private launch;
     MockUniswapV2Pair private lpToken;
 
     function setUp() public override {
         _deployMocks();
-        executor = new GroupActionExecutor(address(mint));
+        _deployActionInfrastructure();
         _configurePhase();
         _atPhase(1);
 
         launch = new MockGroupServiceLaunch();
         stake.setLaunchAddress(address(launch));
         service = new GroupServiceExecutor(address(executor));
+        sourceGroupManager = IGroupManager(address(groupManager));
         lpToken = new MockUniswapV2Pair(address(token), address(joinToken));
         _createActionWith(ACTION_ID, _targetDataWith(address(lpToken), ACTIVATION_STAKE, PRECISION, 0, VERIFIER_STAKE));
         _createServiceAction(SERVICE_ACTION_ID, address(token));
@@ -123,7 +126,7 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         executor.withdrawVerifierStake(address(token), ACTION_ID, VERIFIER_ID);
         require(token.totalSupply() == ACTIVATION_STAKE + VERIFIER_STAKE - penalty, "burn happened upon withdrawal");
         require(token.balanceOf(VERIFIER) == refund, "verifier received the remainder");
-        require(token.balanceOf(address(executor)) == ACTIVATION_STAKE, "the full deposit left escrow");
+        require(token.balanceOf(address(groupManager)) == ACTIVATION_STAKE, "activation deposit remains in manager escrow");
         require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == 0, "verifier deposit cleared");
         require(executor.totalVerifierStakeByRound(address(token), 4) == 0, "community snapshot cleared");
         require(executor.totalVerifierStakeByRoundByVerifierId(address(token), 4, VERIFIER_ID) == 0, "verifier snapshot cleared");
@@ -222,8 +225,14 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         require(status.punishmentAmount == expectedPenalty, "penalty before withdrawal");
         require(status.stakeStartRound == 2, "the same stake is still outstanding");
         require(token.totalSupply() == ACTIVATION_STAKE + VERIFIER_STAKE, "no burn");
-        require(token.balanceOf(address(executor)) == ACTIVATION_STAKE + VERIFIER_STAKE, "deposit remains in escrow");
+        require(
+            token.balanceOf(address(executor)) == VERIFIER_STAKE
+                && token.balanceOf(address(groupManager)) == ACTIVATION_STAKE,
+            "activation and verifier deposits remain in their escrows"
+        );
         require(token.balanceOf(VERIFIER) == 0, "no refund");
+        require(sourceGroupManager.totalActivationStakeByRound(address(token), round) == ACTIVATION_STAKE,
+            "source group activation deposit");
         require(executor.totalVerifierStakeByRound(address(token), round) == VERIFIER_STAKE, "source community deposit");
         require(executor.totalVerifierStakeByRoundByVerifierId(address(token), round, VERIFIER_ID) == VERIFIER_STAKE, "source verifier deposit");
         _assertServiceStake(round, ACTIVATION_STAKE + VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
@@ -240,6 +249,10 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         service.joinedAmountByActionId(address(token), requestedRound, unknownActionId);
         vm.expectRevert(revertData);
         service.joinedAmountByMemberId(address(token), requestedRound, unknownActionId, unknownMemberId);
+        vm.expectRevert(revertData);
+        sourceGroupManager.totalActivationStakeByRound(address(token), requestedRound);
+        vm.expectRevert(revertData);
+        sourceGroupManager.activationStakeByGroupIdByRound(address(token), requestedRound, unknownMemberId);
         vm.expectRevert(revertData);
         executor.totalVerifierStakeByRound(address(0), requestedRound);
         vm.expectRevert(revertData);

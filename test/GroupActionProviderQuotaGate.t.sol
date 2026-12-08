@@ -5,7 +5,9 @@ import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupActionJoinErrors} from "../src/interfaces/IGroupActionJoin.sol";
 import {IGroupActionManagerErrors} from "../src/interfaces/IGroupActionManager.sol";
+import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
 import {IERC721Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
+import {IGroupMemberRelationErrors} from "../src/interfaces/IGroupMemberRelation.sol";
 
 contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
     function setUp() public override {
@@ -41,7 +43,7 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
         vm.prank(GROUP_OWNER);
         executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, GROUP_B_ID, _ids(MEMBER1_ID), _ids(1e18));
         _join(MEMBER1_ID, 1e18, GROUP_B_ID);
-        _assertAttribution(GROUP_ID, GROUP_ID);
+        _assertGroupRoot(GROUP_ID);
         _assertAttribution(MEMBER1_ID, GROUP_B_ID);
     }
 
@@ -57,6 +59,82 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
         vm.expectRevert(_providerNotInGroup(PROVIDER_ID));
         _grantQuota(PROVIDER_ID, MEMBER1_ID, 1e18);
         _assertQuotaCount(PROVIDER_ID, 0);
+    }
+
+    function testParentPathReturnsNearestFirstAndStopsAtGroupOwner() external {
+        _fundJoinTokenFor(MEMBER2, 10e18);
+        _join(PROVIDER_ID, 1e18, 0);
+        _grantQuota(PROVIDER_ID, MEMBER1_ID, 1e18);
+        _join(MEMBER1_ID, 1e18, PROVIDER_ID);
+        _grantQuota(MEMBER1_ID, MEMBER2_ID, 1e18);
+        _join(MEMBER2_ID, 1e18, MEMBER1_ID);
+
+        uint256 joinRound = executor.currentJoinRound();
+        (uint256[] memory parentIds, uint256[] memory joinRounds, uint256 count) =
+            groupMemberRelation.parentPath(GROUP_ID, MEMBER2_ID, 4);
+        require(count == 3 && parentIds.length == 4 && joinRounds.length == 4, "full path count and capacity");
+        require(
+            parentIds[0] == MEMBER1_ID && parentIds[1] == PROVIDER_ID && parentIds[2] == GROUP_ID,
+            "parents are nearest first and include the implicit root"
+        );
+        require(joinRounds[0] == joinRound && joinRounds[1] == joinRound && joinRounds[2] == joinRound,
+            "each edge carries its join round");
+
+        (parentIds, joinRounds, count) = groupMemberRelation.parentPath(GROUP_ID, MEMBER2_ID, 2);
+        require(count == 2 && parentIds.length == 2 && joinRounds.length == 2, "path respects max depth");
+        require(parentIds[0] == MEMBER1_ID && parentIds[1] == PROVIDER_ID, "truncated path prefix");
+
+        (parentIds, joinRounds, count) = groupMemberRelation.parentPath(GROUP_ID, GROUP_ID, 4);
+        require(count == 0 && parentIds.length == 4 && joinRounds.length == 4, "root has an empty parent path");
+    }
+
+    function testRelationRejectsInvalidRootsAndParents() external {
+        vm.expectRevert(
+            abi.encodeWithSelector(IGroupMemberRelationErrors.GroupOwnerParentAssignmentRejected.selector, GROUP_ID)
+        );
+        vm.prank(address(executor));
+        groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, GROUP_ID, GROUP_ID);
+
+        vm.expectRevert(abi.encodeWithSelector(IGroupMemberRelationErrors.ZeroParentId.selector));
+        vm.prank(address(executor));
+        groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 0);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IGroupMemberRelationErrors.MemberSelfParentAssignmentRejected.selector, MEMBER1_ID)
+        );
+        vm.prank(address(executor));
+        groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, MEMBER1_ID);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IGroupMemberRelationErrors.ParentNotInGroup.selector, GROUP_ID, MEMBER2_ID
+            )
+        );
+        vm.prank(address(executor));
+        groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, MEMBER2_ID);
+    }
+
+    function testOnlyActivatedExecutorCanSetParentAndNoopDoesNotEmitAgain() external {
+        _join(PROVIDER_ID, 1e18, 0);
+        vm.prank(address(executor));
+        require(
+            groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, GROUP_ID),
+            "first relation is created"
+        );
+
+        vm.prank(address(0xBAD));
+        vm.expectRevert(
+            abi.encodeWithSelector(IGroupMemberRelationErrors.UnauthorizedExecutor.selector, address(0xBAD), GROUP_ID)
+        );
+        groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, GROUP_ID);
+
+        vm.recordLogs();
+        vm.prank(address(executor));
+        require(
+            !groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, PROVIDER_ID),
+            "existing permanent relation is unchanged"
+        );
+        require(vm.getRecordedLogs().length == 0, "idempotent set emits no event");
     }
 
     function testParticipationInAnotherGroupCannotEstablishAnAttributionHere() external {
@@ -106,11 +184,11 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
         executor.addProviderQuota(address(token), ACTION_ID, 0, PROVIDER_ID, ids, empty);
 
         vm.prank(PROVIDER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionManagerErrors.GroupNotExist.selector, unmintedGroup));
+        vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.GroupNotExist.selector, unmintedGroup));
         executor.addProviderQuota(address(token), ACTION_ID, unmintedGroup, PROVIDER_ID, ids, empty);
 
         vm.prank(PROVIDER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionManagerErrors.GroupNotActive.selector, GROUP_B_ID));
+        vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.GroupNotActive.selector, GROUP_B_ID));
         executor.addProviderQuota(address(token), ACTION_ID, GROUP_B_ID, PROVIDER_ID, ids, empty);
 
         vm.prank(PROVIDER);
@@ -195,6 +273,25 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
 
     function _assertAttribution(uint256 memberId, uint256 expected) private view {
         (uint256 providerId, uint256 joinedRound) = executor.providerAttribution(GROUP_ID, memberId);
-        require(providerId == expected && joinedRound == executor.currentJoinRound(), "permanent first-join attribution");
+        require(
+            providerId == expected && joinedRound == executor.currentJoinRound(),
+            "permanent first-join attribution uses the join round"
+        );
+        (uint256[] memory memberIds, uint256[] memory joinRounds, uint256 total) =
+            executor.memberIdsWithAttributionByProviderIdByGroupId(expected, GROUP_ID, 0, 10, false);
+        require(total == memberIds.length, "relation reverse index count");
+        bool found;
+        for (uint256 i; i < memberIds.length; ++i) {
+            if (memberIds[i] == memberId) {
+                require(joinRounds[i] == joinedRound, "reverse index returns the same join round");
+                found = true;
+            }
+        }
+        require(found, "member appears under its parent in the relation index");
+    }
+
+    function _assertGroupRoot(uint256 groupId) private view {
+        (uint256 parentId, uint256 joinedRound) = executor.providerAttribution(groupId, groupId);
+        require(parentId == 0 && joinedRound == 0, "group owner is the implicit root");
     }
 }

@@ -357,7 +357,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
 
         GroupActionExecutor fresh;
         {
-            fresh = new GroupActionExecutor(address(mint));
+            fresh = new GroupActionExecutor(address(mint), address(groupManager), address(groupMemberRelation));
         }
 
         phase.setCurrentPhase(0);

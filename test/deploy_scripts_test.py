@@ -29,6 +29,8 @@ ANVIL_CORE_KEYS = (
 )
 ANVIL_ACTION_KEYS = (
     "LP_EXECUTOR_ADDRESS",
+    "GROUP_MANAGER_ADDRESS",
+    "GROUP_MEMBER_RELATION_ADDRESS",
     "GROUP_ACTION_EXECUTOR_ADDRESS",
     "GROUP_SERVICE_EXECUTOR_ADDRESS",
     "GROUP_ACTION_JOIN_LIBRARY_ADDRESS",
@@ -149,7 +151,9 @@ PARAMS_SH_SHA256 = "b3a8f64dc87d9e823a364de92e3bc79144d246f1c1a861cdcf95616042b8
 
 CONSTRUCTOR_SLOTS = {
     "LpExecutor": ["MINT_ADDRESS"],
-    "GroupActionExecutor": ["MINT_ADDRESS"],
+    "GroupManager": ["MINT_ADDRESS"],
+    "GroupMemberRelation": ["GROUP_MANAGER_ADDRESS"],
+    "GroupActionExecutor": ["MINT_ADDRESS", "GROUP_MANAGER_ADDRESS", "GROUP_MEMBER_RELATION_ADDRESS"],
     "GroupServiceExecutor": ["GROUP_ACTION_EXECUTOR_ADDRESS"],
 }
 
@@ -401,7 +405,8 @@ def main():
             stub.write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) + " "
                             + shlex.quote(str(Path(__file__).resolve())) + " --fake " + tool + ' "$@"\n')
             stub.chmod(0o755)
-        names = ["LP_EXECUTOR", "GROUP_ACTION_EXECUTOR", "GROUP_SERVICE_EXECUTOR"]
+        names = ["LP_EXECUTOR", "GROUP_MANAGER", "GROUP_MEMBER_RELATION",
+                 "GROUP_ACTION_EXECUTOR", "GROUP_SERVICE_EXECUTOR"]
         env = {name + "_ADDRESS": f"0x{index + 10:040x}" for index, name in enumerate(names)}
         contracts = list(env)
         libraries = [
@@ -440,6 +445,20 @@ def main():
                            "MEMBER_NFT_ADDRESS()(address)": "MEMBER_NFT_ADDRESS",
                            "PHASE_ADDRESS()(address)": "PHASE_ADDRESS"})
         getters("LP_EXECUTOR", {"PAIR_FACTORY_ADDRESS()(address)": "PAIR_FACTORY_ADDRESS"})
+        getters("GROUP_MANAGER", {
+            "SUBMIT_ADDRESS()(address)": "SUBMIT_ADDRESS",
+            "MEMBER_NFT_ADDRESS()(address)": "MEMBER_NFT_ADDRESS",
+            "PHASE_ADDRESS()(address)": "PHASE_ADDRESS"
+        })
+        getters("GROUP_MEMBER_RELATION", {
+            "GROUP_MANAGER_ADDRESS()(address)": "GROUP_MANAGER_ADDRESS",
+            "MEMBER_NFT_ADDRESS()(address)": "MEMBER_NFT_ADDRESS",
+            "PHASE_ADDRESS()(address)": "PHASE_ADDRESS"
+        })
+        getters("GROUP_ACTION_EXECUTOR", {
+            "GROUP_MANAGER_ADDRESS()(address)": "GROUP_MANAGER_ADDRESS",
+            "GROUP_MEMBER_RELATION_ADDRESS()(address)": "GROUP_MEMBER_RELATION_ADDRESS"
+        })
         getters("GROUP_SERVICE_EXECUTOR", {
             "LAUNCH_ADDRESS()(address)": "LAUNCH_ADDRESS",
             "GROUP_ACTION_EXECUTOR_ADDRESS()(address)": "GROUP_ACTION_EXECUTOR_ADDRESS"
@@ -482,6 +501,13 @@ def main():
         code[env["LP_EXECUTOR_ADDRESS"].lower()] = "0x" + with_immutable(lp_body, "11")
         inspect["LpExecutor"] = "0x" + with_immutable(lp_body, "00")
         immutables["LpExecutor"] = {"0": [{"start": 100, "length": 32}]}
+        for contract, field in (("GroupManager", "GROUP_MANAGER_ADDRESS"),
+                                ("GroupMemberRelation", "GROUP_MEMBER_RELATION_ADDRESS")):
+            address = env[field].lower()
+            body = "cc" * 200
+            code[address] = "0x" + with_immutable(body, "11")
+            inspect[contract] = "0x" + with_immutable(body, "00")
+            immutables[contract] = {"0": [{"start": 100, "length": 32}]}
         # 库的 runtime code 内嵌自身地址（部署时由 constructor 写入），编译产物里该位置是
         # 20 字节零。21_check.sh 按入账地址替换这一处后再比对，故链上取真实地址、产物取零。
         library_placeholder = "73" + "0" * 40
@@ -592,6 +618,8 @@ def main():
             assert len(verify_calls(log)) == len(all_fields), log
             by_source = verifies_by_source(log)
             expected_sources = ["src/LpExecutor.sol:LpExecutor",
+                                "src/GroupManager.sol:GroupManager",
+                                "src/GroupMemberRelation.sol:GroupMemberRelation",
                                 "src/GroupActionExecutor.sol:GroupActionExecutor",
                                 "src/GroupServiceExecutor.sol:GroupServiceExecutor",
                                 *[fqn(lib) for lib in libraries]]
@@ -600,7 +628,8 @@ def main():
             assert library_args(group_action) == expected_library_args("GROUP_ACTION_EXECUTOR")
             group_service = by_source["src/GroupServiceExecutor.sol:GroupServiceExecutor"]
             assert library_args(group_service) == expected_library_args("GROUP_SERVICE_EXECUTOR")
-            for source in ("src/LpExecutor.sol:LpExecutor", *[fqn(lib) for lib in libraries]):
+            for source in ("src/LpExecutor.sol:LpExecutor", "src/GroupManager.sol:GroupManager",
+                           "src/GroupMemberRelation.sol:GroupMemberRelation", *[fqn(lib) for lib in libraries]):
                 assert library_args(by_source[source]) == []
 
         write_account()
@@ -664,7 +693,7 @@ def main():
         # 地址无代码时每个对象只计一次失败（3 合约 + 6 库 + Stake 派生源 3 = 12），
         # 不因 runtime 比对重复计数。
         result, _ = run("21_check.sh", False, ("test",), RPC_CODE_ERROR="1")
-        assert "12 verification(s) failed" in result.stdout, result.stdout
+        assert "14 verification(s) failed" in result.stdout, result.stdout
         run("21_check.sh", False, ("test",), INSPECT_FAIL="1")
         run("21_check.sh", False, ("test",), RPC_CHAIN="56")
         # 地址比较大小写不敏感：配置写大写、链上读到小写，仍应通过（配置值由步骤自行载入）。
@@ -693,7 +722,7 @@ def main():
         assert not list(tmp_dir.iterdir()), list(tmp_dir.iterdir())
         # broadcast 回填的 Executor 地址与部署日志不一致：也必须在写入前失败。
         wrong = [env[name + "_ADDRESS"] for name in names]
-        wrong[2] = "0x" + "99" * 20
+        wrong[4] = "0x" + "99" * 20
         write_broadcast(executor_addresses=wrong)
         result, _ = run("one_click_deploy.sh", False, ("test",))
         assert "does not match deployed executors" in result.stdout + result.stderr, result.stdout + result.stderr
@@ -824,22 +853,25 @@ def main():
         assert "Source verification succeeded" not in result.stdout
         _, log = run("31_verify.sh", args=("test",))
         assert_verify_plan(log)
-        # 三个 Executor 的构造参数必须回填，且逐槽与 CONSTRUCTOR_SLOTS 对齐；
+        # Executor、Manager 与 Relation 的构造参数必须回填，且逐槽与 CONSTRUCTOR_SLOTS 对齐；
         encoder_calls = [call for call in log if call[:2] == ["cast", "abi-encode"]]
-        assert len(encoder_calls) == 3, encoder_calls
+        assert len(encoder_calls) == 5, encoder_calls
         for contract in CONSTRUCTOR_SLOTS:
             verify_constructor_arguments(action, contract, log, env)
         by_source = verifies_by_source(log)
-        for source in ("src/LpExecutor.sol:LpExecutor", "src/GroupActionExecutor.sol:GroupActionExecutor",
+        for source in ("src/LpExecutor.sol:LpExecutor", "src/GroupManager.sol:GroupManager",
+                       "src/GroupMemberRelation.sol:GroupMemberRelation",
+                       "src/GroupActionExecutor.sol:GroupActionExecutor",
                        "src/GroupServiceExecutor.sol:GroupServiceExecutor"):
             assert by_source[source][by_source[source].index("--constructor-args") + 1] == "0x1234", by_source[source]
-        # 三个合约都使用 constructor(address)；同签名失败在首次编码处中止。
+        # 首个 constructor(address) 编码失败时，在任何源码验证前中止。
         ctor_address_calls = [call for call in encoder_calls if call[2] == "constructor(address)"]
-        assert len(ctor_address_calls) == 3, ctor_address_calls
+        assert len(ctor_address_calls) == 4, ctor_address_calls
         result, log = run("31_verify.sh", False, ("test",), ABI_ENCODE_FAIL="constructor(address)")
         assert "Failed to encode LpExecutor constructor arguments" in result.stdout, result.stdout
         assert not any(call[0] == "forge" for call in log)
-        for arg_key, label in [("MINT_ADDRESS", "LpExecutor"),
+        for arg_key, label in [("GROUP_MANAGER_ADDRESS", "GroupMemberRelation"),
+                               ("GROUP_MEMBER_RELATION_ADDRESS", "GroupActionExecutor"),
                                ("GROUP_ACTION_EXECUTOR_ADDRESS", "GroupServiceExecutor")]:
             result, log = run("31_verify.sh", False, ("test",), ABI_ENCODE_FAIL_ARG=env[arg_key])
             assert f"Failed to encode {label} constructor arguments" in result.stdout, result.stdout

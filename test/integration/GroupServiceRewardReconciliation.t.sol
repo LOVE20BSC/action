@@ -48,7 +48,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
 
     function setUp() public {
         _setUpProtocol(1, 0);
-        group = new GroupActionExecutor(address(mint));
+        group = _newGroupActionExecutor();
         service = new GroupServiceExecutor(address(group));
         round = phase.currentPhase();
 
@@ -214,9 +214,11 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         (actorId,) = memberNFT.mint("Carol");
         stake.stakeLiquidity(address(token), 100, 100, PROMISED_WAITING_PHASES, actorId, type(uint256).max);
         token.approve(address(group), type(uint256).max);
+        token.approve(address(groupManager), type(uint256).max);
         vm.stopPrank();
         vm.startPrank(member2);
         token.approve(address(group), type(uint256).max);
+        token.approve(address(groupManager), type(uint256).max);
         (otherGroupActorId,) = memberNFT.mint("OtherGroupActor");
         vm.stopPrank();
 
@@ -238,13 +240,13 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
     function _joinSourceGroups() private {
         GroupConfig memory config = GroupConfig("Group", 0, 1, 0, 0);
         vm.startPrank(member1);
-        group.activateGroup(address(token), sourceA, OWNER_ID, config);
-        group.activateGroup(address(token), sourceB, OWNER_ID, config);
+        groupManager.activateGroup(address(token), sourceA, OWNER_ID, abi.encode(config));
+        groupManager.activateGroup(address(token), sourceB, OWNER_ID, abi.encode(config));
         group.join(address(token), sourceA, OWNER_ID, OWNER_ID, 6, 0, new string[](0));
         group.join(address(token), sourceB, OWNER_ID, OWNER_ID, 10, 0, new string[](0));
         vm.stopPrank();
         vm.startPrank(member2);
-        group.activateGroup(address(token), sourceA, PROVIDER_ID, config);
+        groupManager.activateGroup(address(token), sourceA, PROVIDER_ID, abi.encode(config));
         group.join(address(token), sourceA, OWNER_ID, PROVIDER_ID, 2, 0, new string[](0));
         group.addProviderQuota(address(token), sourceA, OWNER_ID, PROVIDER_ID, _single(actorId), _single(3));
         if (!providerRemainsInGroup) group.exit(address(token), sourceA, PROVIDER_ID);

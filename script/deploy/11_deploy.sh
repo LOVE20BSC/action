@@ -93,7 +93,8 @@ require_address() {
 
 require_contract_addresses() {
     local field
-    for field in LP_EXECUTOR_ADDRESS GROUP_ACTION_EXECUTOR_ADDRESS GROUP_SERVICE_EXECUTOR_ADDRESS; do
+    for field in LP_EXECUTOR_ADDRESS GROUP_MANAGER_ADDRESS GROUP_MEMBER_RELATION_ADDRESS \
+        GROUP_ACTION_EXECUTOR_ADDRESS GROUP_SERVICE_EXECUTOR_ADDRESS; do
         require_address "$field" "deployment log"
     done
 }
@@ -147,6 +148,8 @@ rm -f "$PASSWORD_FILE"
 # non-matching grep would silently abort the pipeline under set -e, so every lookup tolerates
 # failure and missing entries are reported by require_contract_addresses.
 LP_EXECUTOR_ADDRESS=$(grep "LP_EXECUTOR_ADDRESS=" "$DEPLOY_LOG" | tail -1 | cut -d'=' -f2 | xargs || true)
+GROUP_MANAGER_ADDRESS=$(grep "GROUP_MANAGER_ADDRESS=" "$DEPLOY_LOG" | tail -1 | cut -d'=' -f2 | xargs || true)
+GROUP_MEMBER_RELATION_ADDRESS=$(grep "GROUP_MEMBER_RELATION_ADDRESS=" "$DEPLOY_LOG" | tail -1 | cut -d'=' -f2 | xargs || true)
 GROUP_ACTION_EXECUTOR_ADDRESS=$(grep "GROUP_ACTION_EXECUTOR_ADDRESS=" "$DEPLOY_LOG" | tail -1 | cut -d'=' -f2 | xargs || true)
 GROUP_SERVICE_EXECUTOR_ADDRESS=$(grep "GROUP_SERVICE_EXECUTOR_ADDRESS=" "$DEPLOY_LOG" | tail -1 | cut -d'=' -f2 | xargs || true)
 require_contract_addresses
@@ -164,9 +167,6 @@ fi
 
 require_broadcast_matches_executors() {
     local expected actual matches count
-    expected=$(printf '%s %s %s' \
-        "$LP_EXECUTOR_ADDRESS" \
-        "$GROUP_ACTION_EXECUTOR_ADDRESS" "$GROUP_SERVICE_EXECUTOR_ADDRESS" | tr 'A-F' 'a-f')
     matches=$(grep -o '"value": "(0x[0-9a-fA-F]\{40\}[^)]*)"' "$BROADCAST_FILE" || true)
     if [ -z "$matches" ]; then
         echo "Error: Missing executor return value in broadcast artifact"
@@ -179,6 +179,10 @@ require_broadcast_matches_executors() {
     fi
     actual=$(printf '%s\n' "$matches" | grep -oE '0x[0-9a-fA-F]{40}' | tr '\n' ' ' | tr 'A-F' 'a-f')
     actual=${actual% }
+    expected=$(printf '%s %s %s %s %s' \
+        "$LP_EXECUTOR_ADDRESS" \
+        "$GROUP_MANAGER_ADDRESS" "$GROUP_MEMBER_RELATION_ADDRESS" \
+        "$GROUP_ACTION_EXECUTOR_ADDRESS" "$GROUP_SERVICE_EXECUTOR_ADDRESS" | tr 'A-F' 'a-f')
     if [ "$actual" != "$expected" ]; then
         echo "Error: Broadcast artifact does not match deployed executors"
         echo "  expected: $expected"
@@ -219,6 +223,8 @@ fi
 # Write the address file.
 {
     printf 'LP_EXECUTOR_ADDRESS=%s\n' "$LP_EXECUTOR_ADDRESS"
+    printf 'GROUP_MANAGER_ADDRESS=%s\n' "$GROUP_MANAGER_ADDRESS"
+    printf 'GROUP_MEMBER_RELATION_ADDRESS=%s\n' "$GROUP_MEMBER_RELATION_ADDRESS"
     printf 'GROUP_ACTION_EXECUTOR_ADDRESS=%s\n' "$GROUP_ACTION_EXECUTOR_ADDRESS"
     printf 'GROUP_SERVICE_EXECUTOR_ADDRESS=%s\n' "$GROUP_SERVICE_EXECUTOR_ADDRESS"
     for name in $LIBRARY_NAMES; do

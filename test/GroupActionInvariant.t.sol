@@ -2,6 +2,7 @@
 pragma solidity =0.8.37;
 
 import {GroupActionExecutor} from "../src/GroupActionExecutor.sol";
+import {GroupManager} from "../src/GroupManager.sol";
 import {GroupConfig} from "../src/interfaces/IGroupActionManager.sol";
 import {MockGroupActionToken} from "./mocks/GroupActionExecutorMocks.sol";
 import {MockGroupActionPhase} from "./mocks/GroupActionMocks.sol";
@@ -58,14 +59,15 @@ contract GroupActionHandler {
         MockGroupActionPhase(phase_).setCurrentPhase(3);
         vm.roll(3 * PHASE_BLOCKS);
         MockGroupActionToken(token_).mint(groupOwner_, ACTIVATION_STAKE);
+        address groupManager = GroupActionExecutor(executor_).GROUP_MANAGER_ADDRESS();
         vm.prank(groupOwner_);
-        MockGroupActionToken(token_).approve(executor_, type(uint256).max);
+        MockGroupActionToken(token_).approve(groupManager, type(uint256).max);
         vm.prank(groupOwner_);
-        GroupActionExecutor(executor_).activateGroup(
+        GroupManager(groupManager).activateGroup(
             token_,
             ACTION_ID,
             GROUP_ID,
-            GroupConfig({description: "g", maxCapacity: 0, minJoinAmount: 1e18, maxJoinAmount: 0, maxAccounts: 0})
+            abi.encode(GroupConfig({description: "g", maxCapacity: 0, minJoinAmount: 1e18, maxJoinAmount: 0, maxAccounts: 0}))
         );
 
         _fund(member1_, 1e26);

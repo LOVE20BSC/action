@@ -2,6 +2,7 @@
 pragma solidity =0.8.37;
 
 import {GroupServiceExecutor} from "../src/GroupServiceExecutor.sol";
+import {GroupManager} from "../src/GroupManager.sol";
 import {MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {
     GroupServiceCreationParams,
@@ -96,6 +97,7 @@ abstract contract GroupServiceTestBase {
     MockMint internal mint;
     MockStakeLocator internal submit;
     MockGroupServiceGroupActionExecutor internal groupAction;
+    GroupManager internal groupManager;
     MockGroupServiceToken internal token;
     MockGroupServiceToken internal childToken;
     MockGroupServiceToken internal grandChildToken;
@@ -109,6 +111,14 @@ abstract contract GroupServiceTestBase {
         submit = new MockStakeLocator(address(stake));
         groupAction = new MockGroupServiceGroupActionExecutor();
         groupAction.setMintAddress(address(mint));
+        mint.setMemberNFTAddress(address(memberNFT));
+        mint.setPhaseAddress(address(phase));
+        mint.setSubmitAddress(address(submit));
+        stake.setMemberNFTAddress(address(memberNFT));
+        stake.setPhaseAddress(address(phase));
+        stake.setLaunchAddress(address(launch));
+        groupManager = new GroupManager(address(mint));
+        groupAction.setGroupManagerAddress(address(groupManager));
         token = new MockGroupServiceToken();
         childToken = new MockGroupServiceToken();
         grandChildToken = new MockGroupServiceToken();

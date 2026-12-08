@@ -49,7 +49,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
     function testTenThousandParticipantsJoinTenActionsAndSettleLayeredProviderRewards() external {
         // A 10% proposal pool, split equally among ten actions and one service.
         _setUpProtocol(1, 0, INITIAL_SUPPLY, INITIAL_SUPPLY + 10 * (ACTION_COUNT + 1) * PROPOSAL_REWARD);
-        group = new GroupActionExecutor(address(mint));
+        group = _newGroupActionExecutor();
         service = new GroupServiceExecutor(address(group));
         round = phase.currentPhase();
 
@@ -95,6 +95,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
                 require(mintedId == id, "one MemberNFT per participant");
             }
             token.approve(address(group), type(uint256).max);
+            token.approve(address(groupManager), type(uint256).max);
             vm.stopPrank();
         }
 
@@ -141,7 +142,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
         for (uint256 i; i < ACTION_COUNT; ++i) {
             uint256 actionId = actionIds[i];
             vm.prank(member1);
-            group.activateGroup(address(token), actionId, OWNER_ID, config);
+            groupManager.activateGroup(address(token), actionId, OWNER_ID, abi.encode(config));
             if (i == 0) _grantFirstActionQuotas(actionId);
             for (uint256 id = 1; id <= PARTICIPANT_COUNT; ++id) {
                 if (i == 0 && id >= FIRST_PROVIDER_ID && id < FIRST_SPONSORED_ID) continue;

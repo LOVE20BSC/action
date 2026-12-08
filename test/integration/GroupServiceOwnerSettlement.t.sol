@@ -3,6 +3,8 @@ pragma solidity =0.8.37;
 
 import {ExecutorCoreIntegrationFixture} from "./ExecutorCoreIntegration.t.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
+import {GroupManager} from "../../src/GroupManager.sol";
+import {GroupMemberRelation} from "../../src/GroupMemberRelation.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {MAX_PROVIDER_LAYERS} from "../../src/ProviderIncentives.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
@@ -35,14 +37,21 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
 
     function setUp() public {
         _setUpProtocol(1, 0);
-        group = new GroupActionExecutor(address(mint));
+        groupManager = new GroupManager(address(mint));
+        group = new GroupActionExecutor(
+            address(mint), address(groupManager), address(new GroupMemberRelation(address(groupManager)))
+        );
         service = new GroupServiceExecutor(address(group));
         round = phase.currentPhase();
 
         vm.prank(member1);
         token.approve(address(group), type(uint256).max);
+        vm.prank(member1);
+        token.approve(address(groupManager), type(uint256).max);
         vm.prank(member2);
         token.approve(address(group), type(uint256).max);
+        vm.prank(member2);
+        token.approve(address(groupManager), type(uint256).max);
         _createActions();
 
         _advancePhase();
@@ -207,7 +216,7 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         GroupConfig memory config =
             GroupConfig({description: "Group", maxCapacity: 0, minJoinAmount: 1, maxJoinAmount: 0, maxAccounts: 0});
         vm.startPrank(owner);
-        group.activateGroup(address(token), actionId, groupId, config);
+        groupManager.activateGroup(address(token), actionId, groupId, abi.encode(config));
         group.join(address(token), actionId, groupId, groupId, 1, 0, new string[](0));
         vm.stopPrank();
     }

@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: MIT
+pragma solidity =0.8.37;
+
+interface IGroupManagerEvents {
+    event GroupActivated(
+        address indexed tokenAddress,
+        uint256 indexed actionId,
+        uint256 round,
+        uint256 indexed groupId,
+        uint256 stakeAmount,
+        bytes data
+    );
+    event GroupDeactivated(
+        address indexed tokenAddress,
+        uint256 indexed actionId,
+        uint256 round,
+        uint256 indexed groupId,
+        uint256 stakeAmount
+    );
+    event GroupDeactivationCallbackFailed(
+        address indexed tokenAddress,
+        uint256 indexed actionId,
+        uint256 indexed groupId,
+        address executor,
+        bytes reason
+    );
+}
+
+interface IGroupManagerErrors {
+    error GroupAlreadyActivated(
+        uint256 groupId
+    );
+    error GroupNotActive(
+        uint256 groupId
+    );
+    error GroupNotExist(
+        uint256 groupId
+    );
+    error DeactivationLockedInActivatedRound(
+        uint256 groupId,
+        uint256 round
+    );
+    error NotGroupOwner(
+        uint256 groupId
+    );
+    error InvalidProposalExecutor(
+        address tokenAddress,
+        uint256 actionId
+    );
+    error InexactStakeTransfer(
+        uint256 expected,
+        uint256 actual
+    );
+    error InsufficientStakeReserve(
+        address tokenAddress,
+        uint256 required,
+        uint256 available
+    );
+}
+
+interface IGroupManager is IGroupManagerEvents, IGroupManagerErrors {
+    function SUBMIT_ADDRESS() external view returns (address);
+
+    function MEMBER_NFT_ADDRESS() external view returns (address);
+
+    function PHASE_ADDRESS() external view returns (address);
+
+    function activateGroup(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 groupId,
+        bytes calldata data
+    ) external;
+
+    function deactivateGroup(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 groupId
+    ) external;
+
+    function isGroupActive(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 groupId
+    ) external view returns (bool);
+
+    function groupActivation(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 groupId
+    )
+        external
+        view
+        returns (bool active, uint256 activatedRound, uint256 deactivatedRound, address executor);
+
+    function activationStakeByActionId(
+        address tokenAddress,
+        uint256 actionId
+    ) external view returns (uint256);
+
+    function totalActivationStake(
+        address tokenAddress
+    ) external view returns (uint256);
+
+    function activationStakeByGroupId(
+        address tokenAddress,
+        uint256 groupId
+    ) external view returns (uint256);
+
+    function totalActivationStakeByRound(
+        address tokenAddress,
+        uint256 round
+    ) external view returns (uint256);
+
+    function activationStakeByGroupIdByRound(
+        address tokenAddress,
+        uint256 round,
+        uint256 groupId
+    )
+        external
+        view
+        returns (uint256);
+
+    function activeGroupIds(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    )
+        external
+        view
+        returns (uint256[] memory groupIds, uint256 totalCount);
+
+    function tokenAddressesByGroupId(
+        uint256 groupId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    )
+        external
+        view
+        returns (address[] memory tokenAddresses, uint256 totalCount);
+
+    function actionIdsByGroupId(
+        address tokenAddress,
+        uint256 groupId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    )
+        external
+        view
+        returns (uint256[] memory actionIds, uint256 totalCount);
+
+    function actionIdsWithActiveGroups(
+        address tokenAddress,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    )
+        external
+        view
+        returns (uint256[] memory actionIds, uint256 totalCount);
+
+    function hasActiveGroups(
+        address tokenAddress,
+        uint256 groupId
+    ) external view returns (bool);
+}

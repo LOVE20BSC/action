@@ -4,6 +4,7 @@ pragma solidity =0.8.37;
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupActionJoinErrors, JoinInfo} from "../src/interfaces/IGroupActionJoin.sol";
 import {GroupConfig, IGroupActionManagerErrors} from "../src/interfaces/IGroupActionManager.sol";
+import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
 import {IERC721Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 
@@ -102,7 +103,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _atPhase(CREATION_PHASE + 1);
 
         require(memberNFT.ownerOf(GROUP_ID) == GROUP_OWNER, "inactive group owner exists");
-        require(!executor.isGroupActive(address(token), ACTION_ID, GROUP_ID), "inactive group fixture");
+        require(!groupManager.isGroupActive(address(token), ACTION_ID, GROUP_ID), "inactive group fixture");
 
         vm.prank(MEMBER1);
         vm.expectRevert(
@@ -533,7 +534,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         executor.join(address(token), ACTION_ID, 0, MEMBER1_ID, 1e18, 0, new string[](0));
 
         vm.prank(MEMBER1);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionManagerErrors.GroupNotExist.selector, uint256(99)));
+        vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.GroupNotExist.selector, uint256(99)));
         executor.join(address(token), ACTION_ID, 99, MEMBER1_ID, 1e18, 0, new string[](0));
 
         _fundJoinTokenFor(MEMBER1, 10e18);

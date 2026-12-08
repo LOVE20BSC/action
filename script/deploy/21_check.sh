@@ -48,7 +48,7 @@ params_load "$NETWORK_DIR/addresses.action.params"
 # The address file's key set must equal the expected contract/library set: a renamed key would leave
 # later variables silently empty and fail much later with an unhelpful message, so assert it here.
 address_file="$NETWORK_DIR/addresses.action.params"
-CONTRACT_ADDRESS_FIELDS="GROUP_ACTION_EXECUTOR_ADDRESS GROUP_SERVICE_EXECUTOR_ADDRESS LP_EXECUTOR_ADDRESS"
+CONTRACT_ADDRESS_FIELDS="GROUP_ACTION_EXECUTOR_ADDRESS GROUP_MANAGER_ADDRESS GROUP_MEMBER_RELATION_ADDRESS GROUP_SERVICE_EXECUTOR_ADDRESS LP_EXECUTOR_ADDRESS"
 GROUP_ACTION_LIBRARY_SPECS=(
     "GroupActionJoin src/GroupActionJoin.sol GROUP_ACTION_JOIN_LIBRARY_ADDRESS"
     "GroupActionManager src/GroupActionManager.sol GROUP_ACTION_MANAGER_LIBRARY_ADDRESS"
@@ -237,8 +237,8 @@ verify_runtime_matches_artifact() {
 }
 
 # The immutable backfill masks these slots' values, so read every constructor-derived address back.
-# Each Executor must derive the same trusted Mint/Submit/Vote/Stake/MemberNFT/Phase graph, with
-# app-specific bindings appended by the caller.
+# Each Executor derives its protocol addresses from trusted deployments. App-specific bindings are
+# appended by the caller.
 verify_executor_bindings() {
     local name=$1
     local address=$2
@@ -253,6 +253,12 @@ verify_executor_bindings() {
         actual=$(cast call "$address" "$getter()(address)" --rpc-url "$RPC_URL" 2>/dev/null || echo "ERROR")
         verify_value "$name.$getter" "$expected" "$actual" || ((FAILED+=1))
     done
+}
+
+verify_address_binding() {
+    local name=$1 address=$2 getter=$3 expected=$4 actual
+    actual=$(cast call "$address" "$getter()(address)" --rpc-url "$RPC_URL" 2>/dev/null || echo "ERROR")
+    verify_value "$name.$getter" "$expected" "$actual" || ((FAILED+=1))
 }
 
 # A library's runtime code embeds its own address at the start (written by the constructor at
@@ -303,7 +309,7 @@ print_contract_header() {
     local name=$2
     local address=$3
     echo ""
-    echo -e "${BLUE}[$num/4]${NC} ${CYAN}${name}${NC}"
+echo -e "${BLUE}[$num/6]${NC} ${CYAN}${name}${NC}"
     echo -e "${GRAY}      ${address}${NC}"
 }
 
@@ -353,15 +359,31 @@ verify_deployed_and_runtime "LpExecutor" "$LP_EXECUTOR_ADDRESS"
 
 verify_executor_bindings "LpExecutor" "$LP_EXECUTOR_ADDRESS" "PAIR_FACTORY_ADDRESS:$ACTUAL_STAKE_FACTORY"
 
-# 3. GroupActionExecutor.
-print_contract_header "3" "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS"
+# 3. GroupManager.
+print_contract_header "3" "GroupManager" "$GROUP_MANAGER_ADDRESS"
+verify_deployed_and_runtime "GroupManager" "$GROUP_MANAGER_ADDRESS"
+verify_address_binding "GroupManager" "$GROUP_MANAGER_ADDRESS" "SUBMIT_ADDRESS" "$SUBMIT_ADDRESS"
+verify_address_binding "GroupManager" "$GROUP_MANAGER_ADDRESS" "MEMBER_NFT_ADDRESS" "$MEMBER_NFT_ADDRESS"
+verify_address_binding "GroupManager" "$GROUP_MANAGER_ADDRESS" "PHASE_ADDRESS" "$PHASE_ADDRESS"
+
+# 4. GroupMemberRelation.
+print_contract_header "4" "GroupMemberRelation" "$GROUP_MEMBER_RELATION_ADDRESS"
+verify_deployed_and_runtime "GroupMemberRelation" "$GROUP_MEMBER_RELATION_ADDRESS"
+verify_address_binding "GroupMemberRelation" "$GROUP_MEMBER_RELATION_ADDRESS" "GROUP_MANAGER_ADDRESS" "$GROUP_MANAGER_ADDRESS"
+verify_address_binding "GroupMemberRelation" "$GROUP_MEMBER_RELATION_ADDRESS" "MEMBER_NFT_ADDRESS" "$MEMBER_NFT_ADDRESS"
+verify_address_binding "GroupMemberRelation" "$GROUP_MEMBER_RELATION_ADDRESS" "PHASE_ADDRESS" "$PHASE_ADDRESS"
+
+# 5. GroupActionExecutor.
+print_contract_header "5" "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS"
 verify_deployed_and_runtime "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS" \
     "${GROUP_ACTION_LIBRARY_ARGS[@]}"
 
 verify_executor_bindings "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS"
+verify_address_binding "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS" "GROUP_MANAGER_ADDRESS" "$GROUP_MANAGER_ADDRESS"
+verify_address_binding "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS" "GROUP_MEMBER_RELATION_ADDRESS" "$GROUP_MEMBER_RELATION_ADDRESS"
 
-# 4. GroupServiceExecutor.
-print_contract_header "4" "GroupServiceExecutor" "$GROUP_SERVICE_EXECUTOR_ADDRESS"
+# 6. GroupServiceExecutor.
+print_contract_header "6" "GroupServiceExecutor" "$GROUP_SERVICE_EXECUTOR_ADDRESS"
 verify_deployed_and_runtime "GroupServiceExecutor" "$GROUP_SERVICE_EXECUTOR_ADDRESS" \
     "${GROUP_SERVICE_LIBRARY_ARGS[@]}"
 

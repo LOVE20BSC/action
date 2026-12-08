@@ -51,7 +51,7 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         vote.setVotesNumByProposalId(address(token2), 4, ACTION_3, 1000e18);
         token2.mint(GROUP_OWNER, ACTIVATION_STAKE);
         vm.prank(GROUP_OWNER);
-        token2.approve(address(executor), type(uint256).max);
+        token2.approve(address(groupManager), type(uint256).max);
         _createActionOn(address(token2), ACTION_3, _targetDataWith(address(joinToken), ACTIVATION_STAKE, PRECISION, 0, VERIFIER_STAKE));
         _activateGroupOn(address(token2), ACTION_3, GROUP_ID);
         _atPhase(5);
@@ -125,7 +125,7 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
 
         _atPhase(4);
         _deactivateGroup(GROUP_ID);
-        require(!executor.isGroupActive(address(token), ACTION_ID, GROUP_ID), "inactive");
+        require(!groupManager.isGroupActive(address(token), ACTION_ID, GROUP_ID), "inactive");
         require(executor.isGroupMember(GROUP_ID, MEMBER1_ID), "membership untouched");
         (uint256[] memory memberIds, uint256 total) = executor.joinedMemberIdsByGroupId(GROUP_ID, 0, 10, false);
         require(total == 1 && memberIds[0] == MEMBER1_ID, "index untouched");
