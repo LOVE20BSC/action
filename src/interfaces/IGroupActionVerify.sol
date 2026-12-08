@@ -261,7 +261,7 @@ interface IGroupActionVerify is IVerificationInfo, IGroupActionVerifyEvents, IGr
         uint256 verifierId
     ) external;
 
-    function updateVerifierCandidate(
+    function updateVerifierCandidateNextRound(
         address tokenAddress,
         uint256 actionId,
         uint256 verifierId,

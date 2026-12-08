@@ -697,13 +697,15 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function updateVerifierCandidate(
+    function updateVerifierCandidateNextRound(
         address tokenAddress,
         uint256 actionId,
         uint256 verifierId,
         string calldata description
     ) external nonReentrant {
-        GroupActionVerify.updateVerifierCandidate(_layout, _protocol(), tokenAddress, actionId, verifierId, description);
+        GroupActionVerify.updateVerifierCandidateNextRound(
+            _layout, _protocol(), tokenAddress, actionId, verifierId, description
+        );
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)

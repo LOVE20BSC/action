@@ -45,7 +45,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         require(listed && keccak256(bytes(description)) == keccak256("verifier"), "resumed with the original text");
         require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == VERIFIER_STAKE, "new stake locked");
         vm.prank(VERIFIER);
-        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "after resume");
+        executor.updateVerifierCandidateNextRound(address(token), ACTION_ID, VERIFIER_ID, "after resume");
         require(keccak256(bytes(_candidateDescription(2))) == keccak256("verifier"), "resumed text frozen this round");
         require(keccak256(bytes(_candidateDescription(3))) == keccak256("after resume"), "edit takes effect next round");
 
@@ -65,17 +65,17 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         _joinVerifierCandidate();
         _castVerifierVotes();
         vm.prank(VERIFIER);
-        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "next text");
+        executor.updateVerifierCandidateNextRound(address(token), ACTION_ID, VERIFIER_ID, "next text");
         require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == VERIFIER_STAKE, "one deposit");
         require(keccak256(bytes(_candidateDescription(2))) == keccak256("verifier"), "current text frozen");
         vm.prank(VERIFIER);
-        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "latest next text");
+        executor.updateVerifierCandidateNextRound(address(token), ACTION_ID, VERIFIER_ID, "latest next text");
         require(keccak256(bytes(_candidateDescription(3))) == keccak256("latest next text"), "next-round edit can be replaced");
         (uint256 verifierId, uint256 votes,) = executor.verifierElectionByRound(address(token), 2, ACTION_ID);
         require(verifierId == VERIFIER_ID && votes == 100e18, "edits preserve votes");
         _atPhase(3);
         vm.prank(VERIFIER);
-        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "round four");
+        executor.updateVerifierCandidateNextRound(address(token), ACTION_ID, VERIFIER_ID, "round four");
         require(keccak256(bytes(_candidateDescription(3))) == keccak256("latest next text"), "next edit cannot change current round");
         require(keccak256(bytes(_candidateDescription(2))) == keccak256("verifier"), "historical text frozen");
     }
@@ -132,7 +132,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         _castVotesForAt(VERIFIER_ID, 1, 3);
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierNotCandidate.selector, VERIFIER_ID));
-        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "exited candidate");
+        executor.updateVerifierCandidateNextRound(address(token), ACTION_ID, VERIFIER_ID, "exited candidate");
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierStakeUnsettled.selector, VERIFIER_ID));
         executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "unsettled candidate");
@@ -154,7 +154,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
     function testZeroVoteCandidateCanRejoinWithNewTextInTheExitRound() external {
         _joinVerifierCandidate();
         vm.prank(VERIFIER);
-        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "scheduled before exit");
+        executor.updateVerifierCandidateNextRound(address(token), ACTION_ID, VERIFIER_ID, "scheduled before exit");
         _exitCandidate();
         _withdrawStake();
         vm.prank(VERIFIER);

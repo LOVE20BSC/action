@@ -713,11 +713,11 @@ contract GroupActionEventsTest is
             description: "updated"
         });
         vm.prank(VERIFIER);
-        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "updated");
+        executor.updateVerifierCandidateNextRound(address(token), ACTION_ID, VERIFIER_ID, "updated");
 
         vm.recordLogs();
         vm.prank(VERIFIER);
-        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "updated");
+        executor.updateVerifierCandidateNextRound(address(token), ACTION_ID, VERIFIER_ID, "updated");
         require(vm.getRecordedLogs().length == 0, "a repeated edit emits no event");
     }
 
@@ -725,7 +725,7 @@ contract GroupActionEventsTest is
         vm.recordLogs();
         _joinVerifierCandidate();
         vm.prank(VERIFIER);
-        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "updated");
+        executor.updateVerifierCandidateNextRound(address(token), ACTION_ID, VERIFIER_ID, "updated");
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
 
         uint256 deposits;

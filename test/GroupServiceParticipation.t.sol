@@ -145,7 +145,7 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         executor.joinVerifierCandidate(address(token), SECOND_SOURCE_ACTION_ID, VERIFIER_ID, "candidate on the second action");
 
         vm.prank(VERIFIER);
-        executor.updateVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "edited");
+        executor.updateVerifierCandidateNextRound(address(token), ACTION_ID, VERIFIER_ID, "edited");
         _assertServiceStake(0, VERIFIER_STAKE + secondDeposit, VERIFIER_ID, VERIFIER_STAKE + secondDeposit);
 
         MockGroupActionToken childToken = new MockGroupActionToken();

@@ -22,7 +22,7 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
         require(token.balanceOf(address(executor)) == stake, "executor holds the stake");
 
         vm.prank(VERIFIER);
-        executor.updateVerifierCandidate(address(token), ACTION_2, VERIFIER_ID, "v2");
+        executor.updateVerifierCandidateNextRound(address(token), ACTION_2, VERIFIER_ID, "v2");
         require(token.balanceOf(VERIFIER) == before - stake, "an edit keeps the stake amount");
 
         vm.prank(VERIFIER);

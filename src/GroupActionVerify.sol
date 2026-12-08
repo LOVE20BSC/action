@@ -251,7 +251,7 @@ library GroupActionVerify {
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function updateVerifierCandidate(
+    function updateVerifierCandidateNextRound(
         GroupActionStorage.Layout storage self,
         GroupActionStorage.Protocol memory protocol,
         address tokenAddress,
