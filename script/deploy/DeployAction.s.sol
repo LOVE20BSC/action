@@ -13,12 +13,17 @@ import {IMint} from "@core/interfaces/IMint.sol";
 import {IStake} from "@core/interfaces/IStake.sol";
 import {ISubmit} from "@core/interfaces/ISubmit.sol";
 import {IVote} from "@core/interfaces/IVote.sol";
-import {IDeployActionErrors} from "../../src/interfaces/IDeployActionErrors.sol";
 import {IGroupActionExecutor} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {IGroupManager} from "../../src/interfaces/IGroupManager.sol";
 import {IGroupMemberRelation} from "../../src/interfaces/IGroupMemberRelation.sol";
 
 contract DeployAction is Script {
+    error DeploymentBindingMismatch(
+        bytes4 getter,
+        address expected,
+        address actual
+    );
+
     struct DeploymentAddresses {
         address lpExecutor;
         address groupManager;
@@ -39,7 +44,7 @@ contract DeployAction is Script {
 
     function _validateBinding(bytes4 getter, address expected, address actual) internal pure {
         if (actual != expected) {
-            revert IDeployActionErrors.DeploymentBindingMismatch(getter, expected, actual);
+            revert DeploymentBindingMismatch(getter, expected, actual);
         }
     }
 

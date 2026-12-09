@@ -68,8 +68,8 @@ interface IGroupMemberRelation is IGroupMemberRelationErrors, IGroupMemberRelati
         returns (uint256[] memory groupIds, uint256 totalCount);
 
     function memberIdsByParentId(
-        uint256 parentId,
         uint256 groupId,
+        uint256 parentId,
         uint256 offset,
         uint256 limit,
         bool reverse

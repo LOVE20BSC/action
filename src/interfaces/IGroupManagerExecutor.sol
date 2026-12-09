@@ -17,18 +17,18 @@ interface IGroupManagerExecutor is IGroupManagerExecutorErrors {
 
     function onGroupActivated(
         address tokenAddress,
+        uint256 round,
         uint256 actionId,
         uint256 groupId,
         uint256 stakeAmount,
-        uint256 round,
         bytes calldata data
     ) external;
 
     function onGroupDeactivated(
         address tokenAddress,
+        uint256 round,
         uint256 actionId,
         uint256 groupId,
-        uint256 stakeAmount,
-        uint256 round
+        uint256 stakeAmount
     ) external;
 }

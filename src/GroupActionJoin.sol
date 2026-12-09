@@ -678,7 +678,7 @@ library GroupActionJoin {
         )
     {
         return IGroupMemberRelation(protocol.groupMemberRelationAddress).memberIdsByParentId(
-            providerId, groupId, offset, limit, reverse
+            groupId, providerId, offset, limit, reverse
         );
     }
 

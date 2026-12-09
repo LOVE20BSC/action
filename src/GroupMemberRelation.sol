@@ -129,8 +129,8 @@ contract GroupMemberRelation is IGroupMemberRelation {
     }
 
     function memberIdsByParentId(
-        uint256 parent,
         uint256 groupId,
+        uint256 parent,
         uint256 offset,
         uint256 limit,
         bool reverse

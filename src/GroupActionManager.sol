@@ -106,10 +106,10 @@ library GroupActionManager {
         GroupActionStorage.Layout storage self,
         GroupActionStorage.Protocol memory protocol,
         address tokenAddress,
+        uint256 round,
         uint256 actionId,
         uint256 groupId,
         uint256 stakeAmount,
-        uint256 round,
         bytes calldata data
     ) external {
         GroupConfig memory config = abi.decode(data, (GroupConfig));

@@ -40,6 +40,7 @@ FAMILIES = {
     "action.registry": {"root": ("tokenAddress",), "round_after": ("actionId",)},
     "action.config": {"root": ("tokenAddress",), "round_after": ()},
     "action.group": {"root": ("tokenAddress",), "round_after": ("actionId",)},
+    "action.relation": {"root": ("groupId",), "round_after": ()},
     "action.participation": {
         "root": ("tokenAddress", "serviceTokenAddress"),
         "round_after": ("memberId",),

@@ -109,11 +109,13 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
     }
 
     function _recordActivation(ActivationContext memory activation) private {
-        Activation storage record = _activations[activation.tokenAddress][activation.actionId][activation.groupId];
-        record.executor = activation.executor;
-        record.stakeAmount = activation.stakeAmount;
-        record.activatedRound = activation.round;
-        record.active = true;
+        _activations[activation.tokenAddress][activation.actionId][activation.groupId] = Activation({
+            executor: activation.executor,
+            stakeAmount: activation.stakeAmount,
+            activatedRound: activation.round,
+            deactivatedRound: 0,
+            active: true
+        });
         _lockedStakeByToken[activation.tokenAddress] += activation.stakeAmount;
         _activationStakeByActionId[activation.tokenAddress][activation.actionId] += activation.stakeAmount;
         _activationStakeByGroupId[activation.tokenAddress][activation.groupId] += activation.stakeAmount;
@@ -128,10 +130,10 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
     function _notifyActivation(ActivationContext memory activation, bytes calldata data) private {
         IGroupManagerExecutor(activation.executor).onGroupActivated{gas: ACTIVATION_CALLBACK_GAS}(
             activation.tokenAddress,
+            activation.round,
             activation.actionId,
             activation.groupId,
             activation.stakeAmount,
-            activation.round,
             data
         );
         emit IGroupManagerEvents.GroupActivated({
@@ -179,7 +181,7 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
         _recordStakeSnapshot(tokenAddress, groupId, round);
 
         (bool callbackSucceeded, bytes memory reason) =
-            _callDeactivationCallback(executor, tokenAddress, actionId, groupId, stakeAmount, round);
+            _callDeactivationCallback(executor, tokenAddress, round, actionId, groupId, stakeAmount);
         if (!callbackSucceeded) {
             emit GroupDeactivationCallbackFailed({
                 tokenAddress: tokenAddress,
@@ -336,13 +338,13 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
     function _callDeactivationCallback(
         address executor,
         address tokenAddress,
+        uint256 round,
         uint256 actionId,
         uint256 groupId,
-        uint256 stakeAmount,
-        uint256 round
+        uint256 stakeAmount
     ) private returns (bool success, bytes memory reason) {
         bytes memory callData = abi.encodeCall(
-            IGroupManagerExecutor.onGroupDeactivated, (tokenAddress, actionId, groupId, stakeAmount, round)
+            IGroupManagerExecutor.onGroupDeactivated, (tokenAddress, round, actionId, groupId, stakeAmount)
         );
         uint256 returnDataSize;
         assembly {

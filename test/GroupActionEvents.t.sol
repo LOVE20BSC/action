@@ -398,9 +398,10 @@ contract GroupActionEventsTest is
             logs[0].topics[0] == keccak256("GroupDeactivated(address,uint256,uint256,uint256,uint256)"),
             "deactivated"
         );
-        (bool active, uint256 activatedRound, uint256 deactivatedRound,) =
+        (bool active, uint256 activatedRound, uint256 deactivatedRound, address inactiveExecutor) =
             groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
         require(!active && deactivatedRound == 4, "inactive with deactivated round");
+        require(activatedRound == 3 && inactiveExecutor == address(executor), "original activation retained");
 
         _atPhase(5);
         vm.recordLogs();
@@ -429,8 +430,7 @@ contract GroupActionEventsTest is
         require(activeExecutor == address(executor), "active executor recorded");
         require(activeAfter, "active again");
         require(reactivatedRound == 5, "reactivation round");
-        require(deactivatedRoundAfter == 4, "deactivation round remains historical");
-        require(activatedRound == 3, "original activation round");
+        require(deactivatedRoundAfter == 0, "reactivation resets the deactivation round");
     }
 
     function _assertWithdrawal(

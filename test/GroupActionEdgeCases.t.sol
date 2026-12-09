@@ -80,7 +80,7 @@ contract GroupActionEdgeCasesTest is GroupActionExecutorTestBase {
         GroupConfig memory config = executor.groupConfig(address(token), ACTION_ID, GROUP_ID);
         (bool active, uint256 activatedRound, uint256 deactivatedRound,) =
             groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
-        require(active && activatedRound == 5 && deactivatedRound == 4, "reactivated at the new round");
+        require(active && activatedRound == 5 && deactivatedRound == 0, "reactivated at the new round");
         require(config.minJoinAmount == 1e18, "config restored");
         require(groupManager.activationStakeByActionId(address(token), ACTION_ID) == ACTIVATION_STAKE, "stake taken again");
 

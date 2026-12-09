@@ -3,7 +3,6 @@ pragma solidity =0.8.37;
 
 import {Test} from "@forge-std/Test.sol";
 import {DeployAction} from "../script/deploy/DeployAction.s.sol";
-import {IDeployActionErrors} from "../src/interfaces/IDeployActionErrors.sol";
 
 contract DeployActionHarness is DeployAction {
     function validateBindingForTest(bytes4 getter, address expected, address actual) external pure {
@@ -306,7 +305,7 @@ contract DeployActionTest is Test {
         address actual = makeAddr("actualManager");
 
         vm.expectRevert(
-            abi.encodeWithSelector(IDeployActionErrors.DeploymentBindingMismatch.selector, getter, expected, actual)
+            abi.encodeWithSelector(DeployAction.DeploymentBindingMismatch.selector, getter, expected, actual)
         );
         deployer.validateBindingForTest(getter, expected, actual);
     }

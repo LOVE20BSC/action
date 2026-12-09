@@ -58,7 +58,7 @@ contract HostileGroupManagerExecutor is IGroupManagerExecutor {
         if (failActivation) revert ActivationCallbackFailure();
     }
 
-    function onGroupDeactivated(address tokenAddress, uint256 actionId, uint256 groupId, uint256, uint256) external {
+    function onGroupDeactivated(address tokenAddress, uint256, uint256 actionId, uint256 groupId, uint256) external {
         require(msg.sender == address(manager), "only manager calls deactivation callback");
         (reentrantDeactivationSucceeded,) =
             address(manager).call(abi.encodeCall(GroupManager.deactivateGroup, (tokenAddress, actionId, groupId)));
@@ -104,6 +104,13 @@ contract GroupManagerSecurityTest is GroupActionExecutorTestBase {
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
         bytes memory opaqueData = hex"deadbeef010203";
 
+        vm.expectCall(
+            address(hostileExecutor),
+            abi.encodeCall(
+                IGroupManagerExecutor.onGroupActivated,
+                (address(token), 3, ACTION_ID, GROUP_ID, ACTIVATION_STAKE, opaqueData)
+            )
+        );
         vm.prank(GROUP_OWNER);
         groupManager.activateGroup(address(token), ACTION_ID, GROUP_ID, opaqueData);
 
@@ -123,6 +130,12 @@ contract GroupManagerSecurityTest is GroupActionExecutorTestBase {
 
         uint256 ownerBalanceBefore = token.balanceOf(GROUP_OWNER);
         uint256 attackerBalanceBefore = token.balanceOf(ATTACKER);
+        vm.expectCall(
+            address(hostileExecutor),
+            abi.encodeCall(
+                IGroupManagerExecutor.onGroupDeactivated, (address(token), 4, ACTION_ID, GROUP_ID, ACTIVATION_STAKE)
+            )
+        );
         _deactivateHostileGroup(ACTION_ID, GROUP_ID);
 
         require(

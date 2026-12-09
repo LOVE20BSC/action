@@ -68,14 +68,14 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
 
     function onGroupActivated(
         address tokenAddress,
+        uint256 round,
         uint256 actionId,
         uint256 groupId,
         uint256 stakeAmount,
-        uint256 round,
         bytes calldata data
     ) external override onlyGroupManager {
         GroupActionManager.onGroupActivated(
-            _layout, _protocol(), tokenAddress, actionId, groupId, stakeAmount, round, data
+            _layout, _protocol(), tokenAddress, round, actionId, groupId, stakeAmount, data
         );
     }
 
