@@ -48,7 +48,7 @@ contract HostileGroupManagerExecutor is IGroupManagerExecutor {
         changeGroupOwnerOnDeactivation = changeOwner;
     }
 
-    function requiredActivationStake(address, uint256) external view returns (uint256) {
+    function requiredGroupActivationStakeAmount(address, uint256) external view returns (uint256) {
         return stakeQuote;
     }
 

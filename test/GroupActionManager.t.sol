@@ -463,7 +463,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
             "original join token retained"
         );
         require(
-            executor.requiredActivationStake(address(token), ACTION_ID) == ACTIVATION_STAKE,
+            executor.requiredGroupActivationStakeAmount(address(token), ACTION_ID) == ACTIVATION_STAKE,
             "original activation stake retained"
         );
         require(
@@ -487,7 +487,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
             "phase-zero join token stored"
         );
         require(
-            executor.requiredActivationStake(address(token), ACTION_2) == ACTIVATION_STAKE,
+            executor.requiredGroupActivationStakeAmount(address(token), ACTION_2) == ACTIVATION_STAKE,
             "phase-zero activation stake stored"
         );
         require(
@@ -522,7 +522,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
             "phase-zero join token retained"
         );
         require(
-            executor.requiredActivationStake(address(token), ACTION_2) == ACTIVATION_STAKE,
+            executor.requiredGroupActivationStakeAmount(address(token), ACTION_2) == ACTIVATION_STAKE,
             "phase-zero activation stake retained"
         );
         require(

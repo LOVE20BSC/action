@@ -10,7 +10,7 @@ interface IGroupManagerExecutorErrors {
 }
 
 interface IGroupManagerExecutor is IGroupManagerExecutorErrors {
-    function requiredActivationStake(
+    function requiredGroupActivationStakeAmount(
         address tokenAddress,
         uint256 actionId
     ) external view returns (uint256);

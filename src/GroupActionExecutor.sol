@@ -57,13 +57,13 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return _layout.joinTokenAddressByActionId[tokenAddress][actionId];
     }
 
-    function requiredActivationStake(address tokenAddress, uint256 actionId)
+    function requiredGroupActivationStakeAmount(address tokenAddress, uint256 actionId)
         external
         view
         override
         returns (uint256)
     {
-        return _layout.requiredActivationStakeByActionId[tokenAddress][actionId];
+        return _layout.requiredGroupActivationStakeAmountByActionId[tokenAddress][actionId];
     }
 
     function onGroupActivated(

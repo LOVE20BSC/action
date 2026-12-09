@@ -88,9 +88,8 @@ library GroupActionManager {
         self.verificationDescriptionsByActionId[tokenAddress][actionId] = data.verificationDescriptions;
 
         self.joinTokenAddressByActionId[tokenAddress][actionId] = data.joinTokenAddress;
-        // Load-bearing: written only here. Refunds read this value instead of a per-group ledger, so a
-        // later write while groups are active would over-refund out of the other groups' stake.
-        self.requiredActivationStakeByActionId[tokenAddress][actionId] = data.activationStakeAmount;
+        // Fixed at action creation. GroupManager records the amount paid by each group for its refund.
+        self.requiredGroupActivationStakeAmountByActionId[tokenAddress][actionId] = data.activationStakeAmount;
         self.maxJoinAmountRatioByActionId[tokenAddress][actionId] = data.maxJoinAmountRatio;
         self.activationMinGovRatioByActionId[tokenAddress][actionId] = data.activationMinGovRatio;
         self.requiredVerifierStakeByActionId[tokenAddress][actionId] = data.verifierStakeAmount;
@@ -310,7 +309,7 @@ library GroupActionManager {
             tokenAddress: tokenAddress,
             actionId: actionId,
             joinTokenAddress: self.joinTokenAddressByActionId[tokenAddress][actionId],
-            activationStakeAmount: self.requiredActivationStakeByActionId[tokenAddress][actionId],
+            activationStakeAmount: self.requiredGroupActivationStakeAmountByActionId[tokenAddress][actionId],
             maxJoinAmountRatio: self.maxJoinAmountRatioByActionId[tokenAddress][actionId],
             activationMinGovRatio: self.activationMinGovRatioByActionId[tokenAddress][actionId],
             verifierStakeAmount: self.requiredVerifierStakeByActionId[tokenAddress][actionId],

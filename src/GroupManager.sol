@@ -104,7 +104,8 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
         activation.actionId = actionId;
         activation.groupId = groupId;
         activation.executor = executor;
-        activation.stakeAmount = IGroupManagerExecutor(executor).requiredActivationStake(tokenAddress, actionId);
+        activation.stakeAmount =
+            IGroupManagerExecutor(executor).requiredGroupActivationStakeAmount(tokenAddress, actionId);
         activation.round = IPhase(PHASE_ADDRESS).currentPhase();
     }
 

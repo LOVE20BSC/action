@@ -71,7 +71,7 @@ library GroupActionStorage {
         // tokenAddress => actionId => join token address
         mapping(address => mapping(uint256 => address)) joinTokenAddressByActionId;
         // tokenAddress => actionId => fixed activation stake required per group
-        mapping(address => mapping(uint256 => uint256)) requiredActivationStakeByActionId;
+        mapping(address => mapping(uint256 => uint256)) requiredGroupActivationStakeAmountByActionId;
         // tokenAddress => actionId => max join amount ratio (1e18 precision)
         mapping(address => mapping(uint256 => uint256)) maxJoinAmountRatioByActionId;
         // tokenAddress => actionId => activation min gov ratio (1e18 precision)
