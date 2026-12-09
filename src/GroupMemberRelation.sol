@@ -48,11 +48,7 @@ contract GroupMemberRelation is IGroupMemberRelation {
         uint256 groupId,
         uint256 memberId,
         uint256 parent
-    )
-        external
-        onlyActiveExecutor(tokenAddress, actionId, groupId)
-        returns (bool created)
-    {
+    ) external onlyActiveExecutor(tokenAddress, actionId, groupId) {
         if (memberId == groupId) revert GroupOwnerParentAssignmentRejected(groupId);
         if (parent == 0) revert ZeroParentId();
         if (parent == memberId) revert MemberSelfParentAssignmentRejected(memberId);
@@ -62,7 +58,7 @@ contract GroupMemberRelation is IGroupMemberRelation {
         if (parent != groupId && _relations[groupId][parent].parentId == 0) {
             revert ParentNotInGroup(groupId, parent);
         }
-        if (_relations[groupId][memberId].parentId != 0) return false;
+        if (_relations[groupId][memberId].parentId != 0) return;
 
         uint256 currentPhase = IPhase(PHASE_ADDRESS).currentPhase();
         if (currentPhase <= 1) revert JoinRoundNotStarted();
@@ -79,7 +75,6 @@ contract GroupMemberRelation is IGroupMemberRelation {
             joinRound: joinRound,
             executor: msg.sender
         });
-        return true;
     }
 
     function parentId(uint256 groupId, uint256 memberId)
@@ -116,7 +111,7 @@ contract GroupMemberRelation is IGroupMemberRelation {
     }
 
     function groupIdsWithChildrenByParentId(
-        uint256 parent,
+        uint256 requestedParentId,
         uint256 offset,
         uint256 limit,
         bool reverse
@@ -125,12 +120,12 @@ contract GroupMemberRelation is IGroupMemberRelation {
         view
         returns (uint256[] memory groupIds, uint256 totalCount)
     {
-        return _groupIdsByParentId[parent].values(offset, limit, reverse);
+        return _groupIdsByParentId[requestedParentId].values(offset, limit, reverse);
     }
 
     function memberIdsByParentId(
         uint256 groupId,
-        uint256 parent,
+        uint256 requestedParentId,
         uint256 offset,
         uint256 limit,
         bool reverse
@@ -139,7 +134,8 @@ contract GroupMemberRelation is IGroupMemberRelation {
         view
         returns (uint256[] memory memberIds, uint256[] memory joinRounds, uint256 totalCount)
     {
-        (memberIds, totalCount) = _memberIdsByParentIdByGroupId[parent][groupId].values(offset, limit, reverse);
+        (memberIds, totalCount) =
+            _memberIdsByParentIdByGroupId[requestedParentId][groupId].values(offset, limit, reverse);
         joinRounds = new uint256[](memberIds.length);
         for (uint256 i = 0; i < memberIds.length; ++i) {
             joinRounds[i] = _relations[groupId][memberIds[i]].joinRound;

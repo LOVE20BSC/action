@@ -117,21 +117,25 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
     function testOnlyActivatedExecutorCanSetParentAndNoopDoesNotEmitAgain() external {
         _join(PROVIDER_ID, 1e18, 0);
         vm.prank(address(executor));
-        require(
-            groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, GROUP_ID),
-            "first relation is created"
-        );
+        groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, GROUP_ID);
+        require(groupMemberRelation.hasRelation(GROUP_ID, MEMBER1_ID), "first relation is created");
+        (uint256 parentBefore, uint256 joinRoundBefore) = groupMemberRelation.parentId(GROUP_ID, MEMBER1_ID);
+        require(parentBefore == GROUP_ID, "first relation records the group owner as the parent");
 
         vm.prank(address(0xBAD));
         vm.expectRevert(
             abi.encodeWithSelector(IGroupMemberRelationErrors.UnauthorizedExecutor.selector, address(0xBAD), GROUP_ID)
         );
         groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, GROUP_ID);
+        require(!groupMemberRelation.hasRelation(GROUP_ID, MEMBER2_ID), "unauthorized call writes no relation");
 
         vm.recordLogs();
         vm.prank(address(executor));
+        groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, PROVIDER_ID);
+        require(groupMemberRelation.hasRelation(GROUP_ID, MEMBER1_ID), "relation survives the idempotent call");
+        (uint256 parentAfter, uint256 joinRoundAfter) = groupMemberRelation.parentId(GROUP_ID, MEMBER1_ID);
         require(
-            !groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, PROVIDER_ID),
+            parentAfter == parentBefore && joinRoundAfter == joinRoundBefore,
             "existing permanent relation is unchanged"
         );
         require(vm.getRecordedLogs().length == 0, "idempotent set emits no event");

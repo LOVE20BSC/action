@@ -12,7 +12,10 @@ interface IGroupMemberRelationEvents {
 }
 
 interface IGroupMemberRelationErrors {
-    error UnauthorizedExecutor(address executor, uint256 groupId);
+    error UnauthorizedExecutor(
+        address executor,
+        uint256 groupId
+    );
     error GroupNotExist(uint256 groupId);
     error GroupOwnerParentAssignmentRejected(uint256 groupId);
     error ZeroParentId();
@@ -37,9 +40,7 @@ interface IGroupMemberRelation is IGroupMemberRelationErrors, IGroupMemberRelati
         uint256 groupId,
         uint256 memberId,
         uint256 parentId
-    )
-        external
-        returns (bool created);
+    ) external;
 
     function parentId(
         uint256 groupId,
@@ -58,7 +59,7 @@ interface IGroupMemberRelation is IGroupMemberRelationErrors, IGroupMemberRelati
     function hasRelation(uint256 groupId, uint256 memberId) external view returns (bool);
 
     function groupIdsWithChildrenByParentId(
-        uint256 parentId,
+        uint256 requestedParentId,
         uint256 offset,
         uint256 limit,
         bool reverse
@@ -69,7 +70,7 @@ interface IGroupMemberRelation is IGroupMemberRelationErrors, IGroupMemberRelati
 
     function memberIdsByParentId(
         uint256 groupId,
-        uint256 parentId,
+        uint256 requestedParentId,
         uint256 offset,
         uint256 limit,
         bool reverse

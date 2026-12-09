@@ -3,6 +3,7 @@ pragma solidity =0.8.37;
 
 import {GroupManager} from "../src/GroupManager.sol";
 import {IGroupManagerExecutor} from "../src/interfaces/IGroupManagerExecutor.sol";
+import {IGroupMemberRelationErrors} from "../src/interfaces/IGroupMemberRelation.sol";
 import {GroupConfig} from "../src/interfaces/IGroupActionManager.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 import {MockGroupActionToken} from "./mocks/GroupActionExecutorMocks.sol";
@@ -209,12 +210,22 @@ contract GroupManagerSecurityTest is GroupActionExecutorTestBase {
         _deactivateHostileGroup(ACTION_ID, GROUP_ID);
 
         vm.prank(address(hostileExecutor));
-        vm.expectRevert();
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IGroupMemberRelationErrors.UnauthorizedExecutor.selector, address(hostileExecutor), GROUP_ID
+            )
+        );
         groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, GROUP_ID);
+        require(!groupMemberRelation.hasRelation(GROUP_ID, MEMBER1_ID), "expired authorization writes no relation");
 
         vm.prank(address(hostileExecutor));
-        bool created = groupMemberRelation.setParent(address(token), ACTION_2, GROUP_8, MEMBER1_ID, GROUP_8);
-        require(created, "other action retains independent relation write permission");
+        groupMemberRelation.setParent(address(token), ACTION_2, GROUP_8, MEMBER1_ID, GROUP_8);
+        require(
+            groupMemberRelation.hasRelation(GROUP_8, MEMBER1_ID),
+            "other action retains independent relation write permission"
+        );
+        (uint256 parent,) = groupMemberRelation.parentId(GROUP_8, MEMBER1_ID);
+        require(parent == GROUP_8, "relation records the group owner as the parent");
     }
 
     function _activateHostileGroup(uint256 groupId) private {
