@@ -114,6 +114,14 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
         groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, MEMBER2_ID);
     }
 
+    function testRelationWriteRequiresAStartedJoinRound() external {
+        _atPhase(1);
+        vm.prank(address(executor));
+        vm.expectRevert(abi.encodeWithSelector(IGroupMemberRelationErrors.JoinRoundNotStarted.selector));
+        groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, GROUP_ID);
+        require(!groupMemberRelation.hasRelation(GROUP_ID, MEMBER1_ID), "phase 1 writes no relation");
+    }
+
     function testOnlyActivatedExecutorCanSetParentAndNoopDoesNotEmitAgain() external {
         _join(PROVIDER_ID, 1e18, 0);
         vm.prank(address(executor));
