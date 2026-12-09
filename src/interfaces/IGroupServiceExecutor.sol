@@ -141,6 +141,7 @@ interface IGroupServiceExecutor is
     IGroupServiceExecutorErrors
 {
     function GROUP_ACTION_EXECUTOR_ADDRESS() external view returns (address);
+    function GROUP_MANAGER_ADDRESS() external view returns (address);
     function LAUNCH_ADDRESS() external view returns (address);
     function MAX_PROVIDER_LAYERS() external view returns (uint256);
     function currentVerifyRound() external view returns (uint256);
