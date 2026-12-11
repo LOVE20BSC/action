@@ -1,6 +1,6 @@
 # 链群服务
 
-[返回白皮书目录](DESIGN_WHITEPAPER.md) · [行动是怎样运转的](ACTION_TARGET.md)
+[返回白皮书目录](DESIGN_WHITEPAPER.md) · [行动是怎样运转的](ACTION-FLOW.md)
 
 一项链群行动要顺利完成，需要成员参与、链群 owner 组织、验证者确认成果。链群服务按这些成果计算链群 owner 和验证者的激励，链群 owner 可以从自己的服务份额中激励为链群带来行动者的资助者（Provider）和合伙人（Partner）。
 
@@ -33,7 +33,7 @@
 
 验证结束后，群主可以直接查询和领取。各链群完成评分时记录当轮验证过的行动，群主的权重只在这份名单上计算。整项行动完成验证并产生激励后，才计入权重。服务预算在第一次有效领取时铸造。
 
-服务的 `joinedAmountByActionId` 汇总来源社区全部 GroupAction 在该来源加入轮仍在锁定的链群激活质押和验证候选人质押。`joinedAmountByMemberId` 对指定 MemberNFT 身份汇总同一范围，其中角色身份为链群 owner 时使用 `groupId`，角色身份为验证者时使用 `verifierId`。两者都是 MemberNFT 的成员身份编号。同一身份兼任两种角色或涉及多个来源行动时，实际锁定金额相加。
+服务的 `joinedAmountByActionId` 汇总来源社区在该来源加入轮仍锁定的两类金额。激活质押来自共享 `GroupManager`，覆盖它管理的该社区各类行动。验证候选人质押来自服务绑定的 `GroupActionExecutor`。`joinedAmountByMemberId` 按指定 MemberNFT 身份汇总同一范围，其中角色身份为链群 owner 时使用 `groupId`，角色身份为验证者时使用 `verifierId`。同一身份兼任两种角色或涉及多个来源行动时，实际锁定金额相加。
 
 两类资金都使用来源社区代币，也就是服务的 `actionTokenAddress`。`joinTokenAddress` 返回这个社区代币，不返回来源成员加入 GroupAction 所用资产。来源行动若使用 LP token 等另一种资产，应从来源 `IGroupActionExecutor.joinTokenAddress(sourceTokenAddress, sourceActionId)` 读取；这里须传来源社区地址和来源行动 ID，不能用服务行动 ID 代替。
 
@@ -60,7 +60,7 @@
 
 按成果算出 80 枚时，如果治理占比是 1%，倍数是 3，该链群最多分到整轮 1000 枚服务激励的 3%，也就是 30 枚。超出的 50 枚由协议销毁。
 
-即使服务激励使用上一级社区的代币，也按**来源链群行动所在的社区**的治理票计算。倍数设为 0 时关闭上限。启用上限时，如果该轮验证结束时来源社区的治理总票数为零，链群 owner 按成果算出的激励全部销毁。验证者份额独立计算。
+即使服务激励使用上一级社区的代币，也按**来源链群行动所在的社区**的治理权计算。倍数设为 0 时关闭上限。启用上限时，如果该轮验证结束时来源社区的总治理权为零，链群 owner 按成果算出的激励全部销毁。验证者份额独立计算。
 
 ## 5. 链群 owner 怎样分账
 
@@ -69,6 +69,8 @@
 ### Provider 市场激励
 
 服务提案通过 `GroupServiceCreationParams.providerIncentiveRatios` 配置 Provider 激励，数组长度上限由 `MAX_PROVIDER_LAYERS` 给出。首项对应直接 Provider，后续项依次对应 Provider 的 Provider 及更上游归属。各项精度为 `1e18`，可以在中间层填零，合计最多 `1e18`。配置随提案固定，社区可通过新提案和投票采用其他比例。
+
+以上描述的是合约接受的配置范围：最多七层，每层比例可以为零，合约不要求非零比例连续排列。当前 `interface-dev` 的链群服务创建表单只显示两个百分比输入框，默认值均为 `0`，`0` 表示该层不设置激励；若第二层比例大于 `0`，第一层比例必须大于 `0`。因此，当前前端只提供直接 Provider 和第二层 Provider 的填写，并阻止这两层之间出现空档。前端规则见 [M0 交互规格 §3.14](https://github.com/LOVE20BSC/interface-dev/blob/main/docs/product/m0-ux-spec.md)，合约规则以本仓 `GroupServiceExecutor._checkProviderIncentiveRatios` 为准。
 
 GroupAction 在提前验证时，按来源行动创建时配置的追溯深度预先归集各层得分。每层预算按链群可分配服务激励乘以该层比例并向下取整。外部 Provider 的每层份额为该层预算乘以其该层归属行动激励，再除以源群整轮行动激励，向下取整；其中「该层归属行动激励」按行动侧的折扣规则计算（见[链群行动](GROUP_ACTION.md#7-验证评分怎样决定激励代币的铸造份额)）。同一身份在同一源群、同一来源行动兼得多个层级时，将逐层取整后的金额合并为一笔查询、支付和记账。来源行动支持的层数少于服务配置时，该来源行动在超出层级上分到的份额回到链群 owner。配置数组为空或所有比例均为零时，链群的可分配服务激励全数进入非 Provider 预算。
 

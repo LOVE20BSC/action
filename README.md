@@ -1,10 +1,22 @@
 # LOVE20BSC Action
 
-Action 维护 LP、GroupAction 和 GroupService 三类 Executor，依赖 `core`。Proposal 直接绑定一个 Executor，不经过统一 ActionTarget。
+Action 维护 LP、GroupAction 和 GroupService 三类 Proposal Executor，以及共享的 `GroupManager` 和 `GroupMemberRelation`，依赖 `core`。Proposal 直接绑定 Executor，各业务合约按其职责处理链上状态。
+
+Core 的 Proposal 回调与提案字段以当前 [IProposalExecutor](https://github.com/LOVE20BSC/core/blob/main/src/interfaces/IProposalExecutor.sol) 和 [ISubmit](https://github.com/LOVE20BSC/core/blob/main/src/interfaces/ISubmit.sol) 为准。Action 的预期行为见[本仓 Action 规格](docs/specs/README.md)，本仓自有 ABI 见 `src/interfaces/`。
 
 面向普通读者的说明见 [Action 白皮书](docs/DESIGN_WHITEPAPER.md)，涵盖行动运作、链群行动、链群服务和 LP 行动。
 
-迁移方式：每个合约先以固定旧提交建立原始快照，再按小步提交改造成 BSC 版本。旧代码来源：`LOVE20TKM/extension`、`LOVE20TKM/extension-group`、`LOVE20TKM/extension-lp`（提交版本见 [repositories.md](https://github.com/LOVE20BSC/matt-gov/blob/main/docs/repositories.md#旧代码基线)）。
+## 文档入口
+
+| 目标 | 权威入口 |
+| --- | --- |
+| 面向社区的协议规则与术语 | [LOVE20 协议文档](https://github.com/LOVE20BSC/docs/blob/main/index.md) · [正式术语表](https://github.com/LOVE20BSC/docs/blob/main/GLOSSARY.md) |
+| Action 参与者阅读路径 | [Action 白皮书](docs/DESIGN_WHITEPAPER.md)，从行动流程进入链群行动、链群服务或 LP 行动 |
+| Action 合约的预期行为与验收 | [Action 开发规格](docs/specs/README.md) · [跨仓验收标准](https://github.com/LOVE20BSC/matt-gov/blob/main/docs/acceptance.md) |
+| Core Proposal 字段与回调 ABI | [ISubmit.sol](https://github.com/LOVE20BSC/core/blob/main/src/interfaces/ISubmit.sol) · [IProposalExecutor.sol](https://github.com/LOVE20BSC/core/blob/main/src/interfaces/IProposalExecutor.sol) |
+| 合约工程、接口、事件与错误规范 | [合约开发规范](https://github.com/LOVE20BSC/matt-gov/blob/main/docs/dev-standards.md) · [事件规范](https://github.com/LOVE20BSC/matt-gov/blob/main/docs/event-standards.md) · [错误规范](https://github.com/LOVE20BSC/matt-gov/blob/main/docs/error-standards.md) |
+| 本仓实现、接口、测试与部署 | `src/`、`test/`、[`script/deploy/README.md`](script/deploy/README.md)；接口以本仓 `src/interfaces/` 为准 |
+
 
 ## 依赖
 
@@ -15,15 +27,18 @@ Action 维护 LP、GroupAction 和 GroupService 三类 Executor，依赖 `core`�
 
 Core 的接口以 `core` 代码库为准：生产代码通过 `@core/` 别名（指向 `lib/core/src/`）导入，例如 `@core/interfaces/...`；标准能力（如 ERC721 的 `ownerOf`）由 core 侧接口继承提供，因此本仓不另存 Core 接口副本。`lib/core` 须与 `core` 的 `main` 同步；本仓不直接声明 `libs` 与 OpenZeppelin，二者经 `lib/core` 的嵌套依赖解析，路径见 `remappings.txt`；升级 `lib/core` 时必须同步其嵌套子模块与 `core` 的 `foundry.lock`，并重跑本仓完整构建与测试。
 
-依赖版本固定在同一提交的 `.gitmodules` + `foundry.lock`（仅直接子模块；`libs`/OpenZeppelin 由 `lib/core` 的 commit 固定），跨仓解析路径固定在 `remappings.txt`；规则见 [合约开发规范](https://github.com/LOVE20BSC/matt-gov/blob/main/docs/dev-standards.md) §3.2。
+`lib/core/docs/whitepaper-core.md` 等 Core 文档随 `lib/core` 的 Git 固定版本提供，是 `core` 仓库内容的依赖快照。Core 文档的权威维护位置是 [`core/docs/`](https://github.com/LOVE20BSC/core/tree/main/docs)；本仓更新 Core 内容时应升级 `lib/core` 指针。
+
+依赖版本由子模块 gitlink 与 `foundry.lock` 在同一提交固定（lock 仅记录直接子模块，`libs`/OpenZeppelin 由 `lib/core` 的 commit 固定，`.gitmodules` 声明路径与 URL），跨仓解析路径固定在 `remappings.txt`；规则见 [合约开发规范](https://github.com/LOVE20BSC/matt-gov/blob/main/docs/dev-standards.md) §3.2。
 
 ## 当前状态
 
 - 仓库骨架与工具链已建立，编译基线为 Solidity `0.8.37`、Foundry `1.8.1`、`evm_version = "osaka"`，不使用 `via_ir`。
-- 提案直接绑定 Proposal Executor；Core 负责保存绑定关系，并直接调用创建、推举和投票回调，不再经过统一路由层。LP 与 GroupAction 在自己的 Executor 中维护参与和退出状态，GroupService 按来源 GroupAction 的结果结算角色激励，没有独立的服务加入或退出状态。其参与查询汇总来源社区仍在锁定的链群激活质押和验证候选人质押。行动级奖励状态由 Core Mint 独占，各 Executor 首次有效领取时铸出整笔奖励并执行本地分配。
-- 当前集成验收由本仓的 [`ExecutorCoreIntegration.t.sol`](test/integration/ExecutorCoreIntegration.t.sol)（真实 Core 回调、下一阶段链群加入和结算授权）与 [`LpExecutorRealIntegration.t.sol`](test/integration/LpExecutorRealIntegration.t.sol)（LP 生命周期）覆盖。旧 `love20-anvil/scenarios/lp-action-full-cycle.yml` 不再是工作区验收依赖，也不属于仓库级阻塞项。
-- GroupAction 已完成旧代码基线、改名、BSC 实现与单元测试（第 1-4 步），测试含事件、边界、fuzz 与 invariant 覆盖；GroupService 已完成旧代码基线、改名、BSC 实现与单元测试，`test/GroupService*.t.sol` 覆盖构造、来源结果结算、二次分配、事件与边界。
-- 自有接口以本仓 `src/interfaces/` 为唯一来源：`matt-gov` 的 `interfaces/` 自迁移后只保留说明（`interfaces/action/` 已迁出），不再存副本；Core 的接口不走暂存副本，直接使用 `lib/core/src/interfaces/`。
+- Core 保存 Proposal 与 Executor 的绑定关系，负责创建、推举和投票回调，以及每轮提案奖励的铸造账本。各内置 Executor 在首次有效结算时铸造整笔提案激励，随后按各自规则分配。
+- `GroupManager` 托管链群激活质押，维护激活状态及索引。`GroupMemberRelation` 维护跨行动的首次成员上游关系。LP 与 GroupAction 分别维护参与和退出状态。GroupService 按绑定 GroupAction 的成果计算角色奖励，并提供共享 Manager 激活质押与绑定 Executor 验证候选人质押的汇总查询。
+- 当前集成验收由本仓的 [`ExecutorCoreIntegration.t.sol`](test/integration/ExecutorCoreIntegration.t.sol)（真实 Core 回调、下一阶段链群加入和结算授权）与 [`LpExecutorRealIntegration.t.sol`](test/integration/LpExecutorRealIntegration.t.sol)（LP 生命周期）覆盖。
+- GroupAction 与 GroupService 的实现、接口、事件、边界、fuzz 和 invariant 测试已在本仓维护，`test/GroupService*.t.sol` 覆盖构造、来源结果结算、二次分配、事件与边界。
+- 自有接口以本仓 `src/interfaces/` 为唯一来源；Core 接口直接使用 `lib/core/src/interfaces/`，不维护副本。
 
 ## 成员激励接口
 

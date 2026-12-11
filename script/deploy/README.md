@@ -30,7 +30,7 @@ Executor 的可信地址根来自 Core 的 `Mint` 与 `Stake`。`LpExecutor` 和
 
 仓库提交的 `anvil31337_dev` 地址对来自已经运行的 canonical Anvil 整栈 bootstrap。逐仓独立部署会重新创建 Dex、Core 与 Action，即使还使用同名 profile 和链 ID，得到的 Core 地址也不保证与该 canonical 快照相同。两条流程互斥：
 
-- 复核已提交的 canonical 整栈时，保留提交的 Core/Action 地址对，不执行下面的 Dex/Core 重新部署，也不运行 Action 一键部署去生成另一套地址。`21_check.sh` 按本地产物比对链上 runtime，因此校验前提是 Action 源码、Core/链接依赖与构建配置都对应同一次部署。实际源码以 Anvil 导出的 `provenance.repos` 和同目录 `VERIFIED.md` 为准，可用 `jq '.provenance.repos'` 读取后检出匹配版本，详见 [Anvil export provenance](https://github.com/LOVE20BSC/anvil/blob/main/README.md#pinned-siblings-opt-in-make-bootstrap-pinned1)。
+- 复核已提交的 canonical 整栈时，保留提交的 Core/Action 地址对，不执行下面的 Dex/Core 重新部署，也不运行 Action 一键部署去生成另一套地址。`21_check.sh` 按本地产物比对链上 runtime，因此校验前提是 Action 源码、Core/链接依赖与构建配置都对应同一次部署。实际源码以 Anvil 导出的部署 JSON `provenance.repos` 为准，可用 `jq '.provenance.repos'` 读取后检出匹配版本。链上字节码摘要可从本地启动 Anvil 链后运行 `make verify` 重新取得，报告写入本地忽略的 `$EXPORT_DIR/VERIFIED.md`。详见 [Anvil 固定兄弟仓库](https://github.com/LOVE20BSC/anvil/blob/main/README.md#pinned-siblings-opt-in-make-bootstrap-pinned1)。
 - 逐仓独立部署时，每个网络（包括本地的 `anvil31337_dev`）都从同一 RPC 上的 Dex → Core → Action 顺序开始，并复制本次 Core 实际写出的地址簿。
 
 仅在逐仓独立部署时，按依赖顺序运行被依赖方。执行 Core 前，按 [Core 部署指南的“配置 DEX 地址”步骤](https://github.com/LOVE20BSC/core/blob/main/script/deploy/README.md#3-配置-dex-地址)把本次 Dex 部署写出的 `addresses.uniswapv2.params` 复制到 Core 的同名网络目录，不复用其他部署或快照中的 Dex 地址：
@@ -43,7 +43,7 @@ Executor 的可信地址根来自 Core 的 `Mint` 与 `Stake`。`LpExecutor` 和
 cp dex/script/network/anvil31337_dev/addresses.uniswapv2.params \
   core/script/network/anvil31337_dev/addresses.uniswapv2.params
 
-# 2) core：8 个核心合约（写入 core/script/network/<net>/addresses.core.params）
+# 2) 部署 Core，地址写入 core/script/network/<net>/addresses.core.params
 (cd core && ./script/deploy/one_click_deploy.sh anvil31337_dev)
 ```
 
