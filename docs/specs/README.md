@@ -1,21 +1,23 @@
-# Action 规格
+# Action 开发规格
 
-Action 实现 LP、GroupAction 和 GroupService 三类社群行动 Proposal。当前规格以本仓 `56a8e09` 的 Solidity 实现与锁定的 Core 依赖为核对基准。按下表从组件、接口和轮次开始阅读。
+[行动模型](00-action-model.md)说明一项提案怎样关联到行动、贡献与激励。各篇描述本仓当前实现，适合独立开发和复核。开发其他执行器时可按需选用[已有能力](../developing-an-action.md)。
 
-| 文档 | 职责 |
-| --- | --- |
-| [00-components.md](00-components.md) | Executor、依赖和职责边界 |
-| [00-executor-interface.md](00-executor-interface.md) | Proposal Executor 回调授权与内置 Executor 公共面 |
-| [02-phase-model.md](02-phase-model.md) | 阶段、Round 和服务验证复用 |
-| [03-participation.md](03-participation.md) | 参与资产来源、Provider 额度与撤回 |
-| [04-lp-executor.md](04-lp-executor.md) | LP 时间权重和激励上限 |
-| [05-group-action-executor.md](05-group-action-executor.md) | GroupAction 索引、历史、验证者申请和验证 |
-| [06-service-executor.md](06-service-executor.md) | 服务聚合与二次分配 |
-| [07-minting.md](07-minting.md) | 铸造链路、事件和错误 |
-| [08-testing.md](08-testing.md) | 验收 |
+## 从合约查规则
 
-Core 使用 `proposalId`，Executor 使用 `actionId` 业务别名，二者数值相同。Proposal 直接绑定 Executor。LP 与 GroupAction 各自持有参与状态，GroupManager 与 GroupMemberRelation 分别持有共享激活账本和永久关系。
+| 实现 | 行为规格 | 主要接口 |
+| --- | --- | --- |
+| [ExecutorBase](../../src/ExecutorBase.sol) | [回调、身份、轮次与铸造](01-executor-base.md) | [行动](../../src/interfaces/IActionExecutor.sol) · [成员铸造](../../src/interfaces/IMemberRewardExecutor.sol) |
+| [LpExecutor](../../src/LpExecutor.sol) | [LP 行动](02-lp-executor.md) | [流动性凭证参与](../../src/interfaces/ILpExecutor.sol) |
+| [GroupManager](../../src/GroupManager.sol) | [链群激活与质押](03-group-manager.md) | [管理](../../src/interfaces/IGroupManager.sol) · [回调](../../src/interfaces/IGroupManagerExecutor.sol) |
+| [GroupMemberRelation](../../src/GroupMemberRelation.sol) | [链群成员首次归属](04-group-member-relation.md) | [成员关系](../../src/interfaces/IGroupMemberRelation.sol) |
+| [GroupActionExecutor](../../src/GroupActionExecutor.sol) | [链群行动](05-group-action-executor.md) | [行动与贡献](../../src/interfaces/IGroupActionExecutor.sol) · [加入](../../src/interfaces/IGroupActionJoin.sol) · [验证](../../src/interfaces/IGroupActionVerify.sol) |
+| [GroupServiceExecutor](../../src/GroupServiceExecutor.sol) | [链群服务](06-group-service-executor.md) | [服务](../../src/interfaces/IGroupServiceExecutor.sol) · [合伙分账](../../src/interfaces/IGroupPartners.sol) |
 
-[跨仓领域上下文](https://github.com/LOVE20BSC/matt-gov/blob/main/CONTEXT.md) · [历史迁移差异](https://github.com/LOVE20BSC/matt-gov/blob/main/docs/specs/CHANGES-action.md)
+## 按问题阅读
 
-完整 ABI 以本仓 [`src/interfaces/`](../../src/interfaces) 为准。当前行为、测试与部署分别从本目录、[`test/`](../../test) 和[部署手册](../../script/deploy/README.md)进入。
+- **何时可以铸造，谁有权操作？** 先看[共同规则](01-executor-base.md)，再看对应执行器的计算方式。
+- **中途加入或撤回会改变哪一轮的激励？** [LP 行动](02-lp-executor.md)按存入时间扣减，[链群行动](05-group-action-executor.md)使用加入阶段结束时的参与量。
+- **提供代币后，谁能取回资产，谁获得贡献？** [链群行动](05-group-action-executor.md)规定额度和归还方式，[首次归属](04-group-member-relation.md)确定贡献追溯路径。
+- **如何复算四类服务角色的激励？** 先根据[链群行动](05-group-action-executor.md)确定来源贡献，再代入[链群服务](06-group-service-executor.md)的预算和分账公式。
+
+[仓库首页](../../README.md) · [开发新行动](../developing-an-action.md) · [Core 开发规格](https://github.com/LOVE20BSC/core/blob/main/docs/specs/README.md)

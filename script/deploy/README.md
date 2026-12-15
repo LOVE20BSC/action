@@ -95,7 +95,7 @@ new GroupActionExecutor(MINT_ADDRESS, GROUP_MANAGER_ADDRESS, GROUP_MEMBER_RELATI
 new GroupServiceExecutor(GROUP_ACTION_EXECUTOR_ADDRESS)
 ```
 
-上述地址在构造函数中固化为 immutable，部署后没有初始化入口。三个内置 Executor 可以复用共同实现与链接库，其他提案执行类型可以按自己的业务状态、参与方式和退出规则独立实现。链群行动每轮只有最终最高票验证者，不配置候补开放时段。部署入口为 `DeployAction.run()`，不需要 `action.params` 或 `GROUP_ACTION_SPLITS`。参与代币、质押数量、治理占比、最高扣罚比例等行动业务参数，在提案创建回调传入，规则见 [设计白皮书](../../docs/DESIGN_WHITEPAPER.md)。
+上述地址在构造函数中固化为 immutable，部署后没有初始化入口。三个内置 Executor 可以复用共同实现与链接库，其他提案执行类型可以按自己的业务状态、参与方式和退出规则独立实现。链群行动每轮只有最终最高票验证者，不配置候补开放时段。部署入口为 `DeployAction.run()`，不需要 `action.params` 或 `GROUP_ACTION_SPLITS`。参与代币、质押数量、治理占比、最高扣罚比例等行动业务参数，在提案创建回调传入，规则见 [行动开发规格](../../docs/specs/README.md)。
 
 ## 设计约定：自包含步骤
 
