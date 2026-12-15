@@ -13,7 +13,6 @@ import {IGroupManagerExecutorErrors} from "./interfaces/IGroupManagerExecutor.so
 import {IGroupMemberRelation} from "./interfaces/IGroupMemberRelation.sol";
 import {ExecutorBase} from "./ExecutorBase.sol";
 import {IGroupActionExecutor, IGroupActionExecutorErrors} from "./interfaces/IGroupActionExecutor.sol";
-import {GroupConfig} from "./interfaces/IGroupActionManager.sol";
 import {VerifierElectionStatus, VerifierStakeWithdrawalStatus} from "./interfaces/IGroupActionVerify.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
 import {JoinInfo} from "./interfaces/IGroupActionJoin.sol";
@@ -66,18 +65,12 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return _layout.requiredGroupActivationStakeAmountByActionId[tokenAddress][actionId];
     }
 
-    function onGroupActivated(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 groupId,
-        uint256 stakeAmount,
-        bytes calldata data
-    ) external override onlyGroupManager {
-        GroupActionManager.onGroupActivated(
-            _layout, _protocol(), tokenAddress, round, actionId, groupId, stakeAmount, data
-        );
-    }
+    function onGroupActivated(address, uint256, uint256, uint256, uint256)
+        external
+        view
+        override
+        onlyGroupManager
+    {}
 
     function onGroupDeactivated(
         address,
@@ -87,12 +80,16 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256
     ) external view override onlyGroupManager {}
 
+    function minJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256) {
+        return _layout.minJoinAmountByActionId[tokenAddress][actionId];
+    }
+
     function maxJoinAmountRatio(address tokenAddress, uint256 actionId) external view returns (uint256) {
         return _layout.maxJoinAmountRatioByActionId[tokenAddress][actionId];
     }
 
-    function activationMinGovRatio(address tokenAddress, uint256 actionId) external view returns (uint256) {
-        return _layout.activationMinGovRatioByActionId[tokenAddress][actionId];
+    function isGroupActionCreated(address tokenAddress, uint256 actionId) external view returns (bool) {
+        return _layout.createdRoundByActionId[tokenAddress][actionId] != 0;
     }
 
     function requiredVerifierStake(address tokenAddress, uint256 actionId) external view returns (uint256) {
@@ -866,32 +863,6 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function setGroupConfig(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId,
-        GroupConfig calldata config
-    ) external {
-        GroupActionManager.setGroupConfig(_layout, _protocol(), tokenAddress, actionId, groupId, config);
-    }
-
-    function groupConfig(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId
-    ) external view returns (GroupConfig memory config) {
-        return GroupActionManager.groupConfig(_layout, tokenAddress, actionId, groupId);
-    }
-
-    function descriptionByRound(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 groupId
-    ) external view returns (string memory) {
-        return GroupActionManager.descriptionByRound(_layout, tokenAddress, round, actionId, groupId);
-    }
-
     function maxJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256) {
         return GroupActionManager.maxJoinAmount(_layout, _protocol(), tokenAddress, actionId);
     }

@@ -37,7 +37,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
         _fundJoinTokenFor(GROUP_OWNER, 1e18);
         vm.prank(GROUP_OWNER);
-        groupManager.activateGroup(address(token), actionId, GROUP_ID, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(address(token), actionId, GROUP_ID, "group");
         _joinOn(address(token), actionId, GROUP_ID, GROUP_OWNER_ID, 1e18);
 
         for (uint256 reverseIndex = chain.length; reverseIndex > 0; --reverseIndex) {
@@ -452,7 +452,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _openJoinPhase();
         _fundTokenFor(PROVIDER, ACTIVATION_STAKE);
         vm.prank(PROVIDER);
-        groupManager.activateGroup(address(token), ACTION_ID, PROVIDER_ID, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(address(token), ACTION_ID, PROVIDER_ID, "group");
         _fundJoinTokenFor(MEMBER1, 100e18);
         _fundJoinTokenFor(PROVIDER, 2 * PROVIDER_QUOTA);
         _join(PROVIDER_ID, PROVIDER_QUOTA, 0);

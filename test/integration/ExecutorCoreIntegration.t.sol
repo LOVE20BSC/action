@@ -12,7 +12,6 @@ import {GroupActionCreationParams, IGroupActionExecutor} from "../../src/interfa
 import {IGroupActionJoinErrors, JoinInfo} from "../../src/interfaces/IGroupActionJoin.sol";
 import {IGroupActionVerifyErrors, VerifierElectionStatus} from "../../src/interfaces/IGroupActionVerify.sol";
 import {GroupServiceCreationParams} from "../../src/interfaces/IGroupServiceExecutor.sol";
-import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
 import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
 import {MockProposalExecutor} from "../mocks/ProposalExecutorMocks.sol";
 import {MockUniswapV2Factory, MockUniswapV2Router} from "../mocks/UniswapV2Mocks.sol";
@@ -413,8 +412,8 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         GroupActionCreationParams memory params = GroupActionCreationParams({
             joinTokenAddress: address(token),
             activationStakeAmount: 0,
+            minJoinAmount: 1,
             maxJoinAmountRatio: 1e18,
-            activationMinGovRatio: 0,
             verifierStakeAmount: 0,
             verifierPunishmentRatio: 9e17,
             providerTraceDepth: 2,
@@ -431,7 +430,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
             address(token),
             sourceActionId,
             1,
-            abi.encode(GroupConfig("Alice group", 0, 1, 0, 0))
+            "Alice group"
         );
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -489,8 +488,8 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
             abi.encode(GroupActionCreationParams({
                 joinTokenAddress: address(token),
                 activationStakeAmount: 0,
+                minJoinAmount: 1,
                 maxJoinAmountRatio: 1e18,
-                activationMinGovRatio: 0,
                 verifierStakeAmount: candidateStake,
                 verifierPunishmentRatio: 9e17,
                 providerTraceDepth: 0,
@@ -538,8 +537,8 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         GroupActionCreationParams memory groupParams = GroupActionCreationParams({
             joinTokenAddress: address(token),
             activationStakeAmount: 0,
+            minJoinAmount: 1,
             maxJoinAmountRatio: 1e18,
-            activationMinGovRatio: 0,
             verifierStakeAmount: 0,
             verifierPunishmentRatio: 9e17,
             providerTraceDepth: 2,
@@ -568,7 +567,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
             address(token),
             sourceActionId,
             1,
-            abi.encode(GroupConfig("Alice group", 0, 1, 0, 0))
+            "Alice group"
         );
         group.join(
             address(token),
@@ -629,8 +628,8 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         GroupActionCreationParams memory params = GroupActionCreationParams({
             joinTokenAddress: address(token),
             activationStakeAmount: 0,
+            minJoinAmount: 1,
             maxJoinAmountRatio: 1e18,
-            activationMinGovRatio: 0,
             verifierStakeAmount: 0,
             verifierPunishmentRatio: 9e17,
             providerTraceDepth: 2,

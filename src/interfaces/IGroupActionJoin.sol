@@ -92,21 +92,6 @@ interface IGroupActionJoinErrors {
         uint256 actual,
         uint256 limit
     );
-    error GroupMaxJoinAmountExceeded(
-        uint256 memberId,
-        uint256 actual,
-        uint256 limit
-    );
-    error GroupCapacityExceeded(
-        uint256 groupId,
-        uint256 actual,
-        uint256 limit
-    );
-    error GroupAccountsFull(
-        uint256 groupId,
-        uint256 count,
-        uint256 maxCount
-    );
     error BelowMinJoinAmount(
         uint256 actual,
         uint256 minAmount

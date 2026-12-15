@@ -88,7 +88,7 @@ library GroupActionJoin {
             revert IGroupActionJoinErrors.AlreadyInOtherGroup(memberId, joinedGroupId, groupId);
         }
 
-        _checkGroupConstraints(self, protocol, tokenAddress, actionId, groupId, memberId, amount, joinedGroupId == 0);
+        _checkJoinConstraints(self, protocol, tokenAddress, actionId, groupId, memberId, amount, joinedGroupId == 0);
 
         uint256 round = ActionRoundAxis.currentJoinRound(protocol.phaseAddress);
 
@@ -820,7 +820,7 @@ library GroupActionJoin {
         self.joinedAmountByActionId[tokenAddress][actionId].decrease(round, amount);
     }
 
-    function _checkGroupConstraints(
+    function _checkJoinConstraints(
         GroupActionStorage.Layout storage self,
         GroupActionStorage.Protocol memory protocol,
         address tokenAddress,
@@ -830,7 +830,6 @@ library GroupActionJoin {
         uint256 amount,
         bool isFirstJoin
     ) internal view {
-        GroupActionStorage.GroupState storage group = self.groupState[tokenAddress][actionId][groupId];
         if (!IGroupManager(protocol.groupManagerAddress).isGroupActive(tokenAddress, actionId, groupId)) {
             revert IGroupManagerErrors.GroupNotActive(groupId);
         }
@@ -838,25 +837,10 @@ library GroupActionJoin {
         uint256 newTotal = self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue()
             + self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() + amount;
 
-        if (group.config.maxJoinAmount != 0 && newTotal > group.config.maxJoinAmount) {
-            revert IGroupActionJoinErrors.GroupMaxJoinAmountExceeded(memberId, newTotal, group.config.maxJoinAmount);
-        }
-
         if (isFirstJoin) {
-            uint256 memberCount = self.memberIdsByGroupId[tokenAddress][actionId][groupId].count();
-            if (group.config.maxAccounts != 0 && memberCount >= group.config.maxAccounts) {
-                revert IGroupActionJoinErrors.GroupAccountsFull(groupId, memberCount, group.config.maxAccounts);
-            }
-            if (amount < group.config.minJoinAmount) {
-                revert IGroupActionJoinErrors.BelowMinJoinAmount(amount, group.config.minJoinAmount);
-            }
-        }
-
-        if (group.config.maxCapacity != 0) {
-            uint256 groupTotal = self.joinedAmountByGroupId[tokenAddress][actionId][groupId].latestValue();
-            uint256 newGroupTotal = groupTotal + amount;
-            if (newGroupTotal > group.config.maxCapacity) {
-                revert IGroupActionJoinErrors.GroupCapacityExceeded(groupId, newGroupTotal, group.config.maxCapacity);
+            uint256 minimum = self.minJoinAmountByActionId[tokenAddress][actionId];
+            if (amount < minimum) {
+                revert IGroupActionJoinErrors.BelowMinJoinAmount(amount, minimum);
             }
         }
 

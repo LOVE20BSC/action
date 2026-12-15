@@ -6,7 +6,6 @@ import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {GroupServiceCreationParams} from "../../src/interfaces/IGroupServiceExecutor.sol";
-import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
 
 contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
     uint256 private constant OWNER_ID = 1;
@@ -71,7 +70,7 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
 
     function _createActions() private {
         bytes memory groupData = abi.encode(
-            GroupActionCreationParams(address(token), 0, 1e18, 0, 0, 0.9e18, 1, new string[](0), new string[](0))
+            GroupActionCreationParams(address(token), 0, 1, 1e18, 0, 0.9e18, 1, new string[](0), new string[](0))
         );
         sourceAction =
             _submitActionProposal(OWNER_ID, "One source", address(group), groupData);
@@ -125,7 +124,7 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
 
     function _join(uint256 count, bool distinctProviders) private {
         vm.startPrank(member1);
-        groupManager.activateGroup(address(token), sourceAction, OWNER_ID, abi.encode(GroupConfig("Group", 0, 1, 0, 0)));
+        groupManager.activateGroup(address(token), sourceAction, OWNER_ID, "Group");
         group.join(address(token), sourceAction, OWNER_ID, OWNER_ID, OWNER_AMOUNT, 0, new string[](0));
         vm.stopPrank();
         vm.startPrank(member2);

@@ -7,7 +7,7 @@ LpActionCreated action.config
 GroupActivated action.group
 GroupDeactivated action.group
 GroupDeactivationCallbackFailed action.group
-GroupConfigChanged action.group
+GroupDescriptionChanged action.group
 ParentSet action.relation
 GroupActionJoined action.participation
 GroupActionWithdrawn action.participation

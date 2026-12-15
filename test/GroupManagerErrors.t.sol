@@ -60,14 +60,12 @@ contract GroupManagerErrorsTest is GroupActionExecutorTestBase {
         vm.expectRevert(
             abi.encodeWithSelector(IGroupManagerExecutorErrors.GroupNotCreated.selector, address(token), ACTION_2)
         );
-        groupManager.activateGroup(address(token), ACTION_2, GROUP_8, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(address(token), ACTION_2, GROUP_8, "group");
     }
 
     function testExecutorCallbackRejectsCallersOtherThanTheGroupManager() external {
         vm.expectRevert(abi.encodeWithSelector(IGroupManagerExecutorErrors.NotGroupManager.selector, address(this)));
-        executor.onGroupActivated(
-            address(token), 3, ACTION_ID, GROUP_ID, ACTIVATION_STAKE, abi.encode(_defaultConfig())
-        );
+        executor.onGroupDeactivated(address(token), 3, ACTION_ID, GROUP_ID, ACTIVATION_STAKE);
     }
 
     function testActivationRejectsAProposalExecutorWithoutCode() external {
@@ -79,7 +77,7 @@ contract GroupManagerErrorsTest is GroupActionExecutorTestBase {
         vm.expectRevert(
             abi.encodeWithSelector(IGroupManagerErrors.InvalidProposalExecutor.selector, address(token), ACTION_2)
         );
-        groupManager.activateGroup(address(token), ACTION_2, GROUP_8, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(address(token), ACTION_2, GROUP_8, "group");
     }
 
     function testActivationRejectsAStakeTransferThatDeliversLessThanQuoted() external {
@@ -92,7 +90,7 @@ contract GroupManagerErrorsTest is GroupActionExecutorTestBase {
         vm.expectRevert(
             abi.encodeWithSelector(IGroupManagerErrors.InexactStakeTransfer.selector, ACTIVATION_STAKE, received)
         );
-        groupManager.activateGroup(address(token), ACTION_ID, GROUP_ID, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(address(token), ACTION_ID, GROUP_ID, "group");
     }
 
     function testDeactivationRejectsAStakeRefundThatDeliversLessThanRecorded() external {
@@ -118,7 +116,7 @@ contract GroupManagerErrorsTest is GroupActionExecutorTestBase {
         stakeToken.approve(address(groupManager), type(uint256).max);
         _atPhase(3);
         vm.prank(GROUP_OWNER);
-        groupManager.activateGroup(address(stakeToken), ACTION_ID, GROUP_ID, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(address(stakeToken), ACTION_ID, GROUP_ID, "group");
         require(
             groupManager.totalActivationStake(address(stakeToken)) == ACTIVATION_STAKE, "stake is locked on activation"
         );

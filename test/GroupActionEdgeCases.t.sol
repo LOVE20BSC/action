@@ -2,32 +2,10 @@
 pragma solidity =0.8.37;
 
 import {IGroupActionJoinErrors} from "../src/interfaces/IGroupActionJoin.sol";
-import {GroupConfig, IGroupActionManagerErrors} from "../src/interfaces/IGroupActionManager.sol";
 import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 
 contract GroupActionEdgeCasesTest is GroupActionExecutorTestBase {
-    function testMaxCapacityBoundary() external {
-        _openJoinPhase();
-        memberNFT.setOwner(GROUP_B_ID, GROUP_OWNER);
-        _activateGroupWith(
-            GROUP_B_ID,
-            GroupConfig({description: "cap", maxCapacity: 100e18, minJoinAmount: 1e18, maxJoinAmount: 0, maxAccounts: 0})
-        );
-        _fundJoinTokenFor(MEMBER2, 101e18);
-
-        _joinAt(GROUP_B_ID, MEMBER2_ID, 60e18, 0);
-        _joinAt(GROUP_B_ID, MEMBER2_ID, 40e18, 0);
-        require(
-            executor.joinedAmountByGroupId(address(token), 2, ACTION_ID, GROUP_B_ID) == 100e18,
-            "capacity filled exactly"
-        );
-
-        vm.prank(MEMBER2);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.GroupCapacityExceeded.selector, GROUP_B_ID, 100e18 + 1, 100e18));
-        executor.join(address(token), ACTION_ID, GROUP_B_ID, MEMBER2_ID, 1, 0, new string[](0));
-    }
-
     function testDescriptionLengthBoundary() external {
         _openJoinPhase();
         memberNFT.setOwner(GROUP_B_ID, GROUP_OWNER);
@@ -36,16 +14,10 @@ contract GroupActionEdgeCasesTest is GroupActionExecutorTestBase {
         for (uint256 i = 0; i < atLimit.length; i++) {
             atLimit[i] = 0x61;
         }
-        GroupConfig memory config = GroupConfig({
-            description: string(atLimit),
-            maxCapacity: 0,
-            minJoinAmount: 1e18,
-            maxJoinAmount: 0,
-            maxAccounts: 0
-        });
-        _activateGroupWith(GROUP_B_ID, config);
+        string memory description = string(atLimit);
+        _activateGroupWith(GROUP_B_ID, description);
         require(
-            bytes(executor.descriptionByRound(address(token), 3, ACTION_ID, GROUP_B_ID)).length == 1024,
+            bytes(groupManager.groupDescriptionByRound(address(token), ACTION_ID, GROUP_B_ID, 3)).length == 1024,
             "1024 bytes accepted"
         );
     }
@@ -77,11 +49,11 @@ contract GroupActionEdgeCasesTest is GroupActionExecutorTestBase {
         vote.setVotesNum(address(token), 4, 1000e18);
         vote.setVotesNumByProposalId(address(token), 4, ACTION_ID, 1000e18);
         _activateGroup();
-        GroupConfig memory config = executor.groupConfig(address(token), ACTION_ID, GROUP_ID);
+        string memory description = groupManager.groupDescription(address(token), ACTION_ID, GROUP_ID);
         (bool active, uint256 activatedRound, uint256 deactivatedRound,) =
             groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
         require(active && activatedRound == 5 && deactivatedRound == 0, "reactivated at the new round");
-        require(config.minJoinAmount == 1e18, "config restored");
+        require(keccak256(bytes(description)) == keccak256(bytes("group")), "description restored");
         require(groupManager.activationStakeByActionId(address(token), ACTION_ID) == ACTIVATION_STAKE, "stake taken again");
 
         _join(MEMBER2_ID, 1e18, 0);

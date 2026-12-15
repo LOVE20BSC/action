@@ -3,7 +3,6 @@ pragma solidity =0.8.37;
 
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupActionJoinErrors, JoinInfo} from "../src/interfaces/IGroupActionJoin.sol";
-import {GroupConfig, IGroupActionManagerErrors} from "../src/interfaces/IGroupActionManager.sol";
 import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
 import {IERC721Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
@@ -228,7 +227,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
     function testProviderQuotaUsedAmountIsScopedToCurrentGroup() external {
         _openJoinPhase();
         memberNFT.setOwner(GROUP_B_ID, GROUP_OWNER);
-        _activateGroupWith(GROUP_B_ID, _defaultConfig());
+        _activateGroupWith(GROUP_B_ID, "group");
         _establishProvider(GROUP_ID, PROVIDER_ID);
         _establishProvider(GROUP_B_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 200e18);
@@ -280,7 +279,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
     function testProviderQuotaRemoveReleasesGrantOfLeftGroup() external {
         _openJoinPhase();
         memberNFT.setOwner(GROUP_B_ID, GROUP_OWNER);
-        _activateGroupWith(GROUP_B_ID, _defaultConfig());
+        _activateGroupWith(GROUP_B_ID, "group");
         _establishProvider(GROUP_ID, PROVIDER_ID);
         _establishProvider(GROUP_B_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 200e18);
@@ -544,7 +543,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
         _join(MEMBER1_ID, 1e18, 0);
         memberNFT.setOwner(GROUP_B_ID, GROUP_OWNER);
-        _activateGroupWith(GROUP_B_ID, _defaultConfig());
+        _activateGroupWith(GROUP_B_ID, "group");
         vm.prank(MEMBER1);
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -554,26 +553,22 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         executor.join(address(token), ACTION_ID, GROUP_B_ID, MEMBER1_ID, 1e18, 0, new string[](0));
     }
 
-    function testJoinGroupLimits() external {
+    function testActionMinimumAppliesAcrossGroupsOnlyOnEntry() external {
         _openJoinPhase();
         memberNFT.setOwner(GROUP_B_ID, GROUP_OWNER);
-        _activateGroupWith(
-            GROUP_B_ID,
-            GroupConfig({description: "b", maxCapacity: 0, minJoinAmount: 1e18, maxJoinAmount: 50e18, maxAccounts: 1})
-        );
+        _activateGroupWith(GROUP_B_ID, "b");
         _fundJoinTokenFor(MEMBER2, 60e18);
         _fundJoinTokenFor(PROVIDER, 60e18);
-
-        _joinAt(GROUP_B_ID, MEMBER2_ID, 40e18, 0);
-
-        vm.prank(PROVIDER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.GroupAccountsFull.selector, GROUP_B_ID, 1, 1));
-        executor.join(address(token), ACTION_ID, GROUP_B_ID, PROVIDER_ID, 10e18, 0, new string[](0));
-
-        _joinAt(GROUP_B_ID, MEMBER2_ID, 10e18, 0);
+        require(executor.minJoinAmount(address(token), ACTION_ID) == 1e18, "action minimum");
         vm.prank(MEMBER2);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.GroupMaxJoinAmountExceeded.selector, MEMBER2_ID, 50e18 + 1, 50e18));
-        executor.join(address(token), ACTION_ID, GROUP_B_ID, MEMBER2_ID, 1, 0, new string[](0));
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.BelowMinJoinAmount.selector, 1e18 - 1, 1e18));
+        executor.join(address(token), ACTION_ID, GROUP_B_ID, MEMBER2_ID, 1e18 - 1, 0, new string[](0));
+
+        _joinAt(GROUP_B_ID, MEMBER2_ID, 1e18, 0);
+        _joinAt(GROUP_B_ID, MEMBER2_ID, 1, 0);
+        _joinAt(GROUP_B_ID, PROVIDER_ID, 60e18, 0);
+        _joinAt(GROUP_B_ID, MEMBER2_ID, 58e18, 0);
+        require(executor.joinedAmountByGroupId(address(token), 2, ACTION_ID, GROUP_B_ID) == 119e18 + 1, "group total");
     }
 
     function testWithdrawAndExitGuards() external {

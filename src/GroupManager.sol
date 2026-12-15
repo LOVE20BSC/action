@@ -9,8 +9,10 @@ import {IMemberNFT} from "@core/interfaces/IMemberNFT.sol";
 import {AddressSet} from "@libs/AddressSet.sol";
 import {Uint256Set} from "@libs/Uint256Set.sol";
 import {RoundHistoryUint256} from "@libs/RoundHistoryUint256.sol";
+import {RoundHistoryString} from "@libs/RoundHistoryString.sol";
 import {ActionRoundAxis} from "./ActionRoundAxis.sol";
 import {IActionExecutorErrors} from "./interfaces/IActionExecutor.sol";
+import {IGroupManagerExecutorErrors} from "./interfaces/IGroupManagerExecutor.sol";
 import {IMint} from "@core/interfaces/IMint.sol";
 import {MemberOwner} from "./MemberOwner.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -21,11 +23,13 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
     uint256 private constant ACTIVATION_CALLBACK_GAS = 2_500_000;
     uint256 private constant DEACTIVATION_CALLBACK_GAS = 500_000;
     uint256 private constant MAX_CALLBACK_ERROR_BYTES = 256;
+    uint256 private constant MAX_DESCRIPTION_BYTES = 1024;
 
     using SafeERC20 for IERC20;
     using AddressSet for AddressSet.Storage;
     using Uint256Set for Uint256Set.Storage;
     using RoundHistoryUint256 for RoundHistoryUint256.History;
+    using RoundHistoryString for RoundHistoryString.History;
 
     struct Activation {
         address executor;
@@ -33,6 +37,7 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
         uint256 activatedRound;
         uint256 deactivatedRound;
         bool active;
+        string description;
     }
 
     struct ActivationContext {
@@ -51,6 +56,7 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
     mapping(address tokenAddress => mapping(uint256 actionId => mapping(uint256 groupId => Activation))) private
         _activations;
     mapping(address tokenAddress => uint256 amount) private _lockedStakeByToken;
+    mapping(address tokenAddress => mapping(uint256 actionId => mapping(uint256 groupId => RoundHistoryString.History))) private _descriptionHistory;
     mapping(address tokenAddress => mapping(uint256 actionId => uint256 amount)) private _activationStakeByActionId;
     mapping(address tokenAddress => mapping(uint256 groupId => uint256 amount)) private _activationStakeByGroupId;
     mapping(address tokenAddress => RoundHistoryUint256.History) private _totalActivationStakeHistory;
@@ -75,7 +81,7 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
         _;
     }
 
-    function activateGroup(address tokenAddress, uint256 actionId, uint256 groupId, bytes calldata data)
+    function activateGroup(address tokenAddress, uint256 actionId, uint256 groupId, string calldata description)
         external
         override
         nonReentrant
@@ -83,8 +89,8 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
     {
         ActivationContext memory activation = _prepareActivation(tokenAddress, actionId, groupId);
         _collectStake(tokenAddress, activation.stakeAmount);
-        _recordActivation(activation);
-        _notifyActivation(activation, data);
+        _recordActivation(activation, description);
+        _notifyActivation(activation);
     }
 
     function _prepareActivation(address tokenAddress, uint256 actionId, uint256 groupId)
@@ -106,16 +112,21 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
         activation.executor = executor;
         activation.stakeAmount =
             IGroupManagerExecutor(executor).requiredGroupActivationStakeAmount(tokenAddress, actionId);
+        if (!IGroupManagerExecutor(executor).isGroupActionCreated(tokenAddress, actionId)) {
+            revert IGroupManagerExecutorErrors.GroupNotCreated(tokenAddress, actionId);
+        }
         activation.round = IPhase(PHASE_ADDRESS).currentPhase();
     }
 
-    function _recordActivation(ActivationContext memory activation) private {
+    function _recordActivation(ActivationContext memory activation, string memory description) private {
+        _checkDescription(description);
         _activations[activation.tokenAddress][activation.actionId][activation.groupId] = Activation({
             executor: activation.executor,
             stakeAmount: activation.stakeAmount,
             activatedRound: activation.round,
             deactivatedRound: 0,
-            active: true
+            active: true,
+            description: description
         });
         _lockedStakeByToken[activation.tokenAddress] += activation.stakeAmount;
         _activationStakeByActionId[activation.tokenAddress][activation.actionId] += activation.stakeAmount;
@@ -126,25 +137,30 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
         }
         _activeActionIds[activation.tokenAddress].add(activation.actionId);
         _recordStakeSnapshot(activation.tokenAddress, activation.groupId, activation.round);
-    }
-
-    function _notifyActivation(ActivationContext memory activation, bytes calldata data) private {
-        IGroupManagerExecutor(activation.executor).onGroupActivated{gas: ACTIVATION_CALLBACK_GAS}(
-            activation.tokenAddress,
-            activation.round,
-            activation.actionId,
-            activation.groupId,
-            activation.stakeAmount,
-            data
-        );
+        _descriptionHistory[activation.tokenAddress][activation.actionId][activation.groupId].record(activation.round, description);
         emit IGroupManagerEvents.GroupActivated({
             tokenAddress: activation.tokenAddress,
             actionId: activation.actionId,
             round: activation.round,
             groupId: activation.groupId,
             stakeAmount: activation.stakeAmount,
-            data: data
+            description: description
         });
+    }
+
+    function _notifyActivation(ActivationContext memory activation) private {
+        IGroupManagerExecutor(activation.executor).onGroupActivated{gas: ACTIVATION_CALLBACK_GAS}(
+            activation.tokenAddress,
+            activation.round,
+            activation.actionId,
+            activation.groupId,
+            activation.stakeAmount
+        );
+    }
+
+    function _checkDescription(string memory description) private pure {
+        uint256 length = bytes(description).length;
+        if (length > MAX_DESCRIPTION_BYTES) revert IGroupManagerErrors.DescriptionTooLong(length, MAX_DESCRIPTION_BYTES);
     }
 
     function deactivateGroup(address tokenAddress, uint256 actionId, uint256 groupId)
@@ -201,6 +217,38 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
             groupId: groupId,
             stakeAmount: stakeAmount
         });
+    }
+
+    function setGroupDescription(address tokenAddress, uint256 actionId, uint256 groupId, string calldata description)
+        external override nonReentrant onlyGroupOwner(groupId)
+    {
+        Activation storage record = _activations[tokenAddress][actionId][groupId];
+        if (!record.active) revert IGroupManagerErrors.GroupNotActive(groupId);
+        _checkDescription(description);
+        string memory previous = record.description;
+        record.description = description;
+        uint256 round = IPhase(PHASE_ADDRESS).currentPhase();
+        _descriptionHistory[tokenAddress][actionId][groupId].record(round, description);
+        emit IGroupManagerEvents.GroupDescriptionChanged({
+            tokenAddress: tokenAddress,
+            actionId: actionId,
+            round: round,
+            groupId: groupId,
+            description: description,
+            prevDescription: previous
+        });
+    }
+
+    function groupDescription(address tokenAddress, uint256 actionId, uint256 groupId)
+        external view override returns (string memory)
+    {
+        return _activations[tokenAddress][actionId][groupId].description;
+    }
+
+    function groupDescriptionByRound(address tokenAddress, uint256 actionId, uint256 groupId, uint256 round)
+        external view override returns (string memory)
+    {
+        return _descriptionHistory[tokenAddress][actionId][groupId].value(round);
     }
 
     function activationStakeByActionId(address tokenAddress, uint256 actionId)

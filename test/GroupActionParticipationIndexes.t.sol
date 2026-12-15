@@ -672,7 +672,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
 
     function _prepareRefundAction() private returns (RefundObservationToken refundToken) {
         refundToken = new RefundObservationToken(this);
-        _createActionWith(SECOND_ACTION_ID, _targetDataWith(address(refundToken), 0, PRECISION, 0, 0));
+        _createActionWith(SECOND_ACTION_ID, _targetDataWith(address(refundToken), 0, PRECISION, 0));
         vote.setVotesNumByProposalId(address(token), 2, SECOND_ACTION_ID, 1000e18);
         _openJoinPhase();
         _activateGroupOn(address(token), SECOND_ACTION_ID, GROUP_ID);

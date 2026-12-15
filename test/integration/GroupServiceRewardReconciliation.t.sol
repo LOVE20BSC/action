@@ -7,7 +7,6 @@ import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
-import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
 import {IGroupActionJoinEvents} from "../../src/interfaces/IGroupActionJoin.sol";
 import {IGroupActionVerifyEvents} from "../../src/interfaces/IGroupActionVerify.sol";
 import {
@@ -199,8 +198,8 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
             GroupActionCreationParams({
                 joinTokenAddress: address(token),
                 activationStakeAmount: 0,
+                minJoinAmount: 1,
                 maxJoinAmountRatio: PRECISION,
-                activationMinGovRatio: 0,
                 verifierStakeAmount: 0,
                 verifierPunishmentRatio: 0.9e18,
                 providerTraceDepth: 2,
@@ -238,15 +237,15 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
     }
 
     function _joinSourceGroups() private {
-        GroupConfig memory config = GroupConfig("Group", 0, 1, 0, 0);
+        string memory config = "Group";
         vm.startPrank(member1);
-        groupManager.activateGroup(address(token), sourceA, OWNER_ID, abi.encode(config));
-        groupManager.activateGroup(address(token), sourceB, OWNER_ID, abi.encode(config));
+        groupManager.activateGroup(address(token), sourceA, OWNER_ID, config);
+        groupManager.activateGroup(address(token), sourceB, OWNER_ID, config);
         group.join(address(token), sourceA, OWNER_ID, OWNER_ID, 6, 0, new string[](0));
         group.join(address(token), sourceB, OWNER_ID, OWNER_ID, 10, 0, new string[](0));
         vm.stopPrank();
         vm.startPrank(member2);
-        groupManager.activateGroup(address(token), sourceA, PROVIDER_ID, abi.encode(config));
+        groupManager.activateGroup(address(token), sourceA, PROVIDER_ID, config);
         group.join(address(token), sourceA, OWNER_ID, PROVIDER_ID, 2, 0, new string[](0));
         group.addProviderQuota(address(token), sourceA, OWNER_ID, PROVIDER_ID, _single(actorId), _single(3));
         if (!providerRemainsInGroup) group.exit(address(token), sourceA, PROVIDER_ID);

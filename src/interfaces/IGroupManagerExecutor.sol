@@ -15,13 +15,14 @@ interface IGroupManagerExecutor is IGroupManagerExecutorErrors {
         uint256 actionId
     ) external view returns (uint256);
 
+    function isGroupActionCreated(address tokenAddress, uint256 actionId) external view returns (bool);
+
     function onGroupActivated(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 groupId,
-        uint256 stakeAmount,
-        bytes calldata data
+        uint256 stakeAmount
     ) external;
 
     function onGroupDeactivated(

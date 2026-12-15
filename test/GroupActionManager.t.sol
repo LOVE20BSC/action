@@ -6,7 +6,6 @@ import {MAX_PROVIDER_LAYERS} from "../src/ProviderIncentives.sol";
 import {GroupActionCreationParams, IGroupActionExecutorErrors} from "../src/interfaces/IGroupActionExecutor.sol";
 import {IGroupActionManagerErrors} from "../src/interfaces/IGroupActionManager.sol";
 import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
-import {GroupConfig} from "../src/interfaces/IGroupActionManager.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 import {ISubmitErrors} from "@core/interfaces/ISubmit.sol";
 
@@ -25,7 +24,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         require(groupManager.activationStakeByGroupId(address(token), GROUP_ID) == ACTIVATION_STAKE, "owner staked");
 
         memberNFT.setOwner(GROUP_8, GROUP_OWNER);
-        _activateGroupWith(GROUP_8, _defaultConfig());
+        _activateGroupWith(GROUP_8, "group");
         require(groupManager.totalActivationStake(address(token)) == ACTIVATION_STAKE * 2, "both groups staked");
 
         (uint256[] memory groupIds, uint256 total) = groupManager.activeGroupIds(address(token), ACTION_ID, 0, 10, false);
@@ -42,13 +41,9 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         (actionIds, actionTotal) = groupManager.actionIdsWithActiveGroups(address(token), 0, 10, false);
         require(actionTotal == 1 && actionIds[0] == ACTION_ID, "action ids");
 
+        require(keccak256(bytes(groupManager.groupDescriptionByRound(address(token), ACTION_ID, GROUP_ID, 3))) == keccak256(bytes("group")), "description by round");
         require(
-            keccak256(bytes(executor.descriptionByRound(address(token), 3, ACTION_ID, GROUP_ID)))
-                == keccak256(bytes("group")),
-            "description by round"
-        );
-        require(
-            bytes(executor.descriptionByRound(address(token), 1, ACTION_ID, GROUP_ID)).length == 0,
+            bytes(groupManager.groupDescriptionByRound(address(token), ACTION_ID, GROUP_ID, 1)).length == 0,
             "no earlier description"
         );
     }
@@ -91,103 +86,41 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
 
         vm.prank(MEMBER1);
         vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.NotGroupOwner.selector, GROUP_ID));
-        groupManager.activateGroup(address(token), ACTION_ID, GROUP_ID, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(address(token), ACTION_ID, GROUP_ID, "group");
 
         vm.prank(GROUP_OWNER);
         vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.GroupNotExist.selector, uint256(999)));
-        groupManager.activateGroup(address(token), ACTION_ID, 999, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(address(token), ACTION_ID, 999, "group");
 
         memberNFT.setOwner(GROUP_8, GROUP_OWNER);
         vm.prank(GROUP_OWNER);
         vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.GroupAlreadyActivated.selector, GROUP_ID));
-        groupManager.activateGroup(address(token), ACTION_ID, GROUP_ID, abi.encode(_defaultConfig()));
-
-        GroupConfig memory zeroOnActive = GroupConfig({
-            description: "x",
-            maxCapacity: 0,
-            minJoinAmount: 0,
-            maxJoinAmount: 0,
-            maxAccounts: 0
-        });
-        vm.prank(GROUP_OWNER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionManagerErrors.ZeroMinJoinAmount.selector));
-        groupManager.activateGroup(address(token), ACTION_ID, GROUP_8, abi.encode(zeroOnActive));
-
-        GroupConfig memory zeroMin = GroupConfig({
-            description: "x",
-            maxCapacity: 0,
-            minJoinAmount: 0,
-            maxJoinAmount: 0,
-            maxAccounts: 0
-        });
-        vm.prank(GROUP_OWNER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionManagerErrors.ZeroMinJoinAmount.selector));
-        groupManager.activateGroup(address(token), ACTION_ID, GROUP_8, abi.encode(zeroMin));
-
-        GroupConfig memory inverted = GroupConfig({
-            description: "x",
-            maxCapacity: 0,
-            minJoinAmount: 10e18,
-            maxJoinAmount: 5e18,
-            maxAccounts: 0
-        });
-        vm.prank(GROUP_OWNER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionManagerErrors.InvalidMaxJoinAmount.selector, 10e18, 5e18));
-        groupManager.activateGroup(address(token), ACTION_ID, GROUP_8, abi.encode(inverted));
+        groupManager.activateGroup(address(token), ACTION_ID, GROUP_ID, "group");
 
         bytes memory longDescription = new bytes(1025);
         for (uint256 i = 0; i < longDescription.length; i++) {
             longDescription[i] = 0x61;
         }
-        GroupConfig memory tooLong = GroupConfig({
-            description: string(longDescription),
-            maxCapacity: 0,
-            minJoinAmount: 1e18,
-            maxJoinAmount: 0,
-            maxAccounts: 0
-        });
+        string memory tooLong = string(longDescription);
         vm.prank(GROUP_OWNER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.DescriptionTooLong.selector, 1025, 1024));
-        groupManager.activateGroup(address(token), ACTION_ID, GROUP_8, abi.encode(tooLong));
+        vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.DescriptionTooLong.selector, 1025, 1024));
+        groupManager.activateGroup(address(token), ACTION_ID, GROUP_8, tooLong);
     }
 
     function testActivationNeedsOnlyTheActionToExist() external {
         _atPhase(1);
-        _createActionWith(ACTION_2, _targetDataWith(address(joinToken), ACTIVATION_STAKE, PRECISION, 0, VERIFIER_STAKE));
+        _createActionWith(ACTION_2, _targetDataWith(address(joinToken), ACTIVATION_STAKE, PRECISION, VERIFIER_STAKE));
         memberNFT.setOwner(GROUP_8, GROUP_OWNER);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
 
         vm.prank(GROUP_OWNER);
-        groupManager.activateGroup(address(token), ACTION_2, GROUP_8, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(address(token), ACTION_2, GROUP_8, "group");
 
         (bool active, uint256 activatedRound,, address executorAddress) =
             groupManager.groupActivation(address(token), ACTION_2, GROUP_8);
         require(active && activatedRound == 1, "activated in the creation round");
         require(executorAddress == address(executor), "activation records its executor");
         require(groupManager.activationStakeByGroupId(address(token), GROUP_8) == ACTIVATION_STAKE, "stake taken");
-    }
-
-    function testActivationMinGovRatioGate() external {
-        _createActionWith(ACTION_2, _targetDataWith(address(joinToken), 0, PRECISION, 1e17, VERIFIER_STAKE));
-        _atPhase(3);
-        memberNFT.setOwner(GROUP_8, GROUP_OWNER);
-
-        stake.setTotalGovPower(address(token), 0);
-        vm.prank(GROUP_OWNER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionManagerErrors.ZeroTotalGovPower.selector, address(token)));
-        groupManager.activateGroup(address(token), ACTION_2, GROUP_8, abi.encode(_defaultConfig()));
-
-        stake.setTotalGovPower(address(token), 1000e18);
-        stake.setGovPower(address(token), GROUP_8, 50e18);
-        vm.prank(GROUP_OWNER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionManagerErrors.InsufficientActivationMinGovRatio.selector, GROUP_8, 1e17, 5e16));
-        groupManager.activateGroup(address(token), ACTION_2, GROUP_8, abi.encode(_defaultConfig()));
-
-        stake.setGovPower(address(token), GROUP_8, 100e18);
-        vm.prank(GROUP_OWNER);
-        groupManager.activateGroup(address(token), ACTION_2, GROUP_8, abi.encode(_defaultConfig()));
-        require(groupManager.isGroupActive(address(token), ACTION_2, GROUP_8), "activated at the ratio boundary");
-        require(groupManager.activationStakeByActionId(address(token), ACTION_2) == 0, "no activation stake configured");
     }
 
     function testDeactivateRestoresStakeAndSnapshots() external {
@@ -242,56 +175,34 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         _openJoinPhase();
         _atPhase(4);
 
-        GroupConfig memory updated = GroupConfig({
-            description: "v2",
-            maxCapacity: 500e18,
-            minJoinAmount: 2e18,
-            maxJoinAmount: 20e18,
-            maxAccounts: 3
-        });
+        string memory updated = "v2";
         vm.prank(GROUP_OWNER);
-        executor.setGroupConfig(address(token), ACTION_ID, GROUP_ID, updated);
+        groupManager.setGroupDescription(address(token), ACTION_ID, GROUP_ID, updated);
 
-        GroupConfig memory config = executor.groupConfig(address(token), ACTION_ID, GROUP_ID);
+        string memory config = groupManager.groupDescription(address(token), ACTION_ID, GROUP_ID);
         (bool active, uint256 activatedRound, uint256 deactivatedRound,) =
             groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
         require(active && activatedRound == 3 && deactivatedRound == 0, "group info flags");
-        require(keccak256(bytes(config.description)) == keccak256(bytes("v2")), "description updated");
+        require(keccak256(bytes(config)) == keccak256(bytes("v2")), "description updated");
         require(
-            config.maxCapacity == 500e18 && config.minJoinAmount == 2e18 && config.maxJoinAmount == 20e18
-                && config.maxAccounts == 3,
-            "config updated"
-        );
-        require(
-            keccak256(bytes(executor.descriptionByRound(address(token), 4, ACTION_ID, GROUP_ID)))
+            keccak256(bytes(groupManager.groupDescriptionByRound(address(token), ACTION_ID, GROUP_ID, 4)))
                 == keccak256(bytes("v2")),
             "description history at update round"
         );
         require(
-            keccak256(bytes(executor.descriptionByRound(address(token), 3, ACTION_ID, GROUP_ID)))
+            keccak256(bytes(groupManager.groupDescriptionByRound(address(token), ACTION_ID, GROUP_ID, 3)))
                 == keccak256(bytes("group")),
             "history keeps activation round"
         );
 
         memberNFT.setOwner(GROUP_99, GROUP_OWNER);
-        GroupConfig memory zeroMin = GroupConfig({
-            description: "x",
-            maxCapacity: 0,
-            minJoinAmount: 0,
-            maxJoinAmount: 0,
-            maxAccounts: 0
-        });
-        vm.prank(GROUP_OWNER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionManagerErrors.ZeroMinJoinAmount.selector));
-        executor.setGroupConfig(address(token), ACTION_ID, GROUP_99, zeroMin);
-
         vm.prank(GROUP_OWNER);
         vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.GroupNotActive.selector, GROUP_99));
-        executor.setGroupConfig(address(token), ACTION_ID, GROUP_99, updated);
+        groupManager.setGroupDescription(address(token), ACTION_ID, GROUP_99, updated);
 
         vm.prank(MEMBER1);
         vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.NotGroupOwner.selector, GROUP_ID));
-        executor.setGroupConfig(address(token), ACTION_ID, GROUP_ID, updated);
+        groupManager.setGroupDescription(address(token), ACTION_ID, GROUP_ID, updated);
     }
 
     function testMaxJoinAmountDerivation() external {
@@ -311,12 +222,12 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         require(executor.maxJoinAmount(address(token), ACTION_ID) == 0, "zero action votes");
 
         vote.setVotesNum(address(token), 2, 1000e18);
-        _createActionWith(ACTION_2, _targetDataWith(address(joinToken), 0, 0, 0, 0));
+        _createActionWith(ACTION_2, _targetDataWith(address(joinToken), 0, 0, 0));
         require(executor.maxJoinAmount(address(token), ACTION_2) == 0, "zero ratio");
     }
 
     function testJoinTokenWithoutTotalSupplyIsRejected() external {
-        bytes memory wrongToken = _targetDataWith(address(0xdead), 0, 0, 0, 0);
+        bytes memory wrongToken = _targetDataWith(address(0xdead), 0, 0, 0);
         vm.prank(address(submit));
         vm.expectRevert(
             abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidJoinTokenAddress.selector, address(0xdead))
@@ -384,17 +295,18 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         executor.onProposalCreated(address(token), ACTION_2, abi.encode(params));
 
         params = _groupCreationParams();
+        params.minJoinAmount = 0;
+        vm.prank(address(submit));
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.ZeroMinJoinAmount.selector));
+        executor.onProposalCreated(address(token), ACTION_2, abi.encode(params));
+
+        params = _groupCreationParams();
         params.maxJoinAmountRatio = PRECISION + 1;
         vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidMaxJoinAmountRatio.selector, PRECISION + 1));
         executor.onProposalCreated(address(token), ACTION_2, abi.encode(params));
 
         params = _groupCreationParams();
-        params.activationMinGovRatio = PRECISION + 1;
-        vm.prank(address(submit));
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidActivationMinGovRatio.selector, PRECISION + 1));
-        executor.onProposalCreated(address(token), ACTION_2, abi.encode(params));
-
         string[] memory keys = new string[](1);
         keys[0] = "k";
         string[] memory descriptions = new string[](2);
@@ -451,7 +363,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         );
         executor.onProposalCreated(address(token), ACTION_ID, "");
 
-        bytes memory replacement = _targetDataWith(address(token), 0, 0, 0, 0);
+        bytes memory replacement = _targetDataWith(address(token), 0, 0, 0);
         vm.prank(address(submit));
         vm.expectRevert(
             abi.encodeWithSelector(IActionExecutorErrors.AlreadyCreated.selector, address(token), ACTION_ID)
@@ -469,10 +381,6 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         require(
             executor.maxJoinAmountRatio(address(token), ACTION_ID) == PRECISION,
             "original max ratio retained"
-        );
-        require(
-            executor.activationMinGovRatio(address(token), ACTION_ID) == 0,
-            "original minimum ratio retained"
         );
     }
 
@@ -506,7 +414,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         executor.onProposalCreated(address(token), ACTION_2, "");
 
         bytes memory replacement =
-            _targetDataWith(address(token), 0, 0, 0, 0);
+            _targetDataWith(address(token), 0, 0, 0);
         vm.prank(address(submit));
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -610,7 +518,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         vm.expectRevert(
             abi.encodeWithSelector(ISubmitErrors.ProposalNotFound.selector, address(token), ACTION_2)
         );
-        groupManager.activateGroup(address(token), ACTION_2, GROUP_8, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(address(token), ACTION_2, GROUP_8, "group");
 
         require(!groupManager.isGroupActive(address(token), ACTION_2, GROUP_8), "no activation recorded");
         require(!groupManager.hasActiveGroups(address(token), GROUP_8), "no qualification granted");
@@ -645,11 +553,11 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         vm.expectRevert(
             abi.encodeWithSelector(ISubmitErrors.ProposalNotFound.selector, address(token), ACTION_2)
         );
-        groupManager.activateGroup(address(token), ACTION_2, GROUP_ID, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(address(token), ACTION_2, GROUP_ID, "group");
 
         _createAction(ACTION_2);
         vm.prank(GROUP_OWNER);
-        groupManager.activateGroup(address(token), ACTION_2, GROUP_8, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(address(token), ACTION_2, GROUP_8, "group");
         require(groupManager.activationStakeByActionId(address(token), ACTION_2) == ACTIVATION_STAKE, "honest stake recorded");
 
         _atPhase(4);
@@ -675,7 +583,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         require(groupManager.activationStakeByGroupId(address(token), GROUP_ID) == 0, "member ledger closed");
 
         _atPhase(5);
-        _activateGroupWith(GROUP_ID, _defaultConfig());
+        _activateGroupWith(GROUP_ID, "group");
         require(groupManager.activationStakeByActionId(address(token), ACTION_ID) == ACTIVATION_STAKE, "paid on reactivation");
         require(
             groupManager.activationStakeByGroupId(address(token), GROUP_ID) == ACTIVATION_STAKE, "member ledger reopened"

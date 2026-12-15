@@ -8,7 +8,7 @@ interface IGroupManagerEvents {
         uint256 round,
         uint256 indexed groupId,
         uint256 stakeAmount,
-        bytes data
+        string description
     );
     event GroupDeactivated(
         address indexed tokenAddress,
@@ -24,9 +24,18 @@ interface IGroupManagerEvents {
         address executor,
         bytes reason
     );
+    event GroupDescriptionChanged(
+        address indexed tokenAddress,
+        uint256 indexed actionId,
+        uint256 round,
+        uint256 indexed groupId,
+        string description,
+        string prevDescription
+    );
 }
 
 interface IGroupManagerErrors {
+    error DescriptionTooLong(uint256 actualLength, uint256 maxLength);
     error GroupAlreadyActivated(
         uint256 groupId
     );
@@ -69,7 +78,7 @@ interface IGroupManager is IGroupManagerEvents, IGroupManagerErrors {
         address tokenAddress,
         uint256 actionId,
         uint256 groupId,
-        bytes calldata data
+        string calldata description
     ) external;
 
     function deactivateGroup(
@@ -77,6 +86,15 @@ interface IGroupManager is IGroupManagerEvents, IGroupManagerErrors {
         uint256 actionId,
         uint256 groupId
     ) external;
+
+    function setGroupDescription(address tokenAddress, uint256 actionId, uint256 groupId, string calldata description)
+        external;
+
+    function groupDescription(address tokenAddress, uint256 actionId, uint256 groupId)
+        external view returns (string memory);
+
+    function groupDescriptionByRound(address tokenAddress, uint256 actionId, uint256 groupId, uint256 round)
+        external view returns (string memory);
 
     function isGroupActive(
         address tokenAddress,

@@ -3,7 +3,7 @@ pragma solidity =0.8.37;
 
 import {Vm} from "@forge-std/Vm.sol";
 import {GroupActionExecutorTestBase} from "../GroupActionExecutorTestBase.sol";
-import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
+import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {MAX_PROVIDER_LAYERS} from "../../src/ProviderIncentives.sol";
 
 contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
@@ -11,6 +11,11 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
     uint256 private constant ACTOR_COUNT = 100;
     uint256 private constant FIRST_ACTOR = 101;
     uint256 private constant FIRST_PROVIDER = 1_001;
+
+    function _groupCreationParams() internal view override returns (GroupActionCreationParams memory params) {
+        params = super._groupCreationParams();
+        params.minJoinAmount = 1;
+    }
     uint256 private constant ACTOR_AMOUNT = 2;
     uint256 private constant PROVIDER_OWN = 1;
     uint256 private constant ORIGIN_SCORE = 100;
@@ -163,7 +168,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
 
     function _activateBenchmarkAction(uint256 actionId) private {
         vm.prank(GROUP_OWNER);
-        groupManager.activateGroup(address(token), actionId, GROUP_ID, abi.encode(GroupConfig("benchmark", 0, 1, 0, 0)));
+        groupManager.activateGroup(address(token), actionId, GROUP_ID, "benchmark");
     }
 
     function _establishChain(uint256 chain) private {

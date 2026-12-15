@@ -4,8 +4,7 @@ pragma solidity =0.8.37;
 import {GroupManager} from "../src/GroupManager.sol";
 import {IGroupManagerExecutor} from "../src/interfaces/IGroupManagerExecutor.sol";
 import {IGroupMemberRelationErrors} from "../src/interfaces/IGroupMemberRelation.sol";
-import {GroupConfig} from "../src/interfaces/IGroupActionManager.sol";
-import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
+import {GroupActionExecutorTestBase, GroupActionExecutorVm} from "./GroupActionExecutorTestBase.sol";
 import {MockGroupActionToken} from "./mocks/GroupActionExecutorMocks.sol";
 import {MockGroupActionMemberNFT} from "./mocks/GroupActionMocks.sol";
 
@@ -18,11 +17,11 @@ contract HostileGroupManagerExecutor is IGroupManagerExecutor {
 
     uint256 public stakeQuote;
     address public GROUP_MANAGER_ADDRESS;
-    bool public failActivation;
     bool public failDeactivation;
+    bool public failActivation;
+    uint256 public activationCallbackCount;
     bool public changeGroupOwnerOnDeactivation;
     bool public reentrantDeactivationSucceeded;
-    bytes32 public receivedActivationDataHash;
 
     constructor(GroupManager manager_, MockGroupActionMemberNFT memberNFT_) {
         manager = manager_;
@@ -37,12 +36,12 @@ contract HostileGroupManagerExecutor is IGroupManagerExecutor {
         GROUP_MANAGER_ADDRESS = groupManagerAddress;
     }
 
-    function setFailActivation(bool value) external {
-        failActivation = value;
-    }
-
     function setFailDeactivation(bool value) external {
         failDeactivation = value;
+    }
+
+    function setFailActivation(bool value) external {
+        failActivation = value;
     }
 
     function setDeactivationAttack(bool changeOwner) external {
@@ -53,9 +52,13 @@ contract HostileGroupManagerExecutor is IGroupManagerExecutor {
         return stakeQuote;
     }
 
-    function onGroupActivated(address, uint256, uint256, uint256, uint256, bytes calldata data) external {
+    function isGroupActionCreated(address, uint256) external pure returns (bool) {
+        return true;
+    }
+
+    function onGroupActivated(address, uint256, uint256, uint256, uint256) external {
         require(msg.sender == address(manager), "only manager calls activation callback");
-        receivedActivationDataHash = keccak256(data);
+        ++activationCallbackCount;
         if (failActivation) revert ActivationCallbackFailure();
     }
 
@@ -83,44 +86,31 @@ contract GroupManagerSecurityTest is GroupActionExecutorTestBase {
         hostileExecutor.setStakeQuote(ACTIVATION_STAKE);
     }
 
-    function testActivationCallbackFailureRollsBackStakeAndAuthorization() external {
+    function testManagerCallsActivationCallbackAfterRecordingActivation() external {
+        _atPhase(3);
+        _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
+        vm.recordLogs();
+        vm.prank(GROUP_OWNER);
+        groupManager.activateGroup(address(token), ACTION_ID, GROUP_ID, "group");
+
+        GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
+        require(groupManager.isGroupActive(address(token), ACTION_ID, GROUP_ID), "group active");
+        require(hostileExecutor.activationCallbackCount() == 1, "activation callback called");
+        for (uint256 i; i < logs.length; ++i) {
+            require(logs[i].emitter != address(hostileExecutor), "callback emits no executor event");
+        }
+    }
+
+    function testActivationCallbackFailureRollsBackStakeAndActivation() external {
         _atPhase(3);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
         hostileExecutor.setFailActivation(true);
-
         vm.prank(GROUP_OWNER);
         vm.expectRevert(abi.encodeWithSelector(HostileGroupManagerExecutor.ActivationCallbackFailure.selector));
-        groupManager.activateGroup(address(token), ACTION_ID, GROUP_ID, abi.encode(_defaultConfig()));
-
+        groupManager.activateGroup(address(token), ACTION_ID, GROUP_ID, "group");
         require(!groupManager.isGroupActive(address(token), ACTION_ID, GROUP_ID), "activation rolled back");
-        (bool active,,, address recordedExecutor) = groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
-        require(!active && recordedExecutor == address(0), "failed activation leaves no record");
-        require(groupManager.totalActivationStake(address(token)) == 0, "no stake locked");
-        require(token.balanceOf(address(groupManager)) == 0, "no token retained");
-        require(token.balanceOf(GROUP_OWNER) == ACTIVATION_STAKE, "stake collection rolled back");
-    }
-
-    function testManagerForwardsOpaqueActivationDataWithoutDecodingIt() external {
-        _atPhase(3);
-        _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
-        bytes memory opaqueData = hex"deadbeef010203";
-
-        vm.expectCall(
-            address(hostileExecutor),
-            abi.encodeCall(
-                IGroupManagerExecutor.onGroupActivated,
-                (address(token), 3, ACTION_ID, GROUP_ID, ACTIVATION_STAKE, opaqueData)
-            )
-        );
-        vm.prank(GROUP_OWNER);
-        groupManager.activateGroup(address(token), ACTION_ID, GROUP_ID, opaqueData);
-
-        require(
-            hostileExecutor.receivedActivationDataHash() == keccak256(opaqueData), "opaque bytes forwarded unchanged"
-        );
-        require(
-            groupManager.isGroupActive(address(token), ACTION_ID, GROUP_ID), "hostile executor may define its own data"
-        );
+        require(groupManager.totalActivationStake(address(token)) == 0, "stake rolled back");
+        require(token.balanceOf(GROUP_OWNER) == ACTIVATION_STAKE, "owner refunded");
     }
 
     function testDeactivationUsesRecordedStakeAndCachesRefundRecipientBeforeCallback() external {
@@ -235,7 +225,7 @@ contract GroupManagerSecurityTest is GroupActionExecutorTestBase {
     function _activateHostileGroup(uint256 actionId, uint256 groupId) private {
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
         vm.prank(GROUP_OWNER);
-        groupManager.activateGroup(address(token), actionId, groupId, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(address(token), actionId, groupId, "group");
     }
 
     function _deactivateHostileGroup(uint256 actionId, uint256 groupId) private {

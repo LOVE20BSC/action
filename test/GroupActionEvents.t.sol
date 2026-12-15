@@ -4,20 +4,17 @@ pragma solidity =0.8.37;
 import {IActionExecutorEvents} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupActionExecutorEvents} from "../src/interfaces/IGroupActionExecutor.sol";
 import {IGroupActionJoinErrors, IGroupActionJoinEvents} from "../src/interfaces/IGroupActionJoin.sol";
-import {IGroupActionManagerEvents} from "../src/interfaces/IGroupActionManager.sol";
 import {IGroupActionVerifyEvents} from "../src/interfaces/IGroupActionVerify.sol";
-import {GroupConfig} from "../src/interfaces/IGroupActionManager.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {GroupActionExecutorTestBase, GroupActionExecutorVm} from "./GroupActionExecutorTestBase.sol";
 import {IGroupMemberRelationEvents} from "../src/interfaces/IGroupMemberRelation.sol";
 import {IGroupManagerEvents} from "../src/interfaces/IGroupManager.sol";
-import {IGroupActionManagerEvents} from "../src/interfaces/IGroupActionManager.sol";
 
 contract GroupActionEventsTest is
     GroupActionExecutorTestBase,
     IGroupActionJoinEvents,
     IGroupActionVerifyEvents,
-    IGroupActionManagerEvents,
+    IGroupManagerEvents,
     IGroupActionExecutorEvents,
     IActionExecutorEvents,
     IGroupMemberRelationEvents
@@ -41,8 +38,8 @@ contract GroupActionEventsTest is
         (
             address joinTokenAddress,
             uint256 activationStakeAmount,
+            uint256 minJoinAmount,
             uint256 maxJoinAmountRatio,
-            uint256 activationMinGovRatio,
             uint256 verifierStakeAmount,
             uint256 verifierPunishmentRatio,
             uint256 providerTraceDepth,
@@ -51,8 +48,8 @@ contract GroupActionEventsTest is
         ) = abi.decode(logs[0].data, (address, uint256, uint256, uint256, uint256, uint256, uint256, string[], string[]));
         require(joinTokenAddress == address(joinToken), "join token");
         require(activationStakeAmount == ACTIVATION_STAKE, "activation stake");
+        require(minJoinAmount == 1e18, "min join amount");
         require(maxJoinAmountRatio == PRECISION, "max join ratio");
-        require(activationMinGovRatio == 0, "activation min gov ratio");
         require(verifierStakeAmount == VERIFIER_STAKE, "verifier stake");
         require(verifierPunishmentRatio == 9e17, "verifier punishment ratio");
         require(providerTraceDepth == 2, "default provider trace depth");
@@ -72,8 +69,8 @@ contract GroupActionEventsTest is
             actionId: ACTION_2,
             joinTokenAddress: address(joinToken),
             activationStakeAmount: ACTIVATION_STAKE,
+            minJoinAmount: 1e18,
             maxJoinAmountRatio: PRECISION,
-            activationMinGovRatio: 0,
             verifierStakeAmount: VERIFIER_STAKE,
             verifierPunishmentRatio: 9e17,
             providerTraceDepth: 2,
@@ -407,24 +404,7 @@ contract GroupActionEventsTest is
         vm.recordLogs();
         _activateGroup();
         logs = vm.getRecordedLogs();
-        require(
-            logs[0].emitter == address(executor),
-            "executor emits decoded business event"
-        );
-        require(
-            logs[0].topics[0]
-                == keccak256("GroupActivated(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256,uint256,string)"),
-            "executor event signature"
-        );
-        require(
-            logs[1].emitter == address(groupManager),
-            "manager emits opaque activation data"
-        );
-        require(
-            logs[1].topics[0]
-                == keccak256("GroupActivated(address,uint256,uint256,uint256,uint256,bytes)"),
-            "manager records activation data"
-        );
+        require(logs[0].emitter == address(groupManager), "manager emits activation event");
         (bool activeAfter, uint256 reactivatedRound, uint256 deactivatedRoundAfter, address activeExecutor) =
             groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
         require(activeExecutor == address(executor), "active executor recorded");
@@ -464,19 +444,6 @@ contract GroupActionEventsTest is
         _atPhase(3);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE * 5);
 
-        vm.expectEmit(true, true, true, true, address(executor));
-        emit IGroupActionManagerEvents.GroupActivated({
-            tokenAddress: address(token),
-            actionId: ACTION_ID,
-            round: 3,
-            groupId: GROUP_ID,
-            stakeAmount: ACTIVATION_STAKE,
-            maxCapacity: 0,
-            minJoinAmount: 1e18,
-            maxJoinAmount: 0,
-            maxAccounts: 0,
-            description: "group"
-        });
         vm.expectEmit(true, true, true, true, address(groupManager));
         emit IGroupManagerEvents.GroupActivated({
             tokenAddress: address(token),
@@ -484,37 +451,23 @@ contract GroupActionEventsTest is
             round: 3,
             groupId: GROUP_ID,
             stakeAmount: ACTIVATION_STAKE,
-            data: abi.encode(_defaultConfig())
+            description: "group"
         });
         _activateGroup();
 
         _atPhase(4);
-        GroupConfig memory updated = GroupConfig({
-            description: "v2",
-            maxCapacity: 500e18,
-            minJoinAmount: 2e18,
-            maxJoinAmount: 20e18,
-            maxAccounts: 3
-        });
-        vm.expectEmit(true, true, true, true, address(executor));
-        emit GroupConfigChanged({
+        string memory updated = "v2";
+        vm.expectEmit(true, true, true, true, address(groupManager));
+        emit IGroupManagerEvents.GroupDescriptionChanged({
             tokenAddress: address(token),
             actionId: ACTION_ID,
             round: 4,
             groupId: GROUP_ID,
-            maxCapacity: 500e18,
-            minJoinAmount: 2e18,
-            maxJoinAmount: 20e18,
-            maxAccounts: 3,
             description: "v2",
-            prevMaxCapacity: 0,
-            prevMinJoinAmount: 1e18,
-            prevMaxJoinAmount: 0,
-            prevMaxAccounts: 0,
             prevDescription: "group"
         });
         vm.prank(GROUP_OWNER);
-        executor.setGroupConfig(address(token), ACTION_ID, GROUP_ID, updated);
+        groupManager.setGroupDescription(address(token), ACTION_ID, GROUP_ID, updated);
 
         vm.expectEmit(true, true, true, true, address(groupManager));
         emit IGroupManagerEvents.GroupDeactivated({
@@ -837,8 +790,8 @@ contract GroupActionEventsTest is
             actionId: ACTION_2,
             joinTokenAddress: address(joinToken),
             activationStakeAmount: ACTIVATION_STAKE,
+            minJoinAmount: 1e18,
             maxJoinAmountRatio: PRECISION,
-            activationMinGovRatio: 0,
             verifierStakeAmount: VERIFIER_STAKE,
             verifierPunishmentRatio: 9e17,
             providerTraceDepth: 2,
@@ -967,14 +920,12 @@ contract GroupActionEventsTest is
         _atPhase(3);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
 
-        GroupConfig memory config = _defaultConfig();
-        config.description = _repeat("D", 1024);
-        _activateGroupWith(GROUP_ID, config);
+        string memory description = _repeat("D", 1024);
+        _activateGroupWith(GROUP_ID, description);
 
-        GroupConfig memory stored = executor.groupConfig(address(token), ACTION_ID, GROUP_ID);
-        require(bytes(stored.description).length == 1024, "max description stored");
-        require(keccak256(bytes(executor.descriptionByRound(address(token), 3, ACTION_ID, GROUP_ID)))
-            == keccak256(bytes(config.description)), "description history uses the activation phase");
+        require(bytes(groupManager.groupDescription(address(token), ACTION_ID, GROUP_ID)).length == 1024, "max description stored");
+        require(keccak256(bytes(groupManager.groupDescriptionByRound(address(token), ACTION_ID, GROUP_ID, 3)))
+            == keccak256(bytes(description)), "description history uses the activation phase");
     }
 
     function _repeat(bytes1 char, uint256 count) private pure returns (string memory result) {

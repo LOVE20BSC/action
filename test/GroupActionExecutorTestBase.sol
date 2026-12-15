@@ -6,7 +6,6 @@ import {GroupManager} from "../src/GroupManager.sol";
 import {GroupMemberRelation} from "../src/GroupMemberRelation.sol";
 import {IMemberRewardExecutor} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {GroupActionCreationParams} from "../src/interfaces/IGroupActionExecutor.sol";
-import {GroupConfig} from "../src/interfaces/IGroupActionManager.sol";
 import {
     MockGroupActionExecutorStake,
     MockGroupActionToken,
@@ -158,12 +157,12 @@ abstract contract GroupActionExecutorTestBase {
         return abi.encode(params);
     }
 
-    function _groupCreationParams() internal view returns (GroupActionCreationParams memory) {
+    function _groupCreationParams() internal view virtual returns (GroupActionCreationParams memory) {
         return GroupActionCreationParams({
             joinTokenAddress: address(joinToken),
             activationStakeAmount: ACTIVATION_STAKE,
+            minJoinAmount: 1e18,
             maxJoinAmountRatio: PRECISION,
-            activationMinGovRatio: 0,
             verifierStakeAmount: VERIFIER_STAKE,
             verifierPunishmentRatio: 9e17,
             providerTraceDepth: 2,
@@ -176,14 +175,13 @@ abstract contract GroupActionExecutorTestBase {
         address joinTokenAddress,
         uint256 stakeAmount,
         uint256 ratio,
-        uint256 minGovRatio,
         uint256 verifierStake
     ) internal pure returns (bytes memory) {
         return abi.encode(GroupActionCreationParams({
             joinTokenAddress: joinTokenAddress,
             activationStakeAmount: stakeAmount,
+            minJoinAmount: 1e18,
             maxJoinAmountRatio: ratio,
-            activationMinGovRatio: minGovRatio,
             verifierStakeAmount: verifierStake,
             verifierPunishmentRatio: 9e17,
             providerTraceDepth: 2,
@@ -256,16 +254,12 @@ abstract contract GroupActionExecutorTestBase {
     }
 
     function _activateGroup() internal {
-        _activateGroupWith(GROUP_ID, _defaultConfig());
+        _activateGroupWith(GROUP_ID, "group");
     }
 
-    function _activateGroupWith(uint256 groupId, GroupConfig memory config) internal {
+    function _activateGroupWith(uint256 groupId, string memory description) internal {
         vm.prank(GROUP_OWNER);
-        groupManager.activateGroup(address(token), ACTION_ID, groupId, abi.encode(config));
-    }
-
-    function _defaultConfig() internal pure returns (GroupConfig memory) {
-        return GroupConfig({description: "group", maxCapacity: 0, minJoinAmount: 1e18, maxJoinAmount: 0, maxAccounts: 0});
+        groupManager.activateGroup(address(token), ACTION_ID, groupId, description);
     }
 
     function _deactivateGroup(uint256 groupId) internal {
@@ -279,7 +273,7 @@ abstract contract GroupActionExecutorTestBase {
         vm.prank(groupOwner);
         MockGroupActionToken(tokenAddress).approve(address(groupManager), type(uint256).max);
         vm.prank(groupOwner);
-        groupManager.activateGroup(tokenAddress, actionId, groupId, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(tokenAddress, actionId, groupId, "group");
     }
 
     function _joinOn(address tokenAddress, uint256 actionId, uint256 groupId, uint256 memberId, uint256 amount)

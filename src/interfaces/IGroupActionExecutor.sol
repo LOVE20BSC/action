@@ -13,8 +13,8 @@ import {IGroupManagerExecutor} from "./IGroupManagerExecutor.sol";
 struct GroupActionCreationParams {
     address joinTokenAddress;
     uint256 activationStakeAmount;
+    uint256 minJoinAmount;
     uint256 maxJoinAmountRatio;
-    uint256 activationMinGovRatio;
     uint256 verifierStakeAmount;
     uint256 verifierPunishmentRatio;
     uint256 providerTraceDepth;
@@ -28,8 +28,8 @@ interface IGroupActionExecutorEvents {
         uint256 indexed actionId,
         address joinTokenAddress,
         uint256 activationStakeAmount,
+        uint256 minJoinAmount,
         uint256 maxJoinAmountRatio,
-        uint256 activationMinGovRatio,
         uint256 verifierStakeAmount,
         uint256 verifierPunishmentRatio,
         uint256 providerTraceDepth,
@@ -49,8 +49,8 @@ interface IGroupActionExecutorEvents {
 interface IGroupActionExecutorErrors {
     error ZeroJoinTokenAddress();
     error InvalidJoinTokenAddress(address joinTokenAddress);
+    error ZeroMinJoinAmount();
     error InvalidMaxJoinAmountRatio(uint256 value);
-    error InvalidActivationMinGovRatio(uint256 value);
     error InvalidVerifierPunishmentRatio(uint256 value);
     error ProviderTraceDepthExceeded(
         uint256 traceDepth,
@@ -87,9 +87,9 @@ interface IGroupActionExecutor is
 
     function GROUP_MEMBER_RELATION_ADDRESS() external view returns (address);
 
+    function minJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256);
     function maxJoinAmountRatio(address tokenAddress, uint256 actionId) external view returns (uint256);
 
-    function activationMinGovRatio(address tokenAddress, uint256 actionId) external view returns (uint256);
 
     function requiredVerifierStake(address tokenAddress, uint256 actionId) external view returns (uint256);
 

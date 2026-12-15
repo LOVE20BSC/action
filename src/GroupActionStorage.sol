@@ -2,7 +2,6 @@
 pragma solidity =0.8.37;
 
 import {MAX_PROVIDER_LAYERS} from "./ProviderIncentives.sol";
-import {GroupConfig} from "./interfaces/IGroupActionManager.sol";
 import {ParticipationIndexes} from "./ParticipationIndexes.sol";
 import {AddressSet} from "@libs/AddressSet.sol";
 import {RoundHistoryString} from "@libs/RoundHistoryString.sol";
@@ -21,13 +20,9 @@ library GroupActionStorage {
     uint256 constant PRECISION = 1e18;
     uint256 constant MAX_ORIGIN_SCORE = 100;
     uint256 constant MAX_VERIFICATION_BATCH = 100;
-    uint256 constant MAX_DESCRIPTION_BYTES = 1024;
     uint256 constant MAX_VERIFICATION_ENTRIES = 16;
+    uint256 constant MAX_DESCRIPTION_BYTES = 1024;
     uint256 constant MAX_VERIFICATION_TEXT_BYTES = 1024;
-
-    struct GroupState {
-        GroupConfig config;
-    }
 
     struct Protocol {
         address mintAddress;
@@ -72,10 +67,9 @@ library GroupActionStorage {
         mapping(address => mapping(uint256 => address)) joinTokenAddressByActionId;
         // tokenAddress => actionId => fixed activation stake required per group
         mapping(address => mapping(uint256 => uint256)) requiredGroupActivationStakeAmountByActionId;
+        mapping(address => mapping(uint256 => uint256)) minJoinAmountByActionId;
         // tokenAddress => actionId => max join amount ratio (1e18 precision)
         mapping(address => mapping(uint256 => uint256)) maxJoinAmountRatioByActionId;
-        // tokenAddress => actionId => activation min gov ratio (1e18 precision)
-        mapping(address => mapping(uint256 => uint256)) activationMinGovRatioByActionId;
         // tokenAddress => actionId => fixed verifier stake required to apply
         mapping(address => mapping(uint256 => uint256)) requiredVerifierStakeByActionId;
         // tokenAddress => actionId => creation vote round
@@ -86,9 +80,7 @@ library GroupActionStorage {
         mapping(address => mapping(uint256 => string[])) verificationDescriptionsByActionId;
 
         // tokenAddress => actionId => groupId => group info
-        mapping(address => mapping(uint256 => mapping(uint256 => GroupState))) groupState;
         // tokenAddress => actionId => groupId => description history by round
-        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryString.History))) descriptionHistoryByGroupId;
 
         // tokenAddress => actionId => memberId => joined round history
         mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) joinedRoundHistoryByMemberId;

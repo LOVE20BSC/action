@@ -151,7 +151,7 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
 
     function testParticipationInAnotherGroupCannotEstablishAnAttributionHere() external {
         memberNFT.setOwner(GROUP_B_ID, GROUP_OWNER);
-        _activateGroupWith(GROUP_B_ID, _defaultConfig());
+        _activateGroupWith(GROUP_B_ID, "group");
         _joinAt(GROUP_B_ID, PROVIDER_ID, 1e18, 0);
         vm.expectRevert(_providerNotInGroup(PROVIDER_ID));
         _grantQuota(PROVIDER_ID, MEMBER1_ID, 1e18);

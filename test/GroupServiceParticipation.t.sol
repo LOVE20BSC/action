@@ -39,7 +39,7 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         service = new GroupServiceExecutor(address(executor));
         sourceGroupManager = IGroupManager(address(groupManager));
         lpToken = new MockUniswapV2Pair(address(token), address(joinToken));
-        _createActionWith(ACTION_ID, _targetDataWith(address(lpToken), ACTIVATION_STAKE, PRECISION, 0, VERIFIER_STAKE));
+        _createActionWith(ACTION_ID, _targetDataWith(address(lpToken), ACTIVATION_STAKE, PRECISION, VERIFIER_STAKE));
         _createServiceAction(SERVICE_ACTION_ID, address(token));
         _fundVerifierStakeFor(VERIFIER);
     }
@@ -140,7 +140,7 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
     function testDepositsAcrossActionsAddWithinTheSourceCommunity() external {
         uint256 secondDeposit = 17e18;
         _createActionWith(
-            SECOND_SOURCE_ACTION_ID, _targetDataWith(address(lpToken), ACTIVATION_STAKE, PRECISION, 0, secondDeposit)
+            SECOND_SOURCE_ACTION_ID, _targetDataWith(address(lpToken), ACTIVATION_STAKE, PRECISION, secondDeposit)
         );
         _fundTokenFor(VERIFIER, secondDeposit);
         _joinVerifierCandidate();
@@ -155,7 +155,7 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         launch.setParentToken(address(childToken), address(token));
         _createServiceAction(SECOND_SERVICE_ACTION_ID, address(childToken));
         uint256 childDeposit = 70e18;
-        _createActionOn(address(childToken), ACTION_ID, _targetDataWith(address(lpToken), 0, PRECISION, 0, childDeposit));
+        _createActionOn(address(childToken), ACTION_ID, _targetDataWith(address(lpToken), 0, PRECISION, childDeposit));
         stake.setGovPower(address(childToken), VERIFIER_ID, 100e18);
         childToken.mint(VERIFIER, childDeposit);
         vm.prank(VERIFIER);

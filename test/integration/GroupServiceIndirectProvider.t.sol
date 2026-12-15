@@ -7,7 +7,6 @@ import {GroupManager} from "../../src/GroupManager.sol";
 import {GroupMemberRelation} from "../../src/GroupMemberRelation.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
-import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
 import {
     GroupServiceCreationParams,
     IGroupServiceExecutorErrors,
@@ -166,7 +165,7 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
             "Source",
             address(group),
             abi.encode(
-                GroupActionCreationParams(address(token), 0, PRECISION, 0, 0, 0.9e18, 2, new string[](0), new string[](0))
+                GroupActionCreationParams(address(token), 0, 1, PRECISION, 0, 0.9e18, 2, new string[](0), new string[](0))
             )
         );
         serviceActionId = _submitActionProposal(
@@ -190,7 +189,7 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
 
     function _joinSource() private {
         vm.prank(member1);
-        groupManager.activateGroup(address(token), sourceActionId, GROUP_ID, abi.encode(GroupConfig("Group", 0, 1, 0, 0)));
+        groupManager.activateGroup(address(token), sourceActionId, GROUP_ID, "Group");
         _join(upstreamId, 5, 0);
         vm.prank(member1);
         group.addProviderQuota(address(token), sourceActionId, GROUP_ID, upstreamId, _single(PROVIDER_ID), _single(2));

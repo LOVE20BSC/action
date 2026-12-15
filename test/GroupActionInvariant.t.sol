@@ -3,7 +3,6 @@ pragma solidity =0.8.37;
 
 import {GroupActionExecutor} from "../src/GroupActionExecutor.sol";
 import {GroupManager} from "../src/GroupManager.sol";
-import {GroupConfig} from "../src/interfaces/IGroupActionManager.sol";
 import {MockGroupActionToken} from "./mocks/GroupActionExecutorMocks.sol";
 import {MockGroupActionPhase} from "./mocks/GroupActionMocks.sol";
 import {GroupActionExecutorTestBase, GroupActionExecutorVm} from "./GroupActionExecutorTestBase.sol";
@@ -67,7 +66,7 @@ contract GroupActionHandler {
             token_,
             ACTION_ID,
             GROUP_ID,
-            abi.encode(GroupConfig({description: "g", maxCapacity: 0, minJoinAmount: 1e18, maxJoinAmount: 0, maxAccounts: 0}))
+            "g"
         );
 
         _fund(member1_, 1e26);

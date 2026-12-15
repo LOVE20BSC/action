@@ -11,7 +11,7 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
 
     function testFuzzVerifierStakeRoundTrip(uint96 stakeSeed) external {
         uint256 stake = uint256(stakeSeed);
-        _createActionWith(ACTION_2, _targetDataWith(address(joinToken), ACTIVATION_STAKE, PRECISION, 0, stake));
+        _createActionWith(ACTION_2, _targetDataWith(address(joinToken), ACTIVATION_STAKE, PRECISION, stake));
         token.mint(VERIFIER, stake);
 
         uint256 before = token.balanceOf(VERIFIER);

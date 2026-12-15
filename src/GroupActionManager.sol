@@ -5,26 +5,22 @@ import {MAX_PROVIDER_LAYERS} from "./ProviderIncentives.sol";
 import {GroupActionStorage} from "./GroupActionStorage.sol";
 import {ActionRoundAxis} from "./ActionRoundAxis.sol";
 import {MemberOwner} from "./MemberOwner.sol";
-import {RoundHistoryString} from "@libs/RoundHistoryString.sol";
 import {
     GroupActionCreationParams,
     IGroupActionExecutorErrors,
     IGroupActionExecutorEvents
 } from "./interfaces/IGroupActionExecutor.sol";
-import {GroupConfig, IGroupActionManagerEvents, IGroupActionManagerErrors} from "./interfaces/IGroupActionManager.sol";
+import {IGroupActionManagerErrors} from "./interfaces/IGroupActionManager.sol";
 import {IGroupManagerErrors} from "./interfaces/IGroupManager.sol";
-import {IStake} from "@core/interfaces/IStake.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
 import {IVote} from "@core/interfaces/IVote.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IActionExecutorErrors} from "./interfaces/IActionExecutor.sol";
-import {IGroupManager} from "./interfaces/IGroupManager.sol";
 import {IGroupManagerExecutorErrors} from "./interfaces/IGroupManagerExecutor.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 library GroupActionManager {
     using GroupActionStorage for GroupActionStorage.Layout;
-    using RoundHistoryString for RoundHistoryString.History;
 
     modifier onlyGroupOwner(
         GroupActionStorage.Layout storage self,
@@ -73,11 +69,11 @@ library GroupActionManager {
         } catch {
             revert IGroupActionExecutorErrors.InvalidJoinTokenAddress(data.joinTokenAddress);
         }
+        if (data.minJoinAmount == 0) {
+            revert IGroupActionExecutorErrors.ZeroMinJoinAmount();
+        }
         if (data.maxJoinAmountRatio > GroupActionStorage.PRECISION) {
             revert IGroupActionExecutorErrors.InvalidMaxJoinAmountRatio(data.maxJoinAmountRatio);
-        }
-        if (data.activationMinGovRatio > GroupActionStorage.PRECISION) {
-            revert IGroupActionExecutorErrors.InvalidActivationMinGovRatio(data.activationMinGovRatio);
         }
         if (data.verifierPunishmentRatio == 0 || data.verifierPunishmentRatio >= GroupActionStorage.PRECISION) {
             revert IGroupActionExecutorErrors.InvalidVerifierPunishmentRatio(data.verifierPunishmentRatio);
@@ -90,8 +86,8 @@ library GroupActionManager {
         self.joinTokenAddressByActionId[tokenAddress][actionId] = data.joinTokenAddress;
         // Fixed at action creation. GroupManager records the amount paid by each group for its refund.
         self.requiredGroupActivationStakeAmountByActionId[tokenAddress][actionId] = data.activationStakeAmount;
+        self.minJoinAmountByActionId[tokenAddress][actionId] = data.minJoinAmount;
         self.maxJoinAmountRatioByActionId[tokenAddress][actionId] = data.maxJoinAmountRatio;
-        self.activationMinGovRatioByActionId[tokenAddress][actionId] = data.activationMinGovRatio;
         self.requiredVerifierStakeByActionId[tokenAddress][actionId] = data.verifierStakeAmount;
         self.verifierPunishmentRatioByActionId[tokenAddress][actionId] = data.verifierPunishmentRatio;
         self.providerTraceDepthByActionId[tokenAddress][actionId] = data.providerTraceDepth;
@@ -99,84 +95,6 @@ library GroupActionManager {
         self.createdRoundByActionId[tokenAddress][actionId] = IPhase(protocol.phaseAddress).currentPhase();
 
         _emitGroupActionCreated(self, tokenAddress, actionId);
-    }
-
-    function onGroupActivated(
-        GroupActionStorage.Layout storage self,
-        GroupActionStorage.Protocol memory protocol,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 groupId,
-        uint256 stakeAmount,
-        bytes calldata data
-    ) external {
-        GroupConfig memory config = abi.decode(data, (GroupConfig));
-        _checkGroupConfig(config);
-
-        if (self.createdRoundByActionId[tokenAddress][actionId] == 0) {
-            revert IGroupManagerExecutorErrors.GroupNotCreated(tokenAddress, actionId);
-        }
-
-        _checkActivationMinGovRatio(self, protocol, tokenAddress, actionId, groupId);
-
-        self.groupState[tokenAddress][actionId][groupId].config = config;
-        self.descriptionHistoryByGroupId[tokenAddress][actionId][groupId].record(round, config.description);
-        emit IGroupActionManagerEvents.GroupActivated({
-            tokenAddress: tokenAddress,
-            actionId: actionId,
-            round: round,
-            groupId: groupId,
-            stakeAmount: stakeAmount,
-            maxCapacity: config.maxCapacity,
-            minJoinAmount: config.minJoinAmount,
-            maxJoinAmount: config.maxJoinAmount,
-            maxAccounts: config.maxAccounts,
-            description: config.description
-        });
-    }
-
-    function setGroupConfig(
-        GroupActionStorage.Layout storage self,
-        GroupActionStorage.Protocol memory protocol,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId,
-        GroupConfig calldata config
-    ) external onlyGroupOwner(self, protocol, groupId) {
-        _checkGroupConfig(config);
-
-        GroupActionStorage.GroupState storage group = self.groupState[tokenAddress][actionId][groupId];
-        if (!IGroupManager(protocol.groupManagerAddress).isGroupActive(tokenAddress, actionId, groupId)) {
-            revert IGroupManagerErrors.GroupNotActive(groupId);
-        }
-
-        GroupConfig memory previousConfig = group.config;
-
-        uint256 round = IPhase(protocol.phaseAddress).currentPhase();
-        group.config = config;
-        self.descriptionHistoryByGroupId[tokenAddress][actionId][groupId].record(round, config.description);
-
-        _emitGroupConfigChanged(tokenAddress, round, actionId, groupId, previousConfig, config);
-    }
-
-    function groupConfig(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId
-    ) external view returns (GroupConfig memory config) {
-        return self.groupState[tokenAddress][actionId][groupId].config;
-    }
-
-    function descriptionByRound(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 groupId
-    ) external view returns (string memory) {
-        return self.descriptionHistoryByGroupId[tokenAddress][actionId][groupId].value(round);
     }
 
     function maxJoinAmount(
@@ -259,47 +177,6 @@ library GroupActionManager {
         return Math.mulDiv(baseAmount, actionVoteAmount, totalVoteAmount);
     }
 
-    function _checkGroupConfig(GroupConfig memory config) internal pure {
-        if (config.minJoinAmount == 0) {
-            revert IGroupActionManagerErrors.ZeroMinJoinAmount();
-        }
-        if (config.maxJoinAmount != 0 && config.maxJoinAmount < config.minJoinAmount) {
-            revert IGroupActionManagerErrors.InvalidMaxJoinAmount(config.minJoinAmount, config.maxJoinAmount);
-        }
-        uint256 descriptionLength = bytes(config.description).length;
-        if (descriptionLength > GroupActionStorage.MAX_DESCRIPTION_BYTES) {
-            revert IGroupActionExecutorErrors.DescriptionTooLong(
-                descriptionLength, GroupActionStorage.MAX_DESCRIPTION_BYTES
-            );
-        }
-    }
-
-    function _checkActivationMinGovRatio(
-        GroupActionStorage.Layout storage self,
-        GroupActionStorage.Protocol memory protocol,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId
-    ) internal view {
-        uint256 minGovRatio = self.activationMinGovRatioByActionId[tokenAddress][actionId];
-        if (minGovRatio == 0) {
-            return;
-        }
-
-        IStake stake = IStake(protocol.stakeAddress);
-        uint256 currentPhase = IPhase(protocol.phaseAddress).currentPhase();
-        uint256 totalGovPower = stake.totalGovPower(tokenAddress, currentPhase);
-        if (totalGovPower == 0) {
-            revert IGroupActionManagerErrors.ZeroTotalGovPower(tokenAddress);
-        }
-
-        uint256 ownerGovPower = stake.govPower(tokenAddress, currentPhase, groupId);
-        uint256 actualRatio = (ownerGovPower * GroupActionStorage.PRECISION) / totalGovPower;
-        if (actualRatio < minGovRatio) {
-            revert IGroupActionManagerErrors.InsufficientActivationMinGovRatio(groupId, minGovRatio, actualRatio);
-        }
-    }
-
     function _emitGroupActionCreated(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
@@ -310,39 +187,13 @@ library GroupActionManager {
             actionId: actionId,
             joinTokenAddress: self.joinTokenAddressByActionId[tokenAddress][actionId],
             activationStakeAmount: self.requiredGroupActivationStakeAmountByActionId[tokenAddress][actionId],
+            minJoinAmount: self.minJoinAmountByActionId[tokenAddress][actionId],
             maxJoinAmountRatio: self.maxJoinAmountRatioByActionId[tokenAddress][actionId],
-            activationMinGovRatio: self.activationMinGovRatioByActionId[tokenAddress][actionId],
             verifierStakeAmount: self.requiredVerifierStakeByActionId[tokenAddress][actionId],
             verifierPunishmentRatio: self.verifierPunishmentRatioByActionId[tokenAddress][actionId],
             providerTraceDepth: self.providerTraceDepthByActionId[tokenAddress][actionId],
             verificationKeys: self.verificationKeysByActionId[tokenAddress][actionId],
             verificationDescriptions: self.verificationDescriptionsByActionId[tokenAddress][actionId]
-        });
-    }
-
-    function _emitGroupConfigChanged(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 groupId,
-        GroupConfig memory previousConfig,
-        GroupConfig memory config
-    ) private {
-        emit IGroupActionManagerEvents.GroupConfigChanged({
-            tokenAddress: tokenAddress,
-            actionId: actionId,
-            round: round,
-            groupId: groupId,
-            maxCapacity: config.maxCapacity,
-            minJoinAmount: config.minJoinAmount,
-            maxJoinAmount: config.maxJoinAmount,
-            maxAccounts: config.maxAccounts,
-            description: config.description,
-            prevMaxCapacity: previousConfig.maxCapacity,
-            prevMinJoinAmount: previousConfig.minJoinAmount,
-            prevMaxJoinAmount: previousConfig.maxJoinAmount,
-            prevMaxAccounts: previousConfig.maxAccounts,
-            prevDescription: previousConfig.description
         });
     }
 

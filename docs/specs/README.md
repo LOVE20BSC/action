@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [ExecutorBase](../../src/ExecutorBase.sol) | [回调、身份、轮次与铸造](01-executor-base.md) | [行动](../../src/interfaces/IActionExecutor.sol) · [成员铸造](../../src/interfaces/IMemberRewardExecutor.sol) |
 | [LpExecutor](../../src/LpExecutor.sol) | [LP 行动](02-lp-executor.md) | [流动性凭证参与](../../src/interfaces/ILpExecutor.sol) |
-| [GroupManager](../../src/GroupManager.sol) | [链群激活与质押](03-group-manager.md) | [管理](../../src/interfaces/IGroupManager.sol) · [回调](../../src/interfaces/IGroupManagerExecutor.sol) |
+| [GroupManager](../../src/GroupManager.sol) | [链群管理](03-group-manager.md) | [管理](../../src/interfaces/IGroupManager.sol) · [回调](../../src/interfaces/IGroupManagerExecutor.sol) |
 | [GroupMemberRelation](../../src/GroupMemberRelation.sol) | [链群成员首次归属](04-group-member-relation.md) | [成员关系](../../src/interfaces/IGroupMemberRelation.sol) |
 | [GroupActionExecutor](../../src/GroupActionExecutor.sol) | [链群行动](05-group-action-executor.md) | [行动与贡献](../../src/interfaces/IGroupActionExecutor.sol) · [加入](../../src/interfaces/IGroupActionJoin.sol) · [验证](../../src/interfaces/IGroupActionVerify.sol) |
 | [GroupServiceExecutor](../../src/GroupServiceExecutor.sol) | [链群服务](06-group-service-executor.md) | [服务](../../src/interfaces/IGroupServiceExecutor.sol) · [合伙分账](../../src/interfaces/IGroupPartners.sol) |

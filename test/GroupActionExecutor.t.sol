@@ -21,7 +21,6 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
             "stake stored"
         );
         require(executor.maxJoinAmountRatio(address(token), ACTION_ID) == PRECISION, "ratio stored");
-        require(executor.activationMinGovRatio(address(token), ACTION_ID) == 0, "min gov ratio stored");
         require(executor.requiredVerifierStake(address(token), ACTION_ID) == VERIFIER_STAKE, "verifier stake stored");
 
         _atPhase(3);

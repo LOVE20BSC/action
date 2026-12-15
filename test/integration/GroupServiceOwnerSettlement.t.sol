@@ -9,7 +9,6 @@ import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {MAX_PROVIDER_LAYERS} from "../../src/ProviderIncentives.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {GroupServiceCreationParams} from "../../src/interfaces/IGroupServiceExecutor.sol";
-import {GroupConfig} from "../../src/interfaces/IGroupActionManager.sol";
 import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
 import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
 
@@ -166,8 +165,8 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         bytes memory groupData = abi.encode(GroupActionCreationParams({
             joinTokenAddress: address(token),
             activationStakeAmount: 0,
+            minJoinAmount: 1,
             maxJoinAmountRatio: 1e18,
-            activationMinGovRatio: 0,
             verifierStakeAmount: 0,
             verifierPunishmentRatio: 9e17,
             providerTraceDepth: 2,
@@ -213,10 +212,9 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
     }
 
     function _joinGroup(uint256 actionId, uint256 groupId, address owner) private {
-        GroupConfig memory config =
-            GroupConfig({description: "Group", maxCapacity: 0, minJoinAmount: 1, maxJoinAmount: 0, maxAccounts: 0});
+        string memory config = "Group";
         vm.startPrank(owner);
-        groupManager.activateGroup(address(token), actionId, groupId, abi.encode(config));
+        groupManager.activateGroup(address(token), actionId, groupId, config);
         group.join(address(token), actionId, groupId, groupId, 1, 0, new string[](0));
         vm.stopPrank();
     }

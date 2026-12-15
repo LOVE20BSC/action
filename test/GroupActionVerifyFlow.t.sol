@@ -345,7 +345,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         _atPhase(3);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
         vm.prank(GROUP_OWNER);
-        groupManager.activateGroup(address(token), ACTION_2, GROUP_ID, abi.encode(_defaultConfig()));
+        groupManager.activateGroup(address(token), ACTION_2, GROUP_ID, "group");
         _fundJoinTokenFor(MEMBER1, 1e18);
         vm.prank(MEMBER1);
         executor.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, new string[](0));
@@ -815,7 +815,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
 
     function testVerifierStakeIsPerAction() external {
         _createActionWith(
-            ACTION_2, _targetDataWith(address(joinToken), ACTIVATION_STAKE, PRECISION, 0, VERIFIER_STAKE * 2)
+            ACTION_2, _targetDataWith(address(joinToken), ACTIVATION_STAKE, PRECISION, VERIFIER_STAKE * 2)
         );
         _fundTokenFor(VERIFIER, VERIFIER_STAKE * 2);
 
