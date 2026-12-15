@@ -55,6 +55,10 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
     // tokenAddress => actionId => round => memberId => amounts of each join in this round
     mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256[])))) internal _joinAmountsByMemberId;
 
+    // tokenAddress => actionId => round => memberId => append-only participation history for display
+    mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => ILpExecutor.ParticipationRecord[]))))
+        internal _participationHistoryByMemberId;
+
     // tokenAddress => actionId => round => memberId => gov ratio at mint time
     mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256)))) internal _mintedGovRatioByMemberId;
 
@@ -143,6 +147,7 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         }
         uint256 joinRound = _checkJoinOpen(tokenAddress, actionId);
         _recordJoin(tokenAddress, actionId, memberId, joinRound, amount);
+        _recordParticipation(tokenAddress, actionId, joinRound, memberId, amount, true);
 
         IERC20(_joinTokenAddressByActionId[tokenAddress][actionId]).safeTransferFrom(msg.sender, address(this), amount);
 
@@ -225,6 +230,8 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
             _joinedAmountByActionId[tokenAddress][actionId].decrease(joinRound, amount);
         }
 
+        _recordParticipation(tokenAddress, actionId, joinRound, memberId, amount, false);
+
         IERC20(_joinTokenAddressByActionId[tokenAddress][actionId]).safeTransfer(msg.sender, amount);
 
         _emitLpWithdrawn(tokenAddress, joinRound, actionId, memberId, amount);
@@ -252,6 +259,7 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         }
 
         _clearJoinState(tokenAddress, joinRound, actionId, memberId, memberJoinedAmount);
+        _recordParticipation(tokenAddress, actionId, joinRound, memberId, memberJoinedAmount, false);
 
         IERC20(_joinTokenAddressByActionId[tokenAddress][actionId]).safeTransfer(msg.sender, memberJoinedAmount);
 
@@ -280,6 +288,26 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         _joinedAmountByMemberId[tokenAddress][actionId][memberId].record(round, 0);
         _joinedAmountByActionId[tokenAddress][actionId].decrease(round, memberJoinedAmount);
         _participationIndexes.remove(tokenAddress, round, actionId, memberId);
+    }
+
+    function _recordParticipation(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 round,
+        uint256 memberId,
+        uint256 amount,
+        bool isJoin
+    ) private {
+        uint256 joinedAmount = _joinedAmountByMemberId[tokenAddress][actionId][memberId].value(round);
+        uint256 deductionAmount = _deductionByMemberId[tokenAddress][actionId][round][memberId];
+        _participationHistoryByMemberId[tokenAddress][actionId][round][memberId].push(
+            ILpExecutor.ParticipationRecord({
+                blockNumber: block.number,
+                amount: amount,
+                effectiveAmount: joinedAmount - deductionAmount,
+                isJoin: isJoin
+            })
+        );
     }
 
     function _emitLpWithdrawn(
@@ -342,6 +370,15 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         amount = _deductionByMemberId[tokenAddress][actionId][round][memberId];
         joinBlocks = _joinBlocksByMemberId[tokenAddress][actionId][round][memberId];
         joinAmounts = _joinAmountsByMemberId[tokenAddress][actionId][round][memberId];
+    }
+
+    function participationHistory(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 memberId
+    ) external view returns (ILpExecutor.ParticipationRecord[] memory) {
+        return _participationHistoryByMemberId[tokenAddress][actionId][round][memberId];
     }
 
     function deductionByRound(

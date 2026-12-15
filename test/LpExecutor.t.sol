@@ -4,7 +4,7 @@ pragma solidity =0.8.37;
 import {LpExecutor} from "../src/LpExecutor.sol";
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IMemberRewardExecutor, MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
-import {ILpExecutorErrors} from "../src/interfaces/ILpExecutor.sol";
+import {ILpExecutor, ILpExecutorErrors} from "../src/interfaces/ILpExecutor.sol";
 import {IMint, ProposalRewardStatus} from "@core/interfaces/IMint.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
@@ -489,6 +489,25 @@ contract LpExecutorTest is LpExecutorTestBase {
         require(lpExecutor.deductionByRound(address(token), 2, ACTION_ID) == 24e18, "total deduction scaled");
         require(joinToken.balanceOf(MEMBER1) - memberBefore == 40e18, "part returned");
         require(lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 1) == 160e18, "membership retained");
+    }
+
+    function testParticipationHistoryKeepsOrderedJoinAndWithdrawRecords() external {
+        phase.setPhaseInfo(3, 3000, 7);
+        _atPhaseBlock(3, 3003);
+        _join(1, 7);
+        _withdraw(1, 2);
+        _exit(1);
+
+        ILpExecutor.ParticipationRecord[] memory records =
+            lpExecutor.participationHistory(address(token), 2, ACTION_ID, 1);
+        require(records.length == 3, "all operations retained");
+        require(records[0].isJoin && records[0].amount == 7, "join record");
+        require(!records[1].isJoin && records[1].amount == 2, "partial withdrawal record");
+        require(!records[2].isJoin && records[2].amount == 5, "exit record");
+        require(records[0].blockNumber == records[1].blockNumber, "same block preserved");
+        require(records[0].effectiveAmount == 4, "join effective amount");
+        require(records[1].effectiveAmount == 2, "withdraw effective amount");
+        require(records[2].effectiveAmount == 0, "exit effective amount");
     }
 
     function testWithdrawPartialKeepsJoinRecords() external {

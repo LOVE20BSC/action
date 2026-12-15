@@ -78,6 +78,13 @@ interface ILpExecutor is
     IActionParticipation,
     IActionParticipationIndexes
 {
+    struct ParticipationRecord {
+        uint256 blockNumber;
+        uint256 amount;
+        uint256 effectiveAmount;
+        bool isJoin;
+    }
+
     function PAIR_FACTORY_ADDRESS() external view returns (address);
 
     function govRatioMultiplier(address tokenAddress, uint256 actionId) external view returns (uint256);
@@ -109,6 +116,13 @@ interface ILpExecutor is
             uint256[] memory joinBlocks,
             uint256[] memory joinAmounts
         );
+
+    function participationHistory(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 memberId
+    ) external view returns (ParticipationRecord[] memory);
 
     function deductionByRound(
         address tokenAddress,
