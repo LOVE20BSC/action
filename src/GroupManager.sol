@@ -20,8 +20,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 contract GroupManager is IGroupManager, ReentrancyGuard {
-    uint256 private constant ACTIVATION_CALLBACK_GAS = 2_500_000;
-    uint256 private constant DEACTIVATION_CALLBACK_GAS = 500_000;
+    uint256 private constant DEACTIVATION_CALLBACK_GAS = 2_500_000;
     uint256 private constant MAX_CALLBACK_ERROR_BYTES = 256;
     uint256 private constant MAX_DESCRIPTION_BYTES = 1024;
 
@@ -149,7 +148,7 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
     }
 
     function _notifyActivation(ActivationContext memory activation) private {
-        IGroupManagerExecutor(activation.executor).onGroupActivated{gas: ACTIVATION_CALLBACK_GAS}(
+        IGroupManagerExecutor(activation.executor).onGroupActivated(
             activation.tokenAddress,
             activation.round,
             activation.actionId,
