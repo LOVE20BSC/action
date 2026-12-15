@@ -51,7 +51,6 @@ abstract contract LpExecutorTestBase {
     uint256 internal constant CREATION_PHASE = 2;
     uint256 internal constant PROPOSAL_REWARD = 1000e18;
     uint256 internal constant GOV_RATIO_MULTIPLIER = 2e18;
-    uint256 internal constant MIN_GOV_RATIO = 1e17;
     uint256 internal constant JOIN_BALANCE = 1e36;
 
     address internal constant MEMBER1 = address(0x1001);
@@ -131,18 +130,16 @@ abstract contract LpExecutorTestBase {
     }
 
     function _targetData() internal view returns (bytes memory) {
-        return _targetDataWithConfig(GOV_RATIO_MULTIPLIER, MIN_GOV_RATIO, address(joinToken));
+        return _targetDataWithConfig(GOV_RATIO_MULTIPLIER, address(joinToken));
     }
 
     function _targetDataWithConfig(
         uint256 govRatioMultiplier,
-        uint256 minGovRatio,
         address joinTokenAddress
     ) internal pure returns (bytes memory) {
         return abi.encode(LpCreationParams({
             joinTokenAddress: joinTokenAddress,
-            govRatioMultiplier: govRatioMultiplier,
-            minGovRatio: minGovRatio
+            govRatioMultiplier: govRatioMultiplier
         }));
     }
 
@@ -151,12 +148,11 @@ abstract contract LpExecutorTestBase {
         lpExecutor.onProposalCreated(address(token), actionId, _targetData());
     }
 
-    function _createActionWithConfig(uint256 actionId, uint256 govRatioMultiplier, uint256 minGovRatio) internal {
+    function _createActionWithConfig(uint256 actionId, uint256 govRatioMultiplier) internal {
         _createActionOnAtCreationPhase(
             address(token),
             actionId,
             govRatioMultiplier,
-            minGovRatio,
             address(joinToken)
         );
     }
@@ -165,7 +161,6 @@ abstract contract LpExecutorTestBase {
         address tokenAddress,
         uint256 actionId,
         uint256 govRatioMultiplier,
-        uint256 minGovRatio,
         address joinTokenAddress
     ) internal {
         uint256 savedPhase = phase.currentPhase();
@@ -176,7 +171,7 @@ abstract contract LpExecutorTestBase {
         lpExecutor.onProposalCreated(
             tokenAddress,
             actionId,
-            _targetDataWithConfig(govRatioMultiplier, minGovRatio, joinTokenAddress)
+            _targetDataWithConfig(govRatioMultiplier, joinTokenAddress)
         );
         phase.setCurrentPhase(savedPhase);
         vm.roll(savedBlock);

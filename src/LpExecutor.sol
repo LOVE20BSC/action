@@ -25,7 +25,7 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
 
     uint256 internal constant PRECISION = 1e18;
 
-    uint256 private constant CREATION_DATA_BYTES = 96;
+    uint256 private constant CREATION_DATA_BYTES = 64;
 
     address public immutable PAIR_FACTORY_ADDRESS;
 
@@ -39,9 +39,6 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
 
     // tokenAddress => actionId => gov ratio multiplier (1e18 precision)
     mapping(address => mapping(uint256 => uint256)) internal _govRatioMultiplierByActionId;
-
-    // tokenAddress => actionId => minimum gov ratio (1e18 precision)
-    mapping(address => mapping(uint256 => uint256)) internal _minGovRatioByActionId;
 
     // tokenAddress => actionId => creation vote round
     mapping(address => mapping(uint256 => uint256)) internal _createdRoundByActionId;
@@ -86,13 +83,6 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         return _govRatioMultiplierByActionId[tokenAddress][actionId];
     }
 
-    function minGovRatio(
-        address tokenAddress,
-        uint256 actionId
-    ) external view returns (uint256) {
-        return _minGovRatioByActionId[tokenAddress][actionId];
-    }
-
     // forge-lint: disable-next-item(missing-events-access-control)
     function onProposalCreated(
         address tokenAddress,
@@ -117,21 +107,15 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         if (!_isRegisteredPair(params.joinTokenAddress, PAIR_FACTORY_ADDRESS)) {
             revert InvalidJoinTokenFactory(params.joinTokenAddress, PAIR_FACTORY_ADDRESS);
         }
-        if (params.minGovRatio > PRECISION) {
-            revert InvalidMinGovRatio(params.minGovRatio);
-        }
-
         _joinTokenAddressByActionId[tokenAddress][actionId] = params.joinTokenAddress;
         _govRatioMultiplierByActionId[tokenAddress][actionId] = params.govRatioMultiplier;
-        _minGovRatioByActionId[tokenAddress][actionId] = params.minGovRatio;
         _createdRoundByActionId[tokenAddress][actionId] = IPhase(PHASE_ADDRESS).currentPhase();
 
         emit LpActionCreated({
             tokenAddress: tokenAddress,
             actionId: actionId,
             joinTokenAddress: params.joinTokenAddress,
-            govRatioMultiplier: params.govRatioMultiplier,
-            minGovRatio: params.minGovRatio
+            govRatioMultiplier: params.govRatioMultiplier
         });
     }
 
@@ -157,7 +141,7 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         if (amount == 0) {
             revert ZeroParticipationAmount();
         }
-        uint256 joinRound = _checkJoinOpen(tokenAddress, actionId, memberId);
+        uint256 joinRound = _checkJoinOpen(tokenAddress, actionId);
         _recordJoin(tokenAddress, actionId, memberId, joinRound, amount);
 
         IERC20(_joinTokenAddressByActionId[tokenAddress][actionId]).safeTransferFrom(msg.sender, address(this), amount);
@@ -173,8 +157,7 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
 
     function _checkJoinOpen(
         address tokenAddress,
-        uint256 actionId,
-        uint256 memberId
+        uint256 actionId
     ) private view returns (uint256 joinRound) {
         uint256 createdRound = _createdRoundByActionId[tokenAddress][actionId];
         if (createdRound == 0) {
@@ -183,13 +166,6 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         uint256 currentPhase = IPhase(PHASE_ADDRESS).currentPhase();
         if (currentPhase <= createdRound) {
             revert JoinNotOpen(tokenAddress, actionId, currentPhase, createdRound);
-        }
-        if (_joinedAmountByMemberId[tokenAddress][actionId][memberId].latestValue() == 0) {
-            uint256 minGovRatioValue = _minGovRatioByActionId[tokenAddress][actionId];
-            uint256 memberGovRatio = _calculateGovRatio(tokenAddress, currentPhase, memberId);
-            if (memberGovRatio < minGovRatioValue) {
-                revert InsufficientGovRatio(minGovRatioValue, memberGovRatio);
-            }
         }
         return currentJoinRound();
     }

@@ -29,9 +29,9 @@ contract LpParticipationIndexesTest is LpExecutorTestBase {
     }
 
     function testCurrentActionsArePagedAndScopedToCommunityAndMember() external {
-        _createActionWithConfig(SECOND_ACTION_ID, 0, 0);
+        _createActionWithConfig(SECOND_ACTION_ID, 0);
         address otherTokenAddress = address(lpBaseToken);
-        _createActionOnAtCreationPhase(otherTokenAddress, ACTION_ID, 0, 0, address(joinToken));
+        _createActionOnAtCreationPhase(otherTokenAddress, ACTION_ID, 0, address(joinToken));
         _join(ACTION_ID, 1, 1e18);
         _join(SECOND_ACTION_ID, 1, 1e18);
         vm.prank(MEMBER2);

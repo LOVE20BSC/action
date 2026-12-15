@@ -9,7 +9,6 @@ import {IMemberRewardExecutor, MemberRewardStatus} from "./IMemberRewardExecutor
 struct LpCreationParams {
     address joinTokenAddress;
     uint256 govRatioMultiplier;
-    uint256 minGovRatio;
 }
 
 interface ILpExecutorErrors {
@@ -17,11 +16,6 @@ interface ILpExecutorErrors {
     error InvalidJoinTokenFactory(
         address joinToken,
         address factory
-    );
-    error InvalidMinGovRatio(uint256 value);
-    error InsufficientGovRatio(
-        uint256 required,
-        uint256 actual
     );
     error InvalidCreationDataLength(
         uint256 length,
@@ -52,8 +46,7 @@ interface ILpExecutorEvents {
         address indexed tokenAddress,
         uint256 indexed actionId,
         address joinTokenAddress,
-        uint256 govRatioMultiplier,
-        uint256 minGovRatio
+        uint256 govRatioMultiplier
     );
     event LpJoined(
         address indexed tokenAddress,
@@ -88,7 +81,6 @@ interface ILpExecutor is
     function PAIR_FACTORY_ADDRESS() external view returns (address);
 
     function govRatioMultiplier(address tokenAddress, uint256 actionId) external view returns (uint256);
-    function minGovRatio(address tokenAddress, uint256 actionId) external view returns (uint256);
 
     function join(
         address tokenAddress,

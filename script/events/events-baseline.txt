@@ -28,7 +28,7 @@ GroupServiceExecutor.ProviderPaid(serviceTokenAddress:address indexed,serviceAct
 GroupServiceExecutor.ServiceActionCreated(tokenAddress:address indexed,actionId:uint256 indexed,actionTokenAddress:address,govRatioMultiplier:uint256,publicVerifierRatio:uint256,providerIncentiveRatios:uint256[])
 GroupServiceExecutor.ServiceOwnerRewardBurned(serviceTokenAddress:address indexed,serviceActionId:uint256 indexed,round:uint256,groupId:uint256 indexed,amount:uint256)
 GroupServiceExecutor.ServiceRewardsDistributed(serviceTokenAddress:address indexed,serviceActionId:uint256 indexed,round:uint256,actionTokenAddress:address indexed,memberId:uint256,verifierReward:uint256,ownerReward:uint256,ownerRemaining:uint256)
-LpExecutor.LpActionCreated(tokenAddress:address indexed,actionId:uint256 indexed,joinTokenAddress:address,govRatioMultiplier:uint256,minGovRatio:uint256)
+LpExecutor.LpActionCreated(tokenAddress:address indexed,actionId:uint256 indexed,joinTokenAddress:address,govRatioMultiplier:uint256)
 LpExecutor.LpExited(tokenAddress:address indexed,actionId:uint256 indexed,memberId:uint256 indexed,round:uint256)
 LpExecutor.LpJoined(tokenAddress:address indexed,actionId:uint256 indexed,memberId:uint256 indexed,round:uint256,amount:uint256)
 LpExecutor.LpWithdrawn(tokenAddress:address indexed,actionId:uint256 indexed,memberId:uint256 indexed,round:uint256,amount:uint256)

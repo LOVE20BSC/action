@@ -135,7 +135,6 @@ contract LpExecutorEdgeCasesTest is LpExecutorTestBase {
             address(secondToken),
             ACTION_ID,
             GOV_RATIO_MULTIPLIER,
-            MIN_GOV_RATIO,
             address(secondJoinToken)
         );
         stake.setTotalGovPower(address(secondToken), 2, 1000e18);
@@ -162,7 +161,7 @@ contract LpExecutorEdgeCasesTest is LpExecutorTestBase {
     }
 
     function testCapDisabledTakesPrecedenceOverZeroTotalGovPower() external {
-        _createActionWithConfig(SECOND_ACTION_ID, 0, 0);
+        _createActionWithConfig(SECOND_ACTION_ID, 0);
         _atPhaseBlock(3, 3000);
         _join(SECOND_ACTION_ID, 1, 100e18);
         stake.setTotalGovPower(address(token), 2, 0);
@@ -200,23 +199,19 @@ contract LpExecutorEdgeCasesTest is LpExecutorTestBase {
         require(burnAmount == 800e18, "settled burn is stable");
     }
 
-    function testJoinSecondActionRequiresOwnMinRatio() external {
+    function testJoinSecondActionAllowsLowGovRatioMember() external {
         _createActionOnAtCreationPhase(
             address(token),
             SECOND_ACTION_ID,
             GOV_RATIO_MULTIPLIER,
-            PRECISION,
             address(joinToken)
         );
 
         vm.prank(MEMBER1);
-        vm.expectRevert(abi.encodeWithSelector(ILpExecutorErrors.InsufficientGovRatio.selector, PRECISION, 1e17));
         lpExecutor.join(address(token), SECOND_ACTION_ID, 1, 1e18);
-
-        _join(ACTION_ID, 1, 1e18);
         require(
-            lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 1) == 1e18,
-            "default action remains joinable"
+            lpExecutor.joinedAmountByMemberId(address(token), 2, SECOND_ACTION_ID, 1) == 1e18,
+            "low gov ratio join recorded"
         );
     }
 }

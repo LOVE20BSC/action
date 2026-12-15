@@ -13,8 +13,7 @@ contract LpExecutorEventsTest is LpExecutorTestBase, ILpExecutorEvents, IActionE
             tokenAddress: address(token),
             actionId: SECOND_ACTION_ID,
             joinTokenAddress: address(joinToken),
-            govRatioMultiplier: GOV_RATIO_MULTIPLIER,
-            minGovRatio: MIN_GOV_RATIO
+            govRatioMultiplier: GOV_RATIO_MULTIPLIER
         });
         _createAction(SECOND_ACTION_ID);
     }
@@ -28,16 +27,14 @@ contract LpExecutorEventsTest is LpExecutorTestBase, ILpExecutorEvents, IActionE
         require(logs[0].emitter == address(lpExecutor), "emitter is the executor");
         require(
             logs[0].topics[0]
-                == keccak256("LpActionCreated(address,uint256,address,uint256,uint256)"),
+                == keccak256("LpActionCreated(address,uint256,address,uint256)"),
             "creation signature"
         );
         require(logs[0].topics[1] == bytes32(uint256(uint160(address(token)))), "token topic");
         require(logs[0].topics[2] == bytes32(SECOND_ACTION_ID), "action topic");
-        (address joinTokenAddress, uint256 govRatioMultiplier, uint256 minGovRatio) =
-            abi.decode(logs[0].data, (address, uint256, uint256));
+        (address joinTokenAddress, uint256 govRatioMultiplier) = abi.decode(logs[0].data, (address, uint256));
         require(joinTokenAddress == address(joinToken), "join token");
         require(govRatioMultiplier == GOV_RATIO_MULTIPLIER, "gov ratio multiplier");
-        require(minGovRatio == MIN_GOV_RATIO, "min gov ratio");
     }
 
     function testLpJoinedEvent() external {

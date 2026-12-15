@@ -72,7 +72,7 @@ contract LpExecutorFuzzTest is LpExecutorTestBase {
         uint256 totalGovPower = uint256(totalGovPowerSeed) % 1e24;
         uint256 multiplier = uint256(multiplierSeed) % 3e18;
 
-        _createActionWithConfig(SECOND_ACTION_ID, multiplier, 0);
+        _createActionWithConfig(SECOND_ACTION_ID, multiplier);
         _atPhaseBlock(3, 3000);
         _join(SECOND_ACTION_ID, 1, 100e18);
         stake.setGovPower(address(token), 2, 1, memberGovPower);
@@ -132,7 +132,7 @@ contract LpExecutorFuzzTest is LpExecutorTestBase {
         uint256 govRatioMultiplier = multiplier % 3e18;
         uint256 memberGovPower = totalGovPower == 0 ? 0 : totalGovPower / 2;
 
-        _createActionWithConfig(SECOND_ACTION_ID, govRatioMultiplier, 0);
+        _createActionWithConfig(SECOND_ACTION_ID, govRatioMultiplier);
         _atPhaseBlock(3, 3000);
         _join(SECOND_ACTION_ID, 1, memberAmount);
         _join(SECOND_ACTION_ID, 2, 1e18);

@@ -44,7 +44,6 @@ contract LpExecutorRealIntegrationTest {
     uint256 internal constant TOKEN_TRANSFER_AMOUNT = 10000;
     uint256 internal constant LP_JOIN_AMOUNT = 1000;
     uint256 internal constant GOV_RATIO_MULTIPLIER = 1e18;
-    uint256 internal constant MIN_GOV_RATIO = 1e17;
     uint256 internal constant PRECISION = 1e18;
 
     Phase internal phase;
@@ -154,8 +153,8 @@ contract LpExecutorRealIntegrationTest {
         vm.stopPrank();
     }
 
-    function _lpTargetData(address pair, uint256 minGovRatio) internal pure returns (bytes memory) {
-        return abi.encode(LpCreationParams(pair, GOV_RATIO_MULTIPLIER, minGovRatio));
+    function _lpTargetData(address pair) internal pure returns (bytes memory) {
+        return abi.encode(LpCreationParams(pair, GOV_RATIO_MULTIPLIER));
     }
 
     function _createLpProposal(address proposer, uint256 memberId) internal returns (uint256 proposalId) {
@@ -168,7 +167,7 @@ contract LpExecutorRealIntegrationTest {
                 details: "details",
                 executor: address(lpExecutor),
                 executorMode: ExecutorMode.Callback,
-                creationData: _lpTargetData(address(lpPair), MIN_GOV_RATIO)
+                creationData: _lpTargetData(address(lpPair))
             }),
             ""
         );
@@ -206,7 +205,6 @@ contract LpExecutorRealIntegrationTest {
             lpExecutor.govRatioMultiplier(address(token), proposalId) == GOV_RATIO_MULTIPLIER,
             "multiplier configured"
         );
-        require(lpExecutor.minGovRatio(address(token), proposalId) == MIN_GOV_RATIO, "min ratio configured");
 
         _voteOne(member1, 1, proposalId, MEMBER1_VOTES);
 
@@ -410,12 +408,12 @@ contract LpExecutorRealIntegrationTest {
         require(lpExecutor.deductionByRound(address(token), round, proposalId) == 0, "deduction rolled back");
     }
 
-    function testRealIntegration_AdmissionRejects() external {
+    function testRealIntegration_AdmissionRules() external {
         address unregisteredPair = address(new MockUniswapV2Pair(address(token), address(otherToken)));
         _createProposalExpecting(
             member1,
             1,
-            _lpTargetData(unregisteredPair, MIN_GOV_RATIO),
+            _lpTargetData(unregisteredPair),
             abi.encodeWithSelector(
                 ILpExecutorErrors.InvalidJoinTokenFactory.selector, unregisteredPair, address(factory)
             )
@@ -424,15 +422,8 @@ contract LpExecutorRealIntegrationTest {
         _createProposalExpecting(
             member1,
             1,
-            _lpTargetData(address(0), MIN_GOV_RATIO),
+            _lpTargetData(address(0)),
             abi.encodeWithSelector(ILpExecutorErrors.ZeroJoinTokenAddress.selector)
-        );
-
-        _createProposalExpecting(
-            member1,
-            1,
-            _lpTargetData(address(lpPair), PRECISION + 1),
-            abi.encodeWithSelector(ILpExecutorErrors.InvalidMinGovRatio.selector, PRECISION + 1)
         );
 
         uint256 round = phase.currentPhase();
@@ -441,11 +432,11 @@ contract LpExecutorRealIntegrationTest {
             address(token),
             1,
             ProposalBody({
-                title: "Strict LP action",
+                title: "LP action",
                 details: "details",
                 executor: address(lpExecutor),
                 executorMode: ExecutorMode.Callback,
-                creationData: _lpTargetData(address(lpPair), PRECISION)
+                creationData: _lpTargetData(address(lpPair))
             }),
             ""
         );
@@ -455,10 +446,12 @@ contract LpExecutorRealIntegrationTest {
         uint256 member2GovRatio = stake.govPower(address(token), phase.currentPhase(), 2) * PRECISION
             / stake.totalGovPower(address(token), phase.currentPhase());
         vm.prank(member2);
-        vm.expectRevert(
-            abi.encodeWithSelector(ILpExecutorErrors.InsufficientGovRatio.selector, PRECISION, member2GovRatio)
-        );
         lpExecutor.join(address(token), proposalId, 2, LP_JOIN_AMOUNT);
+        require(member2GovRatio < PRECISION, "member gov ratio is below precision");
+        require(
+            lpExecutor.joinedAmountByMemberId(address(token), round, proposalId, 2) == LP_JOIN_AMOUNT,
+            "low gov ratio member joined"
+        );
     }
 
     function _createProposalExpecting(
