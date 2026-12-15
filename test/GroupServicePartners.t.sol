@@ -13,8 +13,6 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
     function testSetPartnersStoresTheVerifyRoundAndEmits() external {
         _preparePartnersScenario();
 
-        string[] memory remarks = new string[](1);
-        remarks[0] = "";
         vm.expectEmit(true, true, true, true, address(executor));
         emit PartnersChanged({
             sourceTokenAddress: address(token),
@@ -23,18 +21,15 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
             groupId: GROUP_ID,
             partnerIds: _ids(MEMBER1_ID),
             ratios: _ratios(PRECISION / 2),
-            remarks: remarks,
             prevPartnerIds: new uint256[](0),
-            prevRatios: new uint256[](0),
-            prevRemarks: new string[](0)
+            prevRatios: new uint256[](0)
         });
         _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(PRECISION / 2));
 
-        (uint256[] memory partnerIds, uint256[] memory ratios, string[] memory storedRemarks) =
+        (uint256[] memory partnerIds, uint256[] memory ratios) =
             executor.partners(address(token), SERVICE_ROUND, GROUP_ACTION_ID, GROUP_ID);
         require(partnerIds.length == 1 && partnerIds[0] == MEMBER1_ID, "partner stored");
         require(ratios[0] == PRECISION / 2, "ratio stored");
-        require(storedRemarks.length == 1 && keccak256(bytes(storedRemarks[0])) == keccak256(""), "remark stored");
 
         uint256[] memory actionIds;
         (actionIds,) = executor.actionIdsWithPartners(address(token), GROUP_ID, SERVICE_ROUND, 0, 10, false);
@@ -45,8 +40,6 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
         _preparePartnersScenario();
         _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(PRECISION / 2));
 
-        string[] memory remarks = new string[](1);
-        remarks[0] = "second";
         vm.expectEmit(true, true, true, true, address(executor));
         emit PartnersChanged({
             sourceTokenAddress: address(token),
@@ -55,12 +48,10 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
             groupId: GROUP_ID,
             partnerIds: _ids(MEMBER2_ID),
             ratios: _ratios(PRECISION / 4),
-            remarks: remarks,
             prevPartnerIds: _ids(MEMBER1_ID),
-            prevRatios: _ratios(PRECISION / 2),
-            prevRemarks: new string[](1)
+            prevRatios: _ratios(PRECISION / 2)
         });
-        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER2_ID), _ratios(PRECISION / 4), remarks);
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER2_ID), _ratios(PRECISION / 4));
     }
 
     function testSetPartnersRejectsUnknownSourceAction() external {
@@ -74,13 +65,13 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
             )
         );
         executor.setPartners(
-            address(token), unknownActionId, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION), new string[](1)
+            address(token), unknownActionId, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION)
         );
 
         vm.prank(GROUP_OWNER);
         vm.expectRevert(abi.encodeWithSelector(IGroupPartnersErrors.DuplicateMemberId.selector, MEMBER1_ID));
         executor.setPartners(
-            address(token), unknownActionId, GROUP_ID, _ids(MEMBER1_ID, MEMBER1_ID), _ratios(1, 1), new string[](2)
+            address(token), unknownActionId, GROUP_ID, _ids(MEMBER1_ID, MEMBER1_ID), _ratios(1, 1)
         );
     }
 
@@ -90,7 +81,7 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
         vm.prank(MEMBER1);
         vm.expectRevert(abi.encodeWithSelector(IGroupServiceExecutorErrors.NotGroupOwner.selector, GROUP_ID));
         executor.setPartners(
-            address(token), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION), new string[](1)
+            address(token), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION)
         );
     }
 
@@ -98,7 +89,7 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
         vm.prank(MEMBER1);
         vm.expectRevert(abi.encodeWithSelector(IGroupServiceExecutorErrors.NotGroupOwner.selector, GROUP_ID));
         executor.setPartners(
-            address(token), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION), new string[](1)
+            address(token), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION)
         );
     }
 
@@ -108,7 +99,7 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
             abi.encodeWithSelector(IGroupServiceExecutorErrors.GroupNotExist.selector, uint256(999999))
         );
         executor.setPartners(
-            address(token), GROUP_ACTION_ID, 999999, _ids(MEMBER1_ID), _ratios(PRECISION), new string[](1)
+            address(token), GROUP_ACTION_ID, 999999, _ids(MEMBER1_ID), _ratios(PRECISION)
         );
     }
 
@@ -116,7 +107,7 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
         vm.prank(GROUP_OWNER);
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, 1, 0));
         executor.setPartners(
-            address(token), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION), new string[](1)
+            address(token), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION)
         );
     }
 
@@ -124,32 +115,24 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
         _preparePartnersScenario();
 
         vm.prank(GROUP_OWNER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupPartnersErrors.PartnerArrayLengthMismatch.selector, 1, 2, 1));
+        vm.expectRevert(abi.encodeWithSelector(IGroupPartnersErrors.PartnerArrayLengthMismatch.selector, 1, 2));
         executor.setPartners(
-            address(token), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION, PRECISION), new string[](1)
-        );
-
-        vm.prank(GROUP_OWNER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupPartnersErrors.PartnerArrayLengthMismatch.selector, 1, 1, 0));
-        executor.setPartners(
-            address(token), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION), new string[](0)
+            address(token), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION, PRECISION)
         );
 
         uint256[] memory tooMany = new uint256[](MAX_PARTNERS_PER_ACTION + 1);
         uint256[] memory unitRatios = new uint256[](MAX_PARTNERS_PER_ACTION + 1);
-        string[] memory unitRemarks = new string[](MAX_PARTNERS_PER_ACTION + 1);
         for (uint256 i = 0; i < unitRatios.length; i++) {
             tooMany[i] = MEMBER1_ID + i;
             unitRatios[i] = 1;
-            unitRemarks[i] = "";
         }
         vm.prank(GROUP_OWNER);
         vm.expectRevert(abi.encodeWithSelector(IGroupPartnersErrors.TooManyPartners.selector, MAX_PARTNERS_PER_ACTION + 1, MAX_PARTNERS_PER_ACTION));
-        executor.setPartners(address(token), GROUP_ACTION_ID, GROUP_ID, tooMany, unitRatios, unitRemarks);
+        executor.setPartners(address(token), GROUP_ACTION_ID, GROUP_ID, tooMany, unitRatios);
 
         vm.prank(GROUP_OWNER);
         vm.expectRevert(abi.encodeWithSelector(IGroupPartnersErrors.ZeroPartnerRatio.selector, MEMBER1_ID));
-        executor.setPartners(address(token), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER1_ID), _ratios(0), new string[](1));
+        executor.setPartners(address(token), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER1_ID), _ratios(0));
 
         vm.prank(GROUP_OWNER);
         vm.expectRevert(abi.encodeWithSelector(IGroupPartnersErrors.DuplicateMemberId.selector, MEMBER1_ID));
@@ -158,8 +141,7 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
             GROUP_ACTION_ID,
             GROUP_ID,
             _ids(MEMBER1_ID, MEMBER1_ID),
-            _ratios(PRECISION / 2, PRECISION / 2),
-            new string[](2)
+            _ratios(PRECISION / 2, PRECISION / 2)
         );
 
         vm.prank(GROUP_OWNER);
@@ -167,7 +149,7 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
             abi.encodeWithSelector(IGroupPartnersErrors.PartnerIsGroupId.selector, GROUP_ID, GROUP_ID)
         );
         executor.setPartners(
-            address(token), GROUP_ACTION_ID, GROUP_ID, _ids(GROUP_ID), _ratios(PRECISION), new string[](1)
+            address(token), GROUP_ACTION_ID, GROUP_ID, _ids(GROUP_ID), _ratios(PRECISION)
         );
 
         vm.prank(GROUP_OWNER);
@@ -181,18 +163,7 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
             GROUP_ACTION_ID,
             GROUP_ID,
             _ids(MEMBER1_ID + MAX_PARTNERS_PER_ACTION + 5),
-            _ratios(PRECISION),
-            new string[](1)
-        );
-
-        vm.prank(GROUP_OWNER);
-        vm.expectRevert(
-            abi.encodeWithSelector(IGroupPartnersErrors.RemarkTooLong.selector, 0, 257, 256)
-        );
-        string[] memory longRemarks = new string[](1);
-        longRemarks[0] = string(new bytes(257));
-        executor.setPartners(
-            address(token), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION), longRemarks
+            _ratios(PRECISION)
         );
 
         vm.prank(GROUP_OWNER);
@@ -204,16 +175,15 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
             GROUP_ACTION_ID,
             GROUP_ID,
             _ids(MEMBER1_ID, MEMBER2_ID),
-            _ratios(PRECISION, 1),
-            new string[](2)
+            _ratios(PRECISION, 1)
         );
 
         // Exactly the full precision is legal.
         vm.prank(GROUP_OWNER);
         executor.setPartners(
-            address(token), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION), new string[](1)
+            address(token), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION)
         );
-        (uint256[] memory partnerIds,,) =
+        (uint256[] memory partnerIds,) =
             executor.partners(address(token), SERVICE_ROUND, GROUP_ACTION_ID, GROUP_ID);
         require(partnerIds[0] == MEMBER1_ID, "full precision configuration accepted");
     }
@@ -223,17 +193,17 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
         _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(PRECISION / 2));
 
         // A later round inherits the last configuration at or before it.
-        (uint256[] memory partnerIds, uint256[] memory ratios,) =
+        (uint256[] memory partnerIds, uint256[] memory ratios) =
             executor.partners(address(token), SERVICE_ROUND + 3, GROUP_ACTION_ID, GROUP_ID);
         require(partnerIds[0] == MEMBER1_ID && ratios[0] == PRECISION / 2, "inherited by a later round");
 
         // Nothing is recorded before the first configuration.
-        (partnerIds,,) = executor.partners(address(token), SERVICE_ROUND - 1, GROUP_ACTION_ID, GROUP_ID);
+        (partnerIds,) = executor.partners(address(token), SERVICE_ROUND - 1, GROUP_ACTION_ID, GROUP_ID);
         require(partnerIds.length == 0, "no configuration before");
 
         // A same-round update overwrites that round's snapshot.
         _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER2_ID), _ratios(PRECISION));
-        (partnerIds, ratios,) = executor.partners(address(token), SERVICE_ROUND, GROUP_ACTION_ID, GROUP_ID);
+        (partnerIds, ratios) = executor.partners(address(token), SERVICE_ROUND, GROUP_ACTION_ID, GROUP_ID);
         require(partnerIds.length == 1 && partnerIds[0] == MEMBER2_ID, "same round overwritten");
         require(ratios[0] == PRECISION, "ratio overwritten");
     }
@@ -258,14 +228,14 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
 
         (page, total) = executor.actionIdsWithPartners(address(token), GROUP_ID, VERIFY_PHASE + 1, 0, 10, false);
         require(total == 0 && page.length == 0, "cleared round no longer enumerates");
-        (uint256[] memory partnerIds,,) =
+        (uint256[] memory partnerIds,) =
             executor.partners(address(token), VERIFY_PHASE + 1, GROUP_ACTION_ID, GROUP_ID);
         require(partnerIds.length == 0, "cleared configuration is empty");
 
         // The earlier round keeps its snapshot.
         (page, total) = executor.actionIdsWithPartners(address(token), GROUP_ID, SERVICE_ROUND, 0, 10, false);
         require(total == 1 && page[0] == GROUP_ACTION_ID, "history survives the later clear");
-        (partnerIds,,) = executor.partners(address(token), SERVICE_ROUND, GROUP_ACTION_ID, GROUP_ID);
+        (partnerIds,) = executor.partners(address(token), SERVICE_ROUND, GROUP_ACTION_ID, GROUP_ID);
         require(partnerIds[0] == MEMBER1_ID, "partner history survives");
     }
 
@@ -544,7 +514,7 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
             )
         );
         executor.setPartners(
-            address(token), overflowActionId, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION), new string[](1)
+            address(token), overflowActionId, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION)
         );
     }
 
@@ -605,7 +575,7 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
             )
         );
         executor.setPartners(
-            address(token), overflowActionId, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION), new string[](1)
+            address(token), overflowActionId, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION)
         );
     }
 
@@ -621,7 +591,7 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
 
         vm.prank(GROUP_OWNER);
         executor.setPartners(
-            address(childToken), siblingActionId, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION), new string[](1)
+            address(childToken), siblingActionId, GROUP_ID, _ids(MEMBER1_ID), _ratios(PRECISION)
         );
 
         (, total) = executor.actionIdsWithPartners(address(childToken), GROUP_ID, SERVICE_ROUND, 0, 0, false);
@@ -662,36 +632,25 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
         _atPhase(VERIFY_PHASE);
     }
 
-    /// 边界成功值：上限个收款人 + 每条 256 字节备注，恰好等于上限时接受。
-    function testSetPartnersAcceptsFullTableAndMaxRemarks() external {
+    /// 边界成功值：上限个合伙人恰好等于上限时接受。
+    function testSetPartnersAcceptsFullTable() external {
         _preparePartnersScenario();
 
         uint256 count = MAX_PARTNERS_PER_ACTION;
         uint256[] memory ids = new uint256[](count);
         uint256[] memory ratios = new uint256[](count);
-        string[] memory remarks = new string[](count);
         uint256 id = 100;
         for (uint256 i; i < count; ++i) {
             ids[i] = id++;
             memberNFT.setOwner(ids[i], address(uint160(0x2000 + i)));
             ratios[i] = PRECISION / count;
-            remarks[i] = _repeat("R", 256);
         }
 
-        _setPartners(GROUP_ID, GROUP_ACTION_ID, ids, ratios, remarks);
+        _setPartners(GROUP_ID, GROUP_ACTION_ID, ids, ratios);
 
-        (uint256[] memory storedIds,, string[] memory storedRemarks) =
+        (uint256[] memory storedIds,) =
             executor.partners(address(token), SERVICE_ROUND, GROUP_ACTION_ID, GROUP_ID);
         require(storedIds.length == count, "full partner table stored");
-        require(bytes(storedRemarks[count - 1]).length == 256, "max remark stored");
-    }
-
-    function _repeat(bytes1 char, uint256 count) private pure returns (string memory result) {
-        bytes memory out = new bytes(count);
-        for (uint256 i; i < count; ++i) {
-            out[i] = char;
-        }
-        result = string(out);
     }
 
     function testHugeRatiosRevertWithDistributionOverflow() external {
@@ -708,8 +667,7 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
             GROUP_ACTION_ID,
             GROUP_ID,
             _ids(MEMBER1_ID, MEMBER2_ID),
-            _ratios(type(uint256).max, 1),
-            new string[](2)
+            _ratios(type(uint256).max, 1)
         );
 
         vm.prank(GROUP_OWNER);
@@ -721,8 +679,7 @@ contract GroupServicePartnersTest is GroupServiceTestBase, IGroupPartnersEvents 
             GROUP_ACTION_ID,
             GROUP_ID,
             _ids(MEMBER1_ID, MEMBER2_ID),
-            _ratios(PRECISION, 1),
-            new string[](2)
+            _ratios(PRECISION, 1)
         );
     }
 }

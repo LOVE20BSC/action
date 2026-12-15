@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {RoundHistoryStringArray} from "@libs/RoundHistoryStringArray.sol";
 import {RoundHistoryUint256Array} from "@libs/RoundHistoryUint256Array.sol";
 import {RoundHistoryUint256Set} from "@libs/RoundHistoryUint256Set.sol";
 
@@ -9,7 +8,6 @@ library GroupServiceStorage {
     uint256 constant PRECISION = 1e18;
     uint256 constant MAX_PARTNERS_PER_ACTION = 8;
     uint256 constant MAX_PARTNER_ACTIONS_PER_TOKEN_GROUP = 16;
-    uint256 constant MAX_REMARK_BYTES = 256;
     uint256 constant MAX_REWARDS_PER_BATCH = 32;
 
     struct Protocol {
@@ -51,8 +49,6 @@ library GroupServiceStorage {
             partnerIdsHistory;
         // sourceTokenAddress => sourceActionId => groupId => round => ratios
         mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256Array.History))) ratiosHistory;
-        // sourceTokenAddress => sourceActionId => groupId => round => remarks
-        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryStringArray.History))) remarksHistory;
         // sourceTokenAddress => groupId => round => source action ids with partners
         mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) actionIdsWithPartners;
         // serviceTokenAddress => serviceActionId => round => groupId => sourceActionId => memberId

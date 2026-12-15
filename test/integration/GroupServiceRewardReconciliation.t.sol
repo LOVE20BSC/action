@@ -166,7 +166,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         );
         require(actionCount == 1 && page[0] == sourceB, "new configuration applies to its round");
         vm.prank(member1);
-        service.setPartners(address(token), sourceB, OWNER_ID, new uint256[](0), new uint256[](0), new string[](0));
+        service.setPartners(address(token), sourceB, OWNER_ID, new uint256[](0), new uint256[](0));
         (page, actionCount) = service.actionIdsWithPartnerRewardByGroupIdByPartnerId(
             address(token), round + 2, serviceAction, OWNER_ID, PROVIDER_ID, 0, 2, false
         );
@@ -502,7 +502,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
 
     function _setPartner(uint256 actionId, uint256 groupId, uint256 partnerId, uint256 ratio) private {
         vm.prank(member1);
-        service.setPartners(address(token), actionId, groupId, _single(partnerId), _single(ratio), new string[](1));
+        service.setPartners(address(token), actionId, groupId, _single(partnerId), _single(ratio));
     }
 
     function _advancePhase() internal override {

@@ -430,22 +430,8 @@ abstract contract GroupServiceTestBase {
         uint256[] memory partnerIds,
         uint256[] memory ratios
     ) internal {
-        string[] memory remarks = new string[](partnerIds.length);
-        for (uint256 i = 0; i < partnerIds.length; i++) {
-            remarks[i] = "";
-        }
-        _setPartners(groupId, sourceActionId, partnerIds, ratios, remarks);
-    }
-
-    function _setPartners(
-        uint256 groupId,
-        uint256 sourceActionId,
-        uint256[] memory partnerIds,
-        uint256[] memory ratios,
-        string[] memory remarks
-    ) internal {
         vm.prank(_memberAddress(groupId));
-        executor.setPartners(address(token), sourceActionId, groupId, partnerIds, ratios, remarks);
+        executor.setPartners(address(token), sourceActionId, groupId, partnerIds, ratios);
     }
 
     /// @dev The standard scenario: one community group action with a single

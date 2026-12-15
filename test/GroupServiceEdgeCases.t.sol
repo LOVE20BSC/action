@@ -92,7 +92,7 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
         _atPhase(JOIN_PHASE);
         _setPartners(GROUP_ID, GROUP_ACTION_ID, _ids(MEMBER1_ID), _ratios(PRECISION / 2));
 
-        (uint256[] memory partnerIds, uint256[] memory ratios,) =
+        (uint256[] memory partnerIds, uint256[] memory ratios) =
             executor.partners(address(token), 1, GROUP_ACTION_ID, GROUP_ID);
         require(partnerIds.length == 1 && ratios[0] == PRECISION / 2, "stored at the verify round");
     }
@@ -111,11 +111,9 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
         _armServiceReward(SERVICE_REWARD);
         _atPhase(VERIFY_PHASE);
 
-        string[] memory remarks = new string[](1);
-        remarks[0] = "";
         vm.prank(GROUP_OWNER);
         executor.setPartners(
-            address(childToken), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER2_ID), _ratios(PRECISION), remarks
+            address(childToken), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER2_ID), _ratios(PRECISION)
         );
         stake.setTotalGovPower(address(token), 100e18);
         stake.setTotalGovPower(address(childToken), 100e18);

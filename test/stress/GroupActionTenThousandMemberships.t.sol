@@ -177,7 +177,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
 
     function verifyActions() external {
         vm.prank(member1);
-        service.setPartners(address(token), actionIds[0], OWNER_ID, _one(PARTNER_ID), _one(0.5e18), new string[](1));
+        service.setPartners(address(token), actionIds[0], OWNER_ID, _one(PARTNER_ID), _one(0.5e18));
         uint256[] memory scores = _scoreBatch();
         vm.startPrank(member2);
         for (uint256 i; i < ACTION_COUNT; ++i) {

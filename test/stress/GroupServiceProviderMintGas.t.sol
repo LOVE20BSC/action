@@ -171,7 +171,7 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
         uint256[] memory ratios = _single(0.5e18);
         _coolContracts();
         vm.prank(member1);
-        service.setPartners(address(token), sourceAction, OWNER_ID, ids, ratios, new string[](1));
+        service.setPartners(address(token), sourceAction, OWNER_ID, ids, ratios);
         emit log_named_uint("configure one partner gas", vm.lastCallGas().gasTotalUsed);
     }
 

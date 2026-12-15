@@ -9,10 +9,8 @@ interface IGroupPartnersEvents {
         uint256 indexed groupId,
         uint256[] partnerIds,
         uint256[] ratios,
-        string[] remarks,
         uint256[] prevPartnerIds,
-        uint256[] prevRatios,
-        string[] prevRemarks
+        uint256[] prevRatios
     );
 }
 
@@ -38,18 +36,12 @@ interface IGroupPartnersErrors {
     error ZeroPartnerRatio(uint256 partnerId);
     error PartnerArrayLengthMismatch(
         uint256 partnerIdsLength,
-        uint256 ratiosLength,
-        uint256 remarksLength
+        uint256 ratiosLength
     );
     error DuplicateMemberId(uint256 memberId);
     error PartnerIsGroupId(
         uint256 groupId,
         uint256 partnerId
-    );
-    error RemarkTooLong(
-        uint256 index,
-        uint256 length,
-        uint256 maxLength
     );
 }
 
@@ -63,8 +55,7 @@ interface IGroupPartners is IGroupPartnersEvents, IGroupPartnersErrors {
         uint256 actionId,
         uint256 groupId,
         uint256[] calldata partnerIds,
-        uint256[] calldata ratios,
-        string[] calldata remarks
+        uint256[] calldata ratios
     ) external;
 
     function partners(
@@ -72,7 +63,7 @@ interface IGroupPartners is IGroupPartnersEvents, IGroupPartnersErrors {
         uint256 round,
         uint256 actionId,
         uint256 groupId
-    ) external view returns (uint256[] memory partnerIds, uint256[] memory ratios, string[] memory remarks);
+    ) external view returns (uint256[] memory partnerIds, uint256[] memory ratios);
 
     function partnerRatio(
         address tokenAddress,

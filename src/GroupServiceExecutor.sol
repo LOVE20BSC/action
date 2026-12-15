@@ -500,8 +500,7 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         uint256 actionId,
         uint256 groupId,
         uint256[] calldata partnerIds,
-        uint256[] calldata ratios,
-        string[] calldata remarks
+        uint256[] calldata ratios
     ) external onlyGroupOwner(groupId) {
         GroupServicePartners.setPartners(
             _layout,
@@ -511,8 +510,7 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
             actionId,
             groupId,
             partnerIds,
-            ratios,
-            remarks
+            ratios
         );
     }
 
@@ -524,11 +522,7 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
     )
         external
         view
-        returns (
-            uint256[] memory partnerIds,
-            uint256[] memory ratios,
-            string[] memory remarks
-        )
+        returns (uint256[] memory partnerIds, uint256[] memory ratios)
     {
         return GroupServicePartners.partners(_layout, tokenAddress, round, actionId, groupId);
     }

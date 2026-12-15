@@ -531,7 +531,6 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         uint256 partnerLimit = service.MAX_PARTNERS_PER_ACTION();
         uint256[] memory partners = new uint256[](partnerLimit);
         uint256[] memory ratios = new uint256[](partnerLimit);
-        string[] memory remarks = new string[](partnerLimit);
         vm.startPrank(member1);
         for (uint256 i; i < actionLimit; ++i) {
             for (uint256 j; j < partnerLimit; ++j) {
@@ -541,7 +540,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
                 partners[j] = partnerId;
                 ratios[j] = 1e18 / partnerLimit;
             }
-            service.setPartners(address(sourceToken), sourceActionIds[i], MEMBER_ID, partners, ratios, remarks);
+            service.setPartners(address(sourceToken), sourceActionIds[i], MEMBER_ID, partners, ratios);
         }
         vm.stopPrank();
     }

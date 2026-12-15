@@ -225,7 +225,7 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         uint256[] memory ratios = new uint256[](1);
         ratios[0] = 5e17;
         vm.prank(member1);
-        service.setPartners(address(token), actionA, OWNER_ID, ids, ratios, new string[](1));
+        service.setPartners(address(token), actionA, OWNER_ID, ids, ratios);
     }
 
     function _score(uint256 actionId, uint256 groupId, uint256 score) private {

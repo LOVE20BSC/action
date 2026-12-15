@@ -209,7 +209,7 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
     function _verifySource() private {
         vm.prank(member1);
         service.setPartners(
-            address(token), sourceActionId, GROUP_ID, _single(actorId), _single(0.5e18), new string[](1)
+            address(token), sourceActionId, GROUP_ID, _single(actorId), _single(0.5e18)
         );
         vm.prank(member2);
         group.submitOriginScores(address(token), sourceActionId, PROVIDER_ID, GROUP_ID, 0, _single(60));

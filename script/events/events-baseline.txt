@@ -22,7 +22,7 @@ GroupManager.GroupDescriptionChanged(tokenAddress:address indexed,actionId:uint2
 GroupMemberRelation.ParentSet(groupId:uint256 indexed,memberId:uint256 indexed,parentId:uint256 indexed,joinRound:uint256,executor:address)
 GroupServiceExecutor.MemberRewardMinted(tokenAddress:address indexed,actionId:uint256 indexed,memberId:uint256 indexed,round:uint256,mintAmount:uint256,burnAmount:uint256)
 GroupServiceExecutor.PartnerPaid(serviceTokenAddress:address indexed,serviceActionId:uint256 indexed,round:uint256,groupId:uint256 indexed,sourceTokenAddress:address,sourceActionId:uint256,partnerId:uint256,amount:uint256)
-GroupServiceExecutor.PartnersChanged(sourceTokenAddress:address indexed,sourceActionId:uint256 indexed,round:uint256,groupId:uint256 indexed,partnerIds:uint256[],ratios:uint256[],remarks:string[],prevPartnerIds:uint256[],prevRatios:uint256[],prevRemarks:string[])
+GroupServiceExecutor.PartnersChanged(sourceTokenAddress:address indexed,sourceActionId:uint256 indexed,round:uint256,groupId:uint256 indexed,partnerIds:uint256[],ratios:uint256[],prevPartnerIds:uint256[],prevRatios:uint256[])
 GroupServiceExecutor.ProviderPaid(serviceTokenAddress:address indexed,serviceActionId:uint256 indexed,round:uint256,groupId:uint256 indexed,sourceTokenAddress:address,sourceActionId:uint256,providerId:uint256,amount:uint256)
 GroupServiceExecutor.ServiceActionCreated(tokenAddress:address indexed,actionId:uint256 indexed,actionTokenAddress:address,govRatioMultiplier:uint256,publicVerifierRatio:uint256,providerIncentiveRatios:uint256[])
 GroupServiceExecutor.ServiceOwnerRewardBurned(serviceTokenAddress:address indexed,serviceActionId:uint256 indexed,round:uint256,groupId:uint256 indexed,amount:uint256)

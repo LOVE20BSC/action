@@ -6,20 +6,17 @@ import {IGroupPartnersEvents, IGroupPartnersErrors} from "./interfaces/IGroupPar
 import {IGroupActionExecutor} from "./interfaces/IGroupActionExecutor.sol";
 import {IMemberNFT} from "@core/interfaces/IMemberNFT.sol";
 import {OrderedHistoryIndex} from "@libs/OrderedHistoryIndex.sol";
-import {RoundHistoryStringArray} from "@libs/RoundHistoryStringArray.sol";
 import {RoundHistoryUint256Array} from "@libs/RoundHistoryUint256Array.sol";
 import {RoundHistoryUint256Set} from "@libs/RoundHistoryUint256Set.sol";
 
 library GroupServicePartners {
     using OrderedHistoryIndex for OrderedHistoryIndex.Index;
-    using RoundHistoryStringArray for RoundHistoryStringArray.History;
     using RoundHistoryUint256Array for RoundHistoryUint256Array.History;
     using RoundHistoryUint256Set for RoundHistoryUint256Set.Storage;
 
     struct PartnerTable {
         uint256[] partnerIds;
         uint256[] ratios;
-        string[] remarks;
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
@@ -31,8 +28,7 @@ library GroupServicePartners {
         uint256 actionId,
         uint256 groupId,
         uint256[] calldata partnerIds,
-        uint256[] calldata ratios,
-        string[] calldata remarks
+        uint256[] calldata ratios
     ) external {
         _setPartners(
             self,
@@ -41,7 +37,7 @@ library GroupServicePartners {
             round,
             actionId,
             groupId,
-            PartnerTable({partnerIds: partnerIds, ratios: ratios, remarks: remarks})
+            PartnerTable({partnerIds: partnerIds, ratios: ratios})
         );
     }
 
@@ -51,10 +47,9 @@ library GroupServicePartners {
         uint256 round,
         uint256 actionId,
         uint256 groupId
-    ) external view returns (uint256[] memory partnerIds, uint256[] memory ratios, string[] memory remarks) {
+    ) external view returns (uint256[] memory partnerIds, uint256[] memory ratios) {
         partnerIds = self.partnerIdsHistory[tokenAddress][actionId][groupId].values(round);
         ratios = self.ratiosHistory[tokenAddress][actionId][groupId].values(round);
-        remarks = self.remarksHistory[tokenAddress][actionId][groupId].values(round);
     }
 
     function actionIdsWithPartners(
@@ -153,11 +148,8 @@ library GroupServicePartners {
         _updatePartnerIndexes(self, tokenAddress, round, actionId, groupId, prevPartnerIds, table.partnerIds);
 
         uint256[] memory prevRatios = self.ratiosHistory[tokenAddress][actionId][groupId].values(round);
-        string[] memory prevRemarks = self.remarksHistory[tokenAddress][actionId][groupId].values(round);
-
         self.partnerIdsHistory[tokenAddress][actionId][groupId].record(round, table.partnerIds);
         self.ratiosHistory[tokenAddress][actionId][groupId].record(round, table.ratios);
-        self.remarksHistory[tokenAddress][actionId][groupId].record(round, table.remarks);
 
         if (table.partnerIds.length != 0) {
             RoundHistoryUint256Set.Storage storage actionSet = self.actionIdsWithPartners[tokenAddress][groupId];
@@ -179,10 +171,8 @@ library GroupServicePartners {
             groupId: groupId,
             partnerIds: table.partnerIds,
             ratios: table.ratios,
-            remarks: table.remarks,
             prevPartnerIds: prevPartnerIds,
-            prevRatios: prevRatios,
-            prevRemarks: prevRemarks
+            prevRatios: prevRatios
         });
     }
 
@@ -238,10 +228,8 @@ library GroupServicePartners {
         uint256 groupId
     ) private view {
         uint256 length = table.partnerIds.length;
-        if (length != table.ratios.length || length != table.remarks.length) {
-            revert IGroupPartnersErrors.PartnerArrayLengthMismatch(
-                length, table.ratios.length, table.remarks.length
-            );
+        if (length != table.ratios.length) {
+            revert IGroupPartnersErrors.PartnerArrayLengthMismatch(length, table.ratios.length);
         }
         if (length > GroupServiceStorage.MAX_PARTNERS_PER_ACTION) {
             revert IGroupPartnersErrors.TooManyPartners(length, GroupServiceStorage.MAX_PARTNERS_PER_ACTION);
@@ -255,10 +243,6 @@ library GroupServicePartners {
             }
             if (table.ratios[i] == 0) {
                 revert IGroupPartnersErrors.ZeroPartnerRatio(partnerId);
-            }
-            uint256 remarkLength = bytes(table.remarks[i]).length;
-            if (remarkLength > GroupServiceStorage.MAX_REMARK_BYTES) {
-                revert IGroupPartnersErrors.RemarkTooLong(i, remarkLength, GroupServiceStorage.MAX_REMARK_BYTES);
             }
             for (uint256 j = 0; j < i; j++) {
                 if (table.partnerIds[j] == partnerId) {

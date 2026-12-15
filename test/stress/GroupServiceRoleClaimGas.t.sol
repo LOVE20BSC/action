@@ -80,7 +80,7 @@ contract GroupServiceRoleClaimGasTest is GroupServiceTestBase {
         groupAction.setMarketScores(address(token), SERVICE_ROUND, sourceActionId, groupId, 50, MEMBER1_ID, 50);
         vm.prank(GROUP_OWNER);
         executor.setPartners(
-            address(token), sourceActionId, groupId, _ids(MEMBER1_ID), _ratios(0.5e18), new string[](1)
+            address(token), sourceActionId, groupId, _ids(MEMBER1_ID), _ratios(0.5e18)
         );
     }
 
