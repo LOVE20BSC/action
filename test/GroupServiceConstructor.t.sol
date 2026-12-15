@@ -2,42 +2,11 @@
 pragma solidity =0.8.37;
 
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
-import {IGroupServiceExecutor, IGroupServiceExecutorErrors} from "../src/interfaces/IGroupServiceExecutor.sol";
+import {IGroupServiceExecutorErrors} from "../src/interfaces/IGroupServiceExecutor.sol";
 import {GroupServiceStorage} from "../src/GroupServiceStorage.sol";
 import {MAX_PROVIDER_LAYERS} from "../src/ProviderIncentives.sol";
 import {MockGroupServiceToken} from "./mocks/GroupServiceMocks.sol";
 import {GroupServiceTestBase} from "./GroupServiceTestBase.sol";
-
-contract MockGroupManagerStakeReader {
-    mapping(address tokenAddress => mapping(uint256 round => uint256)) private _totalActivationStakeByRound;
-    mapping(address tokenAddress => mapping(uint256 round => mapping(uint256 groupId => uint256)))
-        private _activationStakeByGroupIdByRound;
-
-    function setTotalActivationStakeByRound(address tokenAddress, uint256 round, uint256 amount) external {
-        _totalActivationStakeByRound[tokenAddress][round] = amount;
-    }
-
-    function setActivationStakeByGroupIdByRound(
-        address tokenAddress,
-        uint256 round,
-        uint256 groupId,
-        uint256 amount
-    ) external {
-        _activationStakeByGroupIdByRound[tokenAddress][round][groupId] = amount;
-    }
-
-    function totalActivationStakeByRound(address tokenAddress, uint256 round) external view returns (uint256) {
-        return _totalActivationStakeByRound[tokenAddress][round];
-    }
-
-    function activationStakeByGroupIdByRound(address tokenAddress, uint256 round, uint256 groupId)
-        external
-        view
-        returns (uint256)
-    {
-        return _activationStakeByGroupIdByRound[tokenAddress][round][groupId];
-    }
-}
 
 contract GroupServiceConstructorTest is GroupServiceTestBase {
     function testSubmitCreationPayloadStoresOrderedProviderRatios() external {
@@ -113,10 +82,6 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
         require(
             executor.actionTokenAddress(address(token), SERVICE_ACTION_ID) == address(token), "action token bound"
         );
-        require(
-            executor.joinTokenAddress(address(token), SERVICE_ACTION_ID) == address(token),
-            "joined amount token bound"
-        );
         require(executor.govRatioMultiplier(address(token), SERVICE_ACTION_ID) == 3e18, "multiplier bound");
         require(
             executor.publicVerifierRatio(address(token), SERVICE_ACTION_ID) == PRECISION / 4,
@@ -137,10 +102,6 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
         require(
             executor.actionTokenAddress(address(token), SERVICE_ACTION_ID_B) == address(token),
             "phase-zero action token stored"
-        );
-        require(
-            executor.joinTokenAddress(address(token), SERVICE_ACTION_ID_B) == address(token),
-            "phase-zero alias stored"
         );
         require(
             executor.govRatioMultiplier(address(token), SERVICE_ACTION_ID_B) == 3e18,
@@ -172,10 +133,6 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
         require(
             executor.actionTokenAddress(address(token), SERVICE_ACTION_ID_B) == address(token),
             "phase-zero action token retained"
-        );
-        require(
-            executor.joinTokenAddress(address(token), SERVICE_ACTION_ID_B) == address(token),
-            "phase-zero alias retained"
         );
         require(
             executor.govRatioMultiplier(address(token), SERVICE_ACTION_ID_B) == 3e18,
@@ -231,41 +188,6 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
         require(
             executor.providerIncentiveRatios(address(token), SERVICE_ACTION_ID).length == 0,
             "original Provider configuration retained"
-        );
-    }
-
-    function testInterfaceExposesSourceCommunityStakeReads() external {
-        MockGroupManagerStakeReader stakeReader = new MockGroupManagerStakeReader();
-        stakeReader.setTotalActivationStakeByRound(address(childToken), SERVICE_ROUND, 123);
-        stakeReader.setActivationStakeByGroupIdByRound(address(childToken), SERVICE_ROUND, GROUP_ID, 45);
-        groupAction.setGroupManagerAddress(address(stakeReader));
-        executor = _deployExecutor();
-        _createServiceActionOn(
-            address(token),
-            address(childToken),
-            SERVICE_ACTION_ID,
-            0,
-            PRECISION / 2
-        );
-        _atPhase(JOIN_PHASE);
-
-        IGroupServiceExecutor service = IGroupServiceExecutor(address(executor));
-        require(
-            service.joinTokenAddress(address(token), SERVICE_ACTION_ID) == address(childToken),
-            "source community token exposed"
-        );
-        require(
-            service.joinedAmountByActionId(address(token), SERVICE_ROUND, SERVICE_ACTION_ID) == 123,
-            "source community total stake exposed"
-        );
-        require(
-            service.joinedAmountByMemberId(
-                address(token),
-                SERVICE_ROUND,
-                SERVICE_ACTION_ID,
-                GROUP_ID
-            ) == 45,
-            "source community group stake exposed"
         );
     }
 

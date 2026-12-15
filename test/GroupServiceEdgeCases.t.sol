@@ -11,11 +11,43 @@ import {GroupServiceTestBase} from "./GroupServiceTestBase.sol";
 ///      rollback and the pre-mint projections.
 contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
     function testServiceHasNoJoinOrExitRegistrationSurface() external {
-        (bool joinSucceeded,) =
-            address(executor).call(abi.encodeWithSelector(bytes4(keccak256("join(address,uint256,uint256)")), address(token), SERVICE_ACTION_ID, GROUP_ID));
-        (bool exitSucceeded,) =
-            address(executor).call(abi.encodeWithSelector(bytes4(keccak256("exit(address,uint256,uint256)")), address(token), SERVICE_ACTION_ID, GROUP_ID));
-        require(!joinSucceeded && !exitSucceeded, "service registration entrypoints removed");
+        _assertSelectorReverts(
+            abi.encodeWithSelector(
+                bytes4(keccak256("join(address,uint256,uint256)")), address(token), SERVICE_ACTION_ID, GROUP_ID
+            )
+        );
+        _assertSelectorReverts(
+            abi.encodeWithSelector(
+                bytes4(keccak256("exit(address,uint256,uint256)")), address(token), SERVICE_ACTION_ID, GROUP_ID
+            )
+        );
+    }
+
+    function testServiceHasNoParticipationQuery() external {
+        _createServiceAction(SERVICE_ACTION_ID, 0, PRECISION / 2);
+        _atPhase(JOIN_PHASE);
+        _assertSelectorReverts(
+            abi.encodeWithSelector(
+                bytes4(keccak256("joinedAmountByActionId(address,uint256,uint256)")),
+                address(token),
+                SERVICE_ROUND,
+                SERVICE_ACTION_ID
+            )
+        );
+        _assertSelectorReverts(
+            abi.encodeWithSelector(
+                bytes4(keccak256("joinedAmountByMemberId(address,uint256,uint256,uint256)")),
+                address(token),
+                SERVICE_ROUND,
+                SERVICE_ACTION_ID,
+                GROUP_ID
+            )
+        );
+        _assertSelectorReverts(
+            abi.encodeWithSelector(
+                bytes4(keccak256("joinTokenAddress(address,uint256)")), address(token), SERVICE_ACTION_ID
+            )
+        );
     }
 
     function testRatioJustBelowFullStillPaysTheOwner() external {
@@ -307,4 +339,8 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
         require(mintAmount == projectedMint && burnAmount == projectedBurn, "projection matched the payout exactly");
     }
 
+    function _assertSelectorReverts(bytes memory callData) private {
+        (bool succeeded,) = address(executor).call(callData);
+        require(!succeeded, "removed service surface still callable");
+    }
 }

@@ -2,7 +2,6 @@
 pragma solidity =0.8.37;
 
 import {IActionExecutor} from "./IActionExecutor.sol";
-import {IActionParticipationView} from "./IActionParticipation.sol";
 import {IGroupPartners} from "./IGroupPartners.sol";
 import {IMemberRewardExecutor, MemberRewardStatus} from "./IMemberRewardExecutor.sol";
 
@@ -134,7 +133,6 @@ interface IGroupServiceExecutorErrors {
 
 interface IGroupServiceExecutor is
     IActionExecutor,
-    IActionParticipationView,
     IMemberRewardExecutor,
     IGroupPartners,
     IGroupServiceExecutorEvents,

@@ -16,7 +16,6 @@ import {
 } from "./interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
 import {IGroupActionExecutor} from "./interfaces/IGroupActionExecutor.sol";
-import {IGroupManager} from "./interfaces/IGroupManager.sol";
 import {ILaunch} from "@core/interfaces/ILaunch.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
 import {IStake} from "@core/interfaces/IStake.sol";
@@ -340,40 +339,6 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
             groupIds,
             _mintRound()
         );
-    }
-
-    function joinedAmountByActionId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId
-    ) external view override returns (uint256 amount) {
-        _checkJoinRound(round);
-        address sourceTokenAddress = _layout.actionTokenAddressByActionId[tokenAddress][actionId];
-        IGroupActionExecutor source = IGroupActionExecutor(GROUP_ACTION_EXECUTOR_ADDRESS);
-        IGroupManager manager = IGroupManager(GROUP_MANAGER_ADDRESS);
-        return manager.totalActivationStakeByRound(sourceTokenAddress, round)
-            + source.totalVerifierStakeByRound(sourceTokenAddress, round);
-    }
-
-    function joinedAmountByMemberId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId
-    ) external view override returns (uint256 amount) {
-        _checkJoinRound(round);
-        address sourceTokenAddress = _layout.actionTokenAddressByActionId[tokenAddress][actionId];
-        IGroupActionExecutor source = IGroupActionExecutor(GROUP_ACTION_EXECUTOR_ADDRESS);
-        IGroupManager manager = IGroupManager(GROUP_MANAGER_ADDRESS);
-        return manager.activationStakeByGroupIdByRound(sourceTokenAddress, round, memberId)
-            + source.totalVerifierStakeByRoundByVerifierId(sourceTokenAddress, round, memberId);
-    }
-
-    function joinTokenAddress(
-        address tokenAddress,
-        uint256 actionId
-    ) external view override returns (address joinedTokenAddress) {
-        return _layout.actionTokenAddressByActionId[tokenAddress][actionId];
     }
 
     function groupOwnerReward(

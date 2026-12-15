@@ -1,30 +1,23 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {GroupActionExecutor} from "../src/GroupActionExecutor.sol";
-import {GroupServiceExecutor} from "../src/GroupServiceExecutor.sol";
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
-import {IActionParticipationView} from "../src/interfaces/IActionParticipation.sol";
 import {
     IGroupActionVerifyErrors,
     VerifierStakeWithdrawalStatus
 } from "../src/interfaces/IGroupActionVerify.sol";
-import {GroupServiceCreationParams} from "../src/interfaces/IGroupServiceExecutor.sol";
-import {IGroupManager} from "../src/interfaces/IGroupManager.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 import {MockGroupActionToken} from "./mocks/GroupActionExecutorMocks.sol";
 import {MockGroupServiceLaunch} from "./mocks/GroupServiceMocks.sol";
 import {MockUniswapV2Pair} from "./mocks/UniswapV2Mocks.sol";
 
-contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
+/// @dev Source GroupAction stake snapshots: verifier deposits and withdrawals
+///      across rounds, cross-action totals, and refund-failure rollback.
+contract GroupActionVerifierStakeHistoryTest is GroupActionExecutorTestBase {
     error RefundTransferFailed();
 
-    uint256 private constant SERVICE_ACTION_ID = 101;
-    uint256 private constant SECOND_SERVICE_ACTION_ID = 102;
     uint256 private constant SECOND_SOURCE_ACTION_ID = 22;
 
-    GroupServiceExecutor private service;
-    IGroupManager private sourceGroupManager;
     MockGroupServiceLaunch private launch;
     MockUniswapV2Pair private lpToken;
 
@@ -36,27 +29,24 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
 
         launch = new MockGroupServiceLaunch();
         stake.setLaunchAddress(address(launch));
-        service = new GroupServiceExecutor(address(executor));
-        sourceGroupManager = IGroupManager(address(groupManager));
         lpToken = new MockUniswapV2Pair(address(token), address(joinToken));
         _createActionWith(ACTION_ID, _targetDataWith(address(lpToken), ACTIVATION_STAKE, PRECISION, VERIFIER_STAKE));
-        _createServiceAction(SERVICE_ACTION_ID, address(token));
         _fundVerifierStakeFor(VERIFIER);
     }
 
     function testVerifierDepositCountsBeforeAnyVotes() external {
-        _assertServiceStake(0, 0, VERIFIER_ID, 0);
+        _assertStakeSnapshot(0, 0, VERIFIER_ID, 0);
         _joinVerifierCandidate();
-        _assertServiceStake(0, VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
+        _assertStakeSnapshot(0, VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
 
         _atPhase(2);
-        _assertServiceStake(1, VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
+        _assertStakeSnapshot(1, VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
         vm.prank(VERIFIER);
         executor.exitVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID);
         vm.prank(VERIFIER);
         executor.withdrawVerifierStake(address(token), ACTION_ID, VERIFIER_ID);
-        _assertServiceStake(1, 0, VERIFIER_ID, 0);
-        _assertServiceStake(0, VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
+        _assertStakeSnapshot(1, 0, VERIFIER_ID, 0);
+        _assertStakeSnapshot(0, VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
     }
 
     function testExitedNonleaderStakeCountsUntilWithdrawalEvenForTheGroupOwner() external {
@@ -70,19 +60,19 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         _castVotesForAt(GROUP_ID, 90, 1);
         (uint256 electedId,,) = executor.verifierElectionByRound(address(token), 1, ACTION_ID);
         require(electedId == VERIFIER_ID, "owner is a nonleader");
-        _assertServiceStake(0, ACTIVATION_STAKE + 2 * VERIFIER_STAKE, GROUP_ID, ACTIVATION_STAKE + VERIFIER_STAKE);
+        _assertStakeSnapshot(0, ACTIVATION_STAKE + 2 * VERIFIER_STAKE, GROUP_ID, ACTIVATION_STAKE + VERIFIER_STAKE);
 
         vm.prank(GROUP_OWNER);
         executor.exitVerifierCandidate(address(token), ACTION_ID, GROUP_ID);
-        _assertServiceStake(0, ACTIVATION_STAKE + 2 * VERIFIER_STAKE, GROUP_ID, ACTIVATION_STAKE + VERIFIER_STAKE);
+        _assertStakeSnapshot(0, ACTIVATION_STAKE + 2 * VERIFIER_STAKE, GROUP_ID, ACTIVATION_STAKE + VERIFIER_STAKE);
 
         vm.prank(GROUP_OWNER);
         executor.withdrawVerifierStake(address(token), ACTION_ID, GROUP_ID);
         (bool listed,) = executor.verifierCandidateByRound(address(token), 1, ACTION_ID, GROUP_ID);
         require(!listed, "the settled stake leaves the candidate off the roster");
         require(token.balanceOf(GROUP_OWNER) == VERIFIER_STAKE, "nonleader received the full deposit");
-        _assertServiceStake(0, ACTIVATION_STAKE + VERIFIER_STAKE, GROUP_ID, ACTIVATION_STAKE);
-        _assertServiceStake(0, ACTIVATION_STAKE + VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
+        _assertStakeSnapshot(0, ACTIVATION_STAKE + VERIFIER_STAKE, GROUP_ID, ACTIVATION_STAKE);
+        _assertStakeSnapshot(0, ACTIVATION_STAKE + VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
     }
 
     function testOverdueWinnerKeepsTheFullDepositUntilBurnAndRefundComplete() external {
@@ -94,10 +84,9 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         _activateGroup();
         _joinWithLpTokens(250e18);
 
-        require(service.joinTokenAddress(address(token), SERVICE_ACTION_ID) == address(token), "service uses community token");
         require(executor.joinTokenAddress(address(token), ACTION_ID) == address(lpToken), "source action uses LP token for joins");
         require(executor.joinedAmountByActionId(address(token), 2, ACTION_ID) == 250e18, "LP participation in source action");
-        _assertServiceStake(2, ACTIVATION_STAKE + VERIFIER_STAKE, MEMBER1_ID, 0);
+        _assertStakeSnapshot(2, ACTIVATION_STAKE + VERIFIER_STAKE, MEMBER1_ID, 0);
 
         _atPhase(4);
         vm.prank(VERIFIER);
@@ -130,11 +119,11 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == 0, "verifier deposit cleared");
         require(executor.totalVerifierStakeByRound(address(token), 4) == 0, "community snapshot cleared");
         require(executor.totalVerifierStakeByRoundByVerifierId(address(token), 4, VERIFIER_ID) == 0, "verifier snapshot cleared");
-        _assertServiceStake(4, ACTIVATION_STAKE, VERIFIER_ID, 0);
-        _assertServiceStake(3, ACTIVATION_STAKE + VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
-        _assertServiceStake(2, ACTIVATION_STAKE + VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
-        _assertServiceStake(1, VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
-        _assertServiceStake(0, 0, VERIFIER_ID, 0);
+        _assertStakeSnapshot(4, ACTIVATION_STAKE, VERIFIER_ID, 0);
+        _assertStakeSnapshot(3, ACTIVATION_STAKE + VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
+        _assertStakeSnapshot(2, ACTIVATION_STAKE + VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
+        _assertStakeSnapshot(1, VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
+        _assertStakeSnapshot(0, 0, VERIFIER_ID, 0);
     }
 
     function testDepositsAcrossActionsAddWithinTheSourceCommunity() external {
@@ -149,11 +138,10 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
 
         vm.prank(VERIFIER);
         executor.updateVerifierCandidateNextRound(address(token), ACTION_ID, VERIFIER_ID, "edited");
-        _assertServiceStake(0, VERIFIER_STAKE + secondDeposit, VERIFIER_ID, VERIFIER_STAKE + secondDeposit);
+        _assertStakeSnapshot(0, VERIFIER_STAKE + secondDeposit, VERIFIER_ID, VERIFIER_STAKE + secondDeposit);
 
         MockGroupActionToken childToken = new MockGroupActionToken();
         launch.setParentToken(address(childToken), address(token));
-        _createServiceAction(SECOND_SERVICE_ACTION_ID, address(childToken));
         uint256 childDeposit = 70e18;
         _createActionOn(address(childToken), ACTION_ID, _targetDataWith(address(lpToken), 0, PRECISION, childDeposit));
         stake.setGovPower(address(childToken), VERIFIER_ID, 100e18);
@@ -167,25 +155,24 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         executor.exitVerifierCandidate(address(token), SECOND_SOURCE_ACTION_ID, VERIFIER_ID);
         vm.prank(VERIFIER);
         executor.withdrawVerifierStake(address(token), SECOND_SOURCE_ACTION_ID, VERIFIER_ID);
-        _assertServiceStake(0, VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
-        require(service.joinTokenAddress(address(token), SECOND_SERVICE_ACTION_ID) == address(childToken), "child denomination");
+        _assertStakeSnapshot(0, VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
         require(
-            service.joinedAmountByActionId(address(token), 0, SECOND_SERVICE_ACTION_ID) == childDeposit,
-            "child service total includes only deposits in the child community"
+            executor.totalVerifierStakeByRound(address(childToken), 0) == childDeposit,
+            "child community total includes only deposits in the child community"
         );
         require(
-            service.joinedAmountByMemberId(address(token), 0, SECOND_SERVICE_ACTION_ID, VERIFIER_ID) == childDeposit,
-            "child service member amount includes only deposits in the child community"
+            executor.totalVerifierStakeByRoundByVerifierId(address(childToken), 0, VERIFIER_ID) == childDeposit,
+            "child community verifier snapshot includes only deposits in the child community"
         );
     }
 
-    function testDepositRevertLeavesNoParticipation() external {
+    function testDepositRevertLeavesNoStake() external {
         vm.prank(VERIFIER);
         token.approve(address(executor), 0);
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSignature("Panic(uint256)", 0x11));
         executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "no allowance");
-        _assertServiceStake(0, 0, VERIFIER_ID, 0);
+        _assertStakeSnapshot(0, 0, VERIFIER_ID, 0);
         require(token.balanceOf(VERIFIER) == VERIFIER_STAKE, "failed deposit leaves the applicant balance");
     }
 
@@ -193,26 +180,27 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         _assertFutureRoundReverts(1, 0);
         _atPhase(0);
         _assertFutureRoundReverts(1, 0);
-        _assertServiceStake(0, 0, VERIFIER_ID, 0);
+        _assertStakeSnapshot(0, 0, VERIFIER_ID, 0);
         _atPhase(3);
         _assertFutureRoundReverts(3, 2);
-        _assertServiceStake(2, 0, VERIFIER_ID, 0);
+        _assertStakeSnapshot(2, 0, VERIFIER_ID, 0);
     }
 
-    function _assertServiceStake(
+    function _assertStakeSnapshot(
         uint256 round,
         uint256 totalAmount,
         uint256 memberId,
         uint256 memberAmount
     ) private view {
-        IActionParticipationView participation = service;
         require(
-            participation.joinedAmountByActionId(address(token), round, SERVICE_ACTION_ID) == totalAmount,
-            "service community stake"
+            groupManager.totalActivationStakeByRound(address(token), round)
+                + executor.totalVerifierStakeByRound(address(token), round) == totalAmount,
+            "stake total snapshot"
         );
         require(
-            participation.joinedAmountByMemberId(address(token), round, SERVICE_ACTION_ID, memberId) == memberAmount,
-            "service member stake"
+            groupManager.activationStakeByGroupIdByRound(address(token), round, memberId)
+                + executor.totalVerifierStakeByRoundByVerifierId(address(token), round, memberId) == memberAmount,
+            "stake member snapshot"
         );
     }
 
@@ -231,28 +219,23 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
             "activation and verifier deposits remain in their escrows"
         );
         require(token.balanceOf(VERIFIER) == 0, "no refund");
-        require(sourceGroupManager.totalActivationStakeByRound(address(token), round) == ACTIVATION_STAKE,
+        require(groupManager.totalActivationStakeByRound(address(token), round) == ACTIVATION_STAKE,
             "source group activation deposit");
         require(executor.totalVerifierStakeByRound(address(token), round) == VERIFIER_STAKE, "source community deposit");
         require(executor.totalVerifierStakeByRoundByVerifierId(address(token), round, VERIFIER_ID) == VERIFIER_STAKE, "source verifier deposit");
-        _assertServiceStake(round, ACTIVATION_STAKE + VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
+        _assertStakeSnapshot(round, ACTIVATION_STAKE + VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
     }
 
     function _assertFutureRoundReverts(
         uint256 requestedRound,
         uint256 joinRound
     ) private {
-        uint256 unknownActionId = 999;
         uint256 unknownMemberId = 999;
         bytes memory revertData = abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, requestedRound, joinRound);
         vm.expectRevert(revertData);
-        service.joinedAmountByActionId(address(token), requestedRound, unknownActionId);
+        groupManager.totalActivationStakeByRound(address(token), requestedRound);
         vm.expectRevert(revertData);
-        service.joinedAmountByMemberId(address(token), requestedRound, unknownActionId, unknownMemberId);
-        vm.expectRevert(revertData);
-        sourceGroupManager.totalActivationStakeByRound(address(token), requestedRound);
-        vm.expectRevert(revertData);
-        sourceGroupManager.activationStakeByGroupIdByRound(address(token), requestedRound, unknownMemberId);
+        groupManager.activationStakeByGroupIdByRound(address(token), requestedRound, unknownMemberId);
         vm.expectRevert(revertData);
         executor.totalVerifierStakeByRound(address(0), requestedRound);
         vm.expectRevert(revertData);
@@ -266,16 +249,4 @@ contract GroupServiceParticipationTest is GroupActionExecutorTestBase {
         _join(MEMBER1_ID, amount, 0);
     }
 
-    function _createServiceAction(
-        uint256 actionId,
-        address actionTokenAddress
-    ) private {
-        vm.prank(address(submit));
-        service.onProposalCreated(address(token), actionId, abi.encode(GroupServiceCreationParams({
-            actionTokenAddress: actionTokenAddress,
-            govRatioMultiplier: 0,
-            publicVerifierRatio: PRECISION / 2,
-            providerIncentiveRatios: new uint256[](0)
-        })));
-    }
 }
