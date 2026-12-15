@@ -727,12 +727,6 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotMemberOwner.selector, VERIFIER_ID));
         executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, longDescription);
 
-        stake.setGovPower(address(token), VERIFIER_ID, 0);
-        vm.prank(VERIFIER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ZeroVerifierGovPower.selector, address(token), VERIFIER_ID));
-        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "v");
-        stake.setGovPower(address(token), VERIFIER_ID, 100e18);
-
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.DescriptionTooLong.selector, 1025, 1024));
         executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, longDescription);
@@ -748,6 +742,16 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         require(token.balanceOf(VERIFIER) == before, "rejected registrations leave the balance intact");
         require(executor.verifierStake(address(token), ACTION_ID, VERIFIER_ID) == 0, "nothing staked");
         _assertNotListed(3, VERIFIER_ID);
+    }
+
+    function testCandidateCanRegisterWithoutGovernancePower() external {
+        stake.setGovPower(address(token), VERIFIER_ID, 0);
+
+        vm.prank(VERIFIER);
+        executor.joinVerifierCandidate(address(token), ACTION_ID, VERIFIER_ID, "v");
+
+        (bool listed,) = executor.verifierCandidateByRound(address(token), 2, ACTION_ID, VERIFIER_ID);
+        require(listed, "zero-governance candidate is listed");
     }
 
     function testCandidateDescriptionLimit() external {

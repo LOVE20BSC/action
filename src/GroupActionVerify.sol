@@ -201,7 +201,7 @@ library GroupActionVerify {
     ) external onlyMemberOwner(self, protocol, verifierId) {
         uint256 round = _currentVoteRound(protocol.phaseAddress);
         _checkDescription(description);
-        _checkCandidateRegistration(self, protocol.stakeAddress, tokenAddress, round, actionId, verifierId);
+        _checkCandidateRegistration(self, tokenAddress, actionId, verifierId);
         if (self.voteAmountByVerifierId[tokenAddress][actionId][round][verifierId] != 0) {
             revert IGroupActionVerifyErrors.VerifierCandidateHasVotes(verifierId, round);
         }
@@ -229,7 +229,7 @@ library GroupActionVerify {
         uint256 verifierId
     ) external onlyMemberOwner(self, protocol, verifierId) {
         uint256 round = _currentVoteRound(protocol.phaseAddress);
-        _checkCandidateRegistration(self, protocol.stakeAddress, tokenAddress, round, actionId, verifierId);
+        _checkCandidateRegistration(self, tokenAddress, actionId, verifierId);
         if (self.voteAmountByVerifierId[tokenAddress][actionId][round][verifierId] == 0) {
             revert IGroupActionVerifyErrors.VerifierCandidateHasNoVotes(verifierId, round);
         }
@@ -253,7 +253,7 @@ library GroupActionVerify {
     ) external onlyMemberOwner(self, protocol, verifierId) {
         uint256 round = _currentVoteRound(protocol.phaseAddress);
         _checkDescription(description);
-        _checkCandidateEligibility(self, protocol.stakeAddress, tokenAddress, round, actionId, verifierId);
+        _checkCandidateEligibility(self, tokenAddress, actionId);
         _checkAcceptingVotes(self, tokenAddress, round, actionId, verifierId);
         GroupActionStorage.VerifierCandidate storage candidate = self.verifierCandidates[tokenAddress][actionId][verifierId];
         uint256 effectiveRound = round + 1;
@@ -996,13 +996,11 @@ library GroupActionVerify {
 
     function _checkCandidateRegistration(
         GroupActionStorage.Layout storage self,
-        address stakeAddress,
         address tokenAddress,
-        uint256 round,
         uint256 actionId,
         uint256 verifierId
     ) private view {
-        _checkCandidateEligibility(self, stakeAddress, tokenAddress, round, actionId, verifierId);
+        _checkCandidateEligibility(self, tokenAddress, actionId);
         if (self.verifierCandidates[tokenAddress][actionId][verifierId].stakeStartRound != 0) {
             revert IGroupActionVerifyErrors.VerifierStakeUnsettled(verifierId);
         }
@@ -1010,17 +1008,11 @@ library GroupActionVerify {
 
     function _checkCandidateEligibility(
         GroupActionStorage.Layout storage self,
-        address stakeAddress,
         address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 verifierId
+        uint256 actionId
     ) private view {
         if (self.createdRoundByActionId[tokenAddress][actionId] == 0) {
             revert IActionExecutorErrors.ActionNotCreated(tokenAddress, actionId);
-        }
-        if (IStake(stakeAddress).govPower(tokenAddress, round, verifierId) == 0) {
-            revert IGroupActionVerifyErrors.ZeroVerifierGovPower(tokenAddress, verifierId);
         }
     }
 
