@@ -713,7 +713,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         require(pending == 0 && status == MemberRewardStatus.Settled && recordedMint == 200e18, "settlement recorded");
         require(recordedBurn == 800e18, "burn recorded");
         (uint256 ratio, bool ratioMinted) = lpExecutor.govRatio(address(token), 2, ACTION_ID, 1);
-        require(ratioMinted && ratio == 1e17, "gov ratio snapshot at mint");
+        require(ratioMinted && ratio == 1e17, "join-end ratio recorded at mint");
     }
 
     function testMintMemberRewardSplitsBetweenMembers() external {
@@ -768,9 +768,9 @@ contract LpExecutorTest is LpExecutorTestBase {
     function testMintMemberRewardBurnsAllWhenTotalGovPowerIsZero() external {
         _atPhaseBlock(3, 3000);
         _join(1, 100e18);
-        _atPhase(4);
         stake.setTotalGovPower(address(token), 0);
         stake.setGovPower(address(token), 1, 0);
+        _atPhase(4);
         _setActionReward(2, PROPOSAL_REWARD, true);
         _fundExecutor(PROPOSAL_REWARD);
 
@@ -791,11 +791,62 @@ contract LpExecutorTest is LpExecutorTestBase {
         require(lpMint == 0 && lpBurn == PROPOSAL_REWARD && lpStatus == status, "burn is recorded");
     }
 
-    function testMintMemberRewardMintsAllWhenCapAboveLpRatio() external {
+    function testMintMemberRewardIgnoresGovernanceZeroedAfterSnapshot() external {
         _atPhaseBlock(3, 3000);
         _join(1, 100e18);
         _atPhase(4);
+        stake.setTotalGovPower(address(token), 0);
+        stake.setGovPower(address(token), 1, 0);
+        _setActionReward(2, PROPOSAL_REWARD, true);
+        _fundExecutor(PROPOSAL_REWARD);
+
+        (uint256 pendingMint, uint256 pendingBurn,) = lpExecutor.rewardDetail(address(token), 2, ACTION_ID, 1);
+        require(pendingMint == 200e18 && pendingBurn == 800e18, "zero total after the snapshot keeps the reward");
+        (uint256 mintAmount, uint256 burnAmount) = _mintMemberReward(2, 1);
+        require(mintAmount == 200e18 && burnAmount == 800e18, "settlement ignores later zero governance");
+    }
+
+    function testMintMemberRewardBurnsAllWhenSnapshotTotalIsZeroAndEffectiveRatioFloorsToZero() external {
+        _atPhaseBlock(3, 3000);
+        _join(1, 1);
+        _join(2, 1e18);
+        stake.setTotalGovPower(address(token), 0);
+        stake.setGovPower(address(token), 1, 0);
+        _atPhase(4);
+        _setActionReward(2, PROPOSAL_REWARD, true);
+        _fundExecutor(PROPOSAL_REWARD);
+
+        uint256 theoreticalReward = PROPOSAL_REWARD / (1e18 + 1);
+        require(theoreticalReward != 0, "theoretical reward survives ratio flooring");
+        (uint256 pendingMint, uint256 pendingBurn,) = lpExecutor.rewardDetail(address(token), 2, ACTION_ID, 1);
+        require(pendingMint == 0 && pendingBurn == theoreticalReward, "zero snapshot cap burns the theoretical reward");
+        (uint256 mintAmount, uint256 burnAmount) = _mintMemberReward(2, 1);
+        require(mintAmount == 0 && burnAmount == theoreticalReward, "zero snapshot cap mints nothing");
+    }
+
+    function testMintMemberRewardPreservesTheoreticalWhenMemberCapEqualsZeroEffectiveRatio() external {
+        _atPhaseBlock(3, 3000);
+        _join(1, 1);
+        _join(2, 1e18);
+        stake.setTotalGovPower(address(token), 1000e18);
+        stake.setGovPower(address(token), 1, 0);
+        _atPhase(4);
+        _setActionReward(2, PROPOSAL_REWARD, true);
+        _fundExecutor(PROPOSAL_REWARD);
+
+        uint256 theoreticalReward = PROPOSAL_REWARD / (1e18 + 1);
+        require(theoreticalReward != 0, "theoretical reward survives ratio flooring");
+        (uint256 pendingMint, uint256 pendingBurn,) = lpExecutor.rewardDetail(address(token), 2, ACTION_ID, 1);
+        require(pendingMint == theoreticalReward && pendingBurn == 0, "equal zero ratios keep the theoretical reward");
+        (uint256 mintAmount, uint256 burnAmount) = _mintMemberReward(2, 1);
+        require(mintAmount == theoreticalReward && burnAmount == 0, "equal zero ratios mint the theoretical reward");
+    }
+
+    function testMintMemberRewardMintsAllWhenCapAboveLpRatio() external {
+        _atPhaseBlock(3, 3000);
+        _join(1, 100e18);
         stake.setGovPower(address(token), 1, 1000e18);
+        _atPhase(4);
         _setActionReward(2, PROPOSAL_REWARD, true);
         _fundExecutor(PROPOSAL_REWARD);
 
@@ -1010,20 +1061,25 @@ contract LpExecutorTest is LpExecutorTestBase {
     function testMintMemberRewardRoundsAreIndependent() external {
         _atPhaseBlock(3, 3000);
         _join(1, 100e18);
-        _atPhase(5);
         stake.setTotalGovPower(address(token), 1200e18);
         stake.setGovPower(address(token), 1, 300e18);
+        _atPhase(4);
+        stake.setTotalGovPower(address(token), 1000e18);
+        stake.setGovPower(address(token), 1, 100e18);
+        _atPhase(5);
+        stake.setTotalGovPower(address(token), 5000e18);
+        stake.setGovPower(address(token), 1, 2500e18);
         _setActionReward(2, PROPOSAL_REWARD, true);
         _setActionReward(3, 500e18, true);
         _fundExecutor(1500e18);
 
         (uint256 mint2, uint256 burn2) = _mintMemberReward(2, 1);
         (uint256 mint3, uint256 burn3) = _mintMemberReward(3, 1);
-        require(mint2 == 500e18 && burn2 == 500e18, "round 2 uses the latest votes");
-        require(mint3 == 250e18 && burn3 == 250e18, "round 3 uses the latest votes");
+        require(mint2 == 500e18 && burn2 == 500e18, "round 2 uses the phase-3 snapshot");
+        require(mint3 == 100e18 && burn3 == 400e18, "round 3 uses the phase-4 snapshot");
         (uint256 ratio2, bool minted2) = lpExecutor.govRatio(address(token), 2, ACTION_ID, 1);
         (uint256 ratio3, bool minted3) = lpExecutor.govRatio(address(token), 3, ACTION_ID, 1);
-        require(minted2 && minted3 && ratio2 == 25e16 && ratio3 == 25e16, "per round settlement ratios");
+        require(minted2 && minted3 && ratio2 == 25e16 && ratio3 == 10e16, "per round snapshot ratios");
     }
 
     function testMintMemberRewardsAlignsByIndex() external {
@@ -1182,39 +1238,63 @@ contract LpExecutorTest is LpExecutorTestBase {
         require(lpExecutor.govRatioMultiplier(address(token), 99) == 0, "multiplier default");
     }
 
-    function testGovRatioReturnsLatestThenRecorded() external {
+    function testGovRatioUsesJoinEndSnapshot() external {
         _atPhaseBlock(3, 3000);
         _join(1, 100e18);
+        stake.setTotalGovPower(address(token), 1200e18);
+        stake.setGovPower(address(token), 1, 300e18);
         _atPhase(4);
         _setActionReward(2, PROPOSAL_REWARD, true);
         _fundExecutor(PROPOSAL_REWARD);
         (uint256 pendingMint, uint256 pendingBurn,) = lpExecutor.rewardDetail(address(token), 2, ACTION_ID, 1);
-        require(pendingMint == 200e18 && pendingBurn == 800e18, "initial cap");
-        stake.setTotalGovPower(address(token), 1200e18);
-        stake.setGovPower(address(token), 1, 300e18);
-        (pendingMint, pendingBurn,) = lpExecutor.rewardDetail(address(token), 2, ACTION_ID, 1);
-        require(pendingMint == 500e18 && pendingBurn == 500e18, "latest numerator and denominator set the cap");
+        require(pendingMint == 500e18 && pendingBurn == 500e18, "join-end snapshot sets the cap");
         (uint256 ratio, bool minted) = lpExecutor.govRatio(address(token), 2, ACTION_ID, 1);
-        require(!minted && ratio == 25e16, "pending ratio follows the latest votes");
-        (uint256 mintAmount, uint256 burnAmount) = _mintMemberReward(2, 1);
-        require(mintAmount == pendingMint && burnAmount == pendingBurn, "settlement matches the latest quote");
-
-        (ratio, minted) = lpExecutor.govRatio(address(token), 2, ACTION_ID, 1);
-        require(minted && ratio == 25e16, "recorded at mint");
+        require(!minted && ratio == 25e16, "pending ratio uses the join-end snapshot");
 
         stake.setTotalGovPower(address(token), 3000e18);
+        stake.setGovPower(address(token), 1, 1200e18);
+        (pendingMint, pendingBurn,) = lpExecutor.rewardDetail(address(token), 2, ACTION_ID, 1);
+        require(pendingMint == 500e18 && pendingBurn == 500e18, "later governance does not rewrite the pending reward");
         (ratio, minted) = lpExecutor.govRatio(address(token), 2, ACTION_ID, 1);
-        require(minted && ratio == 25e16, "stake changes do not rewrite the settlement ratio");
+        require(!minted && ratio == 25e16, "pending ratio stays at the join-end snapshot");
+
+        (uint256 mintAmount, uint256 burnAmount) = _mintMemberReward(2, 1);
+        require(mintAmount == 500e18 && burnAmount == 500e18, "settlement uses the join-end snapshot");
+
+        (ratio, minted) = lpExecutor.govRatio(address(token), 2, ACTION_ID, 1);
+        require(minted && ratio == 25e16, "recorded ratio is the join-end snapshot");
+
+        _atPhase(5);
+        stake.setTotalGovPower(address(token), 0);
+        stake.setGovPower(address(token), 1, 0);
+        (ratio, minted) = lpExecutor.govRatio(address(token), 2, ACTION_ID, 1);
+        require(minted && ratio == 25e16, "later governance changes do not rewrite the settled ratio");
         {
-            (uint256 paid, uint256 burned, MemberRewardStatus status) = lpExecutor.rewardDetail(address(token), 2, ACTION_ID, 1);
-            require(status == MemberRewardStatus.Settled && paid == 500e18 && burned == 500e18, "settled rewards stay fixed");
+            (uint256 paid, uint256 burned, MemberRewardStatus status) =
+                lpExecutor.rewardDetail(address(token), 2, ACTION_ID, 1);
+            require(
+                status == MemberRewardStatus.Settled && paid == 500e18 && burned == 500e18,
+                "settled reward stays fixed"
+            );
         }
-        (ratio, minted) = lpExecutor.govRatio(address(token), 3, ACTION_ID, 1);
-        require(minted == false && ratio == 1e17, "unminted round follows the latest total votes");
+        (uint256 ratio3, bool minted3) = lpExecutor.govRatio(address(token), 3, ACTION_ID, 1);
+        require(!minted3 && ratio3 == 40e16, "round 3 keeps its own phase-4 snapshot");
+    }
+
+    function testGovRatioRejectsRoundsBeyondJoinRound() external {
+        _atPhase(4);
+        (uint256 ratio, bool minted) = lpExecutor.govRatio(address(token), 3, ACTION_ID, 1);
+        require(!minted && ratio == 1e17, "join-phase ratio is provisional");
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, 4, 3));
+        lpExecutor.govRatio(address(token), 4, ACTION_ID, 1);
+        vm.expectRevert(
+            abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, type(uint256).max, 3)
+        );
+        lpExecutor.govRatio(address(token), type(uint256).max, ACTION_ID, 1);
     }
 
     function testGovRatioZeroWithoutTotalGovPower() external {
-        stake.setTotalGovPower(address(token), 2, 0);
+        stake.setTotalGovPower(address(token), 3, 0);
         (uint256 ratio, bool minted) = lpExecutor.govRatio(address(token), 2, ACTION_ID, 1);
         require(ratio == 0 && minted == false, "zero denominator returns zero");
     }

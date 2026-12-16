@@ -59,9 +59,6 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
     mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => ILpExecutor.ParticipationRecord[]))))
         internal _participationHistoryByMemberId;
 
-    // tokenAddress => actionId => round => memberId => gov ratio at mint time
-    mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256)))) internal _mintedGovRatioByMemberId;
-
     // tokenAddress => actionId => memberId => joined amount history
     mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History)))
         internal _joinedAmountByMemberId;
@@ -344,13 +341,12 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
             return (theoreticalReward, 0);
         }
 
-        uint256 currentPhase = IPhase(PHASE_ADDRESS).currentPhase();
-        if (IStake(STAKE_ADDRESS).totalGovPower(tokenAddress, currentPhase) == 0) {
+        if (IStake(STAKE_ADDRESS).totalGovPower(tokenAddress, round + 1) == 0) {
             return (0, theoreticalReward);
         }
 
         uint256 govRatioCap =
-            Math.mulDiv(_calculateGovRatio(tokenAddress, currentPhase, memberId), govRatioMultiplierValue, PRECISION);
+            Math.mulDiv(_calculateGovRatio(tokenAddress, round, memberId), govRatioMultiplierValue, PRECISION);
         uint256 cappedRatio = effectiveLpRatio < govRatioCap ? effectiveLpRatio : govRatioCap;
 
         // Load-bearing: when the cap does not bind, mint the exact theoretical amount. Re-deriving it
@@ -391,14 +387,15 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
 
     function _calculateGovRatio(
         address tokenAddress,
-        uint256 currentPhase,
+        uint256 round,
         uint256 memberId
     ) internal view returns (uint256) {
-        uint256 totalGovPower = IStake(STAKE_ADDRESS).totalGovPower(tokenAddress, currentPhase);
+        uint256 snapshotPhase = round + 1;
+        uint256 totalGovPower = IStake(STAKE_ADDRESS).totalGovPower(tokenAddress, snapshotPhase);
         if (totalGovPower == 0) {
             return 0;
         }
-        uint256 memberGovPower = IStake(STAKE_ADDRESS).govPower(tokenAddress, currentPhase, memberId);
+        uint256 memberGovPower = IStake(STAKE_ADDRESS).govPower(tokenAddress, snapshotPhase, memberId);
         return Math.mulDiv(memberGovPower, PRECISION, totalGovPower);
     }
 
@@ -408,12 +405,9 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         uint256 actionId,
         uint256 memberId
     ) external view returns (uint256 ratio, bool minted) {
+        _checkJoinRound(round);
         minted = _memberMinted[tokenAddress][actionId][round][memberId];
-        if (minted) {
-            ratio = _mintedGovRatioByMemberId[tokenAddress][actionId][round][memberId];
-        } else {
-            ratio = _calculateGovRatio(tokenAddress, IPhase(PHASE_ADDRESS).currentPhase(), memberId);
-        }
+        ratio = _calculateGovRatio(tokenAddress, round, memberId);
     }
 
     function memberReward(
@@ -614,8 +608,6 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         _memberMinted[tokenAddress][actionId][round][memberId] = true;
         _mintedRewardByMemberId[tokenAddress][actionId][round][memberId] = mintAmount;
         _burnedRewardByMemberId[tokenAddress][actionId][round][memberId] = burnAmount;
-        _mintedGovRatioByMemberId[tokenAddress][actionId][round][memberId] =
-            _calculateGovRatio(tokenAddress, IPhase(PHASE_ADDRESS).currentPhase(), memberId);
 
         if (burnAmount != 0) {
             ILOVE20Token(tokenAddress).burn(burnAmount);

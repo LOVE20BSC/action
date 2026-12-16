@@ -113,8 +113,8 @@ contract LpExecutorEdgeCasesTest is LpExecutorTestBase {
         require(lpExecutor.deductionByRound(address(token), 2, ACTION_ID) == 0, "deduction cleared");    }
 
     function testGovRatioFloorRounding() external {
-        stake.setTotalGovPower(address(token), 2, 3);
-        stake.setGovPower(address(token), 2, 1, 1);
+        stake.setTotalGovPower(address(token), 3, 3);
+        stake.setGovPower(address(token), 3, 1, 1);
         (uint256 ratio, bool minted) = lpExecutor.govRatio(address(token), 2, ACTION_ID, 1);
         require(minted == false && ratio == 333333333333333333, "one third floors");
     }
@@ -137,8 +137,8 @@ contract LpExecutorEdgeCasesTest is LpExecutorTestBase {
             GOV_RATIO_MULTIPLIER,
             address(secondJoinToken)
         );
-        stake.setTotalGovPower(address(secondToken), 2, 1000e18);
-        stake.setGovPower(address(secondToken), 2, 1, 100e18);
+        stake.setTotalGovPower(address(secondToken), 3, 1000e18);
+        stake.setGovPower(address(secondToken), 3, 1, 100e18);
         secondJoinToken.mintTo(MEMBER1, 100e18);
         vm.prank(MEMBER1);
         secondJoinToken.approve(address(lpExecutor), type(uint256).max);

@@ -216,19 +216,33 @@ contract LpExecutorRealIntegrationTest {
         lpExecutor.join(address(token), proposalId, 1, LP_JOIN_AMOUNT);
         _assertJoinLedger(round, proposalId);
 
+        vm.prank(member1);
+        stake.increasePromisedWaitingPhases(address(token), 1, PROMISED_WAITING_PHASES * 3);
+
         _advanceToPhaseStart(round + 2);
         (uint256 cappedMint, uint256 cappedBurn, MemberRewardStatus status) =
             lpExecutor.rewardDetail(address(token), round, proposalId, 1);
         require(status == MemberRewardStatus.Pending && cappedBurn != 0, "reward has pending overflow");
-        vm.prank(member1);
-        stake.increasePromisedWaitingPhases(address(token), 1, PROMISED_WAITING_PHASES * 3);
-        (uint256 toppedUpMint, uint256 toppedUpBurn,) = lpExecutor.rewardDetail(address(token), round, proposalId, 1);
-        require(toppedUpMint > cappedMint && toppedUpBurn < cappedBurn, "current governance reduces overflow");
-        require(toppedUpMint + toppedUpBurn == cappedMint + cappedBurn, "historical theoretical reward stays fixed");
         require(
-            stake.govPower(address(token), round, 1) < stake.govPower(address(token), phase.currentPhase(), 1),
-            "historical votes stay unchanged"
+            stake.govPower(address(token), round, 1) < stake.govPower(address(token), round + 1, 1),
+            "join-phase governance raises the snapshot"
         );
+        uint256 snapshotMemberGovPower = stake.govPower(address(token), round + 1, 1);
+        uint256 snapshotTotalGovPower = stake.totalGovPower(address(token), round + 1);
+        uint256 snapshotGovRatio = snapshotMemberGovPower * PRECISION / snapshotTotalGovPower;
+        vm.prank(member2);
+        stake.increasePromisedWaitingPhases(address(token), 2, PROMISED_WAITING_PHASES * 3);
+        uint256 currentPhase = phase.currentPhase();
+        uint256 liveGovRatio = stake.govPower(address(token), currentPhase, 1) * PRECISION
+            / stake.totalGovPower(address(token), currentPhase);
+        require(liveGovRatio < snapshotGovRatio, "live governance ratio falls after the snapshot");
+        require(
+            stake.govPower(address(token), round + 1, 1) == snapshotMemberGovPower
+                && stake.totalGovPower(address(token), round + 1) == snapshotTotalGovPower,
+            "historical snapshot stays unchanged"
+        );
+        (uint256 afterMint, uint256 afterBurn,) = lpExecutor.rewardDetail(address(token), round, proposalId, 1);
+        require(afterMint == cappedMint && afterBurn == cappedBurn, "later governance changes do not rewrite the snapshot");
         _assertSettlement(round, proposalId);
         _expectRewardAlreadyMinted(round, proposalId);
     }
@@ -254,7 +268,7 @@ contract LpExecutorRealIntegrationTest {
         require(lpExecutor.currentMintRound() == round, "mint round reached");
         (uint256 expectedReward,) = mint.proposalRewardSettlement(address(token), round, proposalId);
         require(expectedReward > 0, "reward available");
-        (uint256 expectedMint, uint256 expectedBurn) = _expectedSplit(expectedReward);
+        (uint256 expectedMint, uint256 expectedBurn) = _expectedSplit(round, expectedReward);
 
         uint256 memberBefore = token.balanceOf(member1);
         vm.prank(member1);
@@ -274,9 +288,9 @@ contract LpExecutorRealIntegrationTest {
         require(
             ratioMinted
                 && ratio
-                    == stake.govPower(address(token), phase.currentPhase(), 1) * PRECISION
-                        / stake.totalGovPower(address(token), phase.currentPhase()),
-            "gov ratio recorded"
+                    == stake.govPower(address(token), round + 1, 1) * PRECISION
+                        / stake.totalGovPower(address(token), round + 1),
+            "join-end gov ratio recorded"
         );
         require(lpPair.balanceOf(address(lpExecutor)) == LP_JOIN_AMOUNT, "principal untouched");
     }
@@ -294,13 +308,16 @@ contract LpExecutorRealIntegrationTest {
         lpExecutor.mintMemberReward(address(token), round, proposalId, 1);
     }
 
-    function _expectedSplit(uint256 proposalReward) internal view returns (uint256 mintAmount, uint256 burnAmount) {
-        uint256 currentPhase = phase.currentPhase();
-        uint256 totalGovPower = stake.totalGovPower(address(token), currentPhase);
+    function _expectedSplit(
+        uint256 round,
+        uint256 proposalReward
+    ) internal view returns (uint256 mintAmount, uint256 burnAmount) {
+        uint256 snapshotPhase = round + 1;
+        uint256 totalGovPower = stake.totalGovPower(address(token), snapshotPhase);
         if (totalGovPower == 0) {
             return (0, proposalReward);
         }
-        uint256 govRatio = stake.govPower(address(token), currentPhase, 1) * PRECISION / totalGovPower;
+        uint256 govRatio = stake.govPower(address(token), snapshotPhase, 1) * PRECISION / totalGovPower;
         uint256 capped = govRatio < PRECISION ? govRatio : PRECISION;
         mintAmount = proposalReward * capped / PRECISION;
         burnAmount = proposalReward - mintAmount;

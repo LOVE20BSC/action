@@ -75,8 +75,8 @@ contract LpExecutorFuzzTest is LpExecutorTestBase {
         _createActionWithConfig(SECOND_ACTION_ID, multiplier);
         _atPhaseBlock(3, 3000);
         _join(SECOND_ACTION_ID, 1, 100e18);
-        stake.setGovPower(address(token), 2, 1, memberGovPower);
-        stake.setTotalGovPower(address(token), 2, totalGovPower);
+        stake.setGovPower(address(token), 3, 1, memberGovPower);
+        stake.setTotalGovPower(address(token), 3, totalGovPower);
         _atPhase(4);
         _setActionReward(2, SECOND_ACTION_ID, reward, true);
         _fundExecutor(reward);
@@ -113,8 +113,8 @@ contract LpExecutorFuzzTest is LpExecutorTestBase {
     function testFuzzGovRatioFloor(uint96 validSeed, uint96 totalGovPowerSeed) external {
         uint256 totalGovPower = uint256(totalGovPowerSeed) % 1e24 + 1;
         uint256 memberGovPower = uint256(validSeed) % 1e24;
-        stake.setTotalGovPower(address(token), 2, totalGovPower);
-        stake.setGovPower(address(token), 2, 1, memberGovPower);
+        stake.setTotalGovPower(address(token), 3, totalGovPower);
+        stake.setGovPower(address(token), 3, 1, memberGovPower);
 
         (uint256 ratio, bool minted) = lpExecutor.govRatio(address(token), 2, ACTION_ID, 1);
         require(minted == false && ratio == memberGovPower * 1e18 / totalGovPower, "floor division");
@@ -136,8 +136,8 @@ contract LpExecutorFuzzTest is LpExecutorTestBase {
         _atPhaseBlock(3, 3000);
         _join(SECOND_ACTION_ID, 1, memberAmount);
         _join(SECOND_ACTION_ID, 2, 1e18);
-        stake.setGovPower(address(token), 2, 1, memberGovPower);
-        stake.setTotalGovPower(address(token), 2, totalGovPower);
+        stake.setGovPower(address(token), 3, 1, memberGovPower);
+        stake.setTotalGovPower(address(token), 3, totalGovPower);
         _atPhase(4);
         _setActionReward(2, SECOND_ACTION_ID, PROPOSAL_REWARD, true);
         _fundExecutor(PROPOSAL_REWARD);
