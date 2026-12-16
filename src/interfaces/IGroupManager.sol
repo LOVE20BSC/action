@@ -5,7 +5,7 @@ interface IGroupManagerEvents {
     event GroupActivated(
         address indexed tokenAddress,
         uint256 indexed actionId,
-        uint256 round,
+        uint256 phase,
         uint256 indexed groupId,
         uint256 stakeAmount,
         string description
@@ -13,7 +13,7 @@ interface IGroupManagerEvents {
     event GroupDeactivated(
         address indexed tokenAddress,
         uint256 indexed actionId,
-        uint256 round,
+        uint256 phase,
         uint256 indexed groupId,
         uint256 stakeAmount
     );
@@ -27,7 +27,7 @@ interface IGroupManagerEvents {
     event GroupDescriptionChanged(
         address indexed tokenAddress,
         uint256 indexed actionId,
-        uint256 round,
+        uint256 phase,
         uint256 indexed groupId,
         string description,
         string prevDescription
@@ -48,9 +48,13 @@ interface IGroupManagerErrors {
     error GroupNotExist(
         uint256 groupId
     );
-    error DeactivationLockedInActivatedRound(
+    error DeactivationLockedInActivatedPhase(
         uint256 groupId,
-        uint256 round
+        uint256 phase
+    );
+    error PhaseNotStarted(
+        uint256 phase,
+        uint256 currentPhase
     );
     error NotGroupOwner(
         uint256 groupId
@@ -96,7 +100,7 @@ interface IGroupManager is IGroupManagerEvents, IGroupManagerErrors {
     function groupDescription(address tokenAddress, uint256 actionId, uint256 groupId)
         external view returns (string memory);
 
-    function groupDescriptionByRound(address tokenAddress, uint256 actionId, uint256 groupId, uint256 round)
+    function groupDescriptionByPhase(address tokenAddress, uint256 actionId, uint256 groupId, uint256 phase)
         external view returns (string memory);
 
     function isGroupActive(
@@ -112,7 +116,7 @@ interface IGroupManager is IGroupManagerEvents, IGroupManagerErrors {
     )
         external
         view
-        returns (bool active, uint256 activatedRound, uint256 deactivatedRound, address executor);
+        returns (bool active, uint256 activatedPhase, uint256 deactivatedPhase, address executor);
 
     function activationStakeByActionId(
         address tokenAddress,
@@ -128,14 +132,14 @@ interface IGroupManager is IGroupManagerEvents, IGroupManagerErrors {
         uint256 groupId
     ) external view returns (uint256);
 
-    function totalActivationStakeByRound(
+    function totalActivationStakeByPhase(
         address tokenAddress,
-        uint256 round
+        uint256 phase
     ) external view returns (uint256);
 
-    function activationStakeByGroupIdByRound(
+    function activationStakeByPhaseByGroupId(
         address tokenAddress,
-        uint256 round,
+        uint256 phase,
         uint256 groupId
     )
         external

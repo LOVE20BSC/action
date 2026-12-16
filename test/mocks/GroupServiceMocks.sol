@@ -368,12 +368,12 @@ contract MockGroupServiceGroupActionExecutor {
         for (uint256 i; i < indices.length; ++i) actionIds[i] = all[indices[i]];
     }
 
-    function setTotalStaked(address tokenAddress, uint256 round, uint256 amount) external {
-        _totalStaked[tokenAddress][round] = amount;
+    function setTotalStaked(address tokenAddress, uint256 phase, uint256 amount) external {
+        _totalStaked[tokenAddress][phase] = amount;
     }
 
-    function setStakedByMemberId(address tokenAddress, uint256 round, uint256 memberId, uint256 amount) external {
-        _stakedByMemberId[tokenAddress][round][memberId] = amount;
+    function setStakedByMemberId(address tokenAddress, uint256 phase, uint256 memberId, uint256 amount) external {
+        _stakedByMemberId[tokenAddress][phase][memberId] = amount;
     }
 
     function hasActiveGroups(address tokenAddress, uint256 memberId) external view returns (bool) {
@@ -487,16 +487,20 @@ contract MockGroupServiceGroupActionExecutor {
         return _verifierWeight[tokenAddress][round][verifierId];
     }
 
-    function totalActivationStakeByRound(address tokenAddress, uint256 round) external view returns (uint256) {
-        return _totalStaked[tokenAddress][round];
+    function totalActivationStakeByPhase(address tokenAddress, uint256 phase) external view returns (uint256) {
+        return _totalStaked[tokenAddress][phase];
     }
 
     function GROUP_MANAGER_ADDRESS() external view returns (address) {
         return _groupManagerAddress;
     }
 
-    function activationStakeByGroupIdByRound(address tokenAddress, uint256 round, uint256 groupId) external view returns (uint256) {
-        return _stakedByMemberId[tokenAddress][round][groupId];
+    function activationStakeByPhaseByGroupId(address tokenAddress, uint256 phase, uint256 groupId)
+        external
+        view
+        returns (uint256)
+    {
+        return _stakedByMemberId[tokenAddress][phase][groupId];
     }
 
     function totalVerifierStakeByRound(

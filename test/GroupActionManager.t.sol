@@ -20,7 +20,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         require(groupManager.isGroupActive(address(token), ACTION_ID, GROUP_ID), "active");
         require(groupManager.activationStakeByActionId(address(token), ACTION_ID) == ACTIVATION_STAKE, "staked");
         require(groupManager.totalActivationStake(address(token)) == ACTIVATION_STAKE, "total staked");
-        require(groupManager.totalActivationStakeByRound(address(token), 2) == ACTIVATION_STAKE, "round snapshot");
+        require(groupManager.totalActivationStakeByPhase(address(token), 3) == ACTIVATION_STAKE, "phase snapshot");
         require(groupManager.activationStakeByGroupId(address(token), GROUP_ID) == ACTIVATION_STAKE, "owner staked");
 
         memberNFT.setOwner(GROUP_8, GROUP_OWNER);
@@ -41,9 +41,9 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         (actionIds, actionTotal) = groupManager.actionIdsWithActiveGroups(address(token), 0, 10, false);
         require(actionTotal == 1 && actionIds[0] == ACTION_ID, "action ids");
 
-        require(keccak256(bytes(groupManager.groupDescriptionByRound(address(token), ACTION_ID, GROUP_ID, 3))) == keccak256(bytes("group")), "description by round");
+        require(keccak256(bytes(groupManager.groupDescriptionByPhase(address(token), ACTION_ID, GROUP_ID, 3))) == keccak256(bytes("group")), "description at phase");
         require(
-            bytes(groupManager.groupDescriptionByRound(address(token), ACTION_ID, GROUP_ID, 1)).length == 0,
+            bytes(groupManager.groupDescriptionByPhase(address(token), ACTION_ID, GROUP_ID, 1)).length == 0,
             "no earlier description"
         );
     }
@@ -116,9 +116,9 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         vm.prank(GROUP_OWNER);
         groupManager.activateGroup(address(token), ACTION_2, GROUP_8, "group");
 
-        (bool active, uint256 activatedRound,, address executorAddress) =
+        (bool active, uint256 activatedPhase,, address executorAddress) =
             groupManager.groupActivation(address(token), ACTION_2, GROUP_8);
-        require(active && activatedRound == 1, "activated in the creation round");
+        require(active && activatedPhase == 1, "activated in the current phase");
         require(executorAddress == address(executor), "activation records its executor");
         require(groupManager.activationStakeByGroupId(address(token), GROUP_8) == ACTIVATION_STAKE, "stake taken");
     }
@@ -136,10 +136,11 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         require(!groupManager.isGroupActive(address(token), ACTION_ID, GROUP_ID), "inactive");
         require(groupManager.activationStakeByActionId(address(token), ACTION_ID) == 0, "staked cleared");
         require(groupManager.totalActivationStake(address(token)) == 0, "total cleared");
-        require(groupManager.totalActivationStakeByRound(address(token), 1) == 0, "before activation");
-        require(groupManager.totalActivationStakeByRound(address(token), 2) == ACTIVATION_STAKE, "join round keeps activation stake");
-        require(groupManager.activationStakeByGroupIdByRound(address(token), 2, GROUP_ID) == ACTIVATION_STAKE, "member history retained");
-        require(groupManager.totalActivationStakeByRound(address(token), 3) == 0, "next join round clears stake");
+        require(groupManager.totalActivationStakeByPhase(address(token), 2) == 0, "before activation");
+        require(groupManager.totalActivationStakeByPhase(address(token), 3) == ACTIVATION_STAKE, "activation phase keeps stake");
+        require(groupManager.activationStakeByPhaseByGroupId(address(token), 3, GROUP_ID) == ACTIVATION_STAKE, "member history retained");
+        require(groupManager.totalActivationStakeByPhase(address(token), 4) == 0, "deactivation phase clears stake");
+        require(groupManager.activationStakeByPhaseByGroupId(address(token), 4, GROUP_ID) == 0, "member history cleared at deactivation");
         require(groupManager.activationStakeByGroupId(address(token), GROUP_ID) == 0, "owner cleared");
 
         (uint256[] memory groupIds, uint256 total) = groupManager.activeGroupIds(address(token), ACTION_ID, 0, 10, false);
@@ -157,7 +158,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         _openJoinPhase();
 
         vm.prank(GROUP_OWNER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.DeactivationLockedInActivatedRound.selector, GROUP_ID, 3));
+        vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.DeactivationLockedInActivatedPhase.selector, GROUP_ID, 3));
         groupManager.deactivateGroup(address(token), ACTION_ID, GROUP_ID);
 
         memberNFT.setOwner(GROUP_99, GROUP_OWNER);
@@ -180,19 +181,19 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         groupManager.setGroupDescription(address(token), ACTION_ID, GROUP_ID, updated);
 
         string memory config = groupManager.groupDescription(address(token), ACTION_ID, GROUP_ID);
-        (bool active, uint256 activatedRound, uint256 deactivatedRound,) =
+        (bool active, uint256 activatedPhase, uint256 deactivatedPhase,) =
             groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
-        require(active && activatedRound == 3 && deactivatedRound == 0, "group info flags");
+        require(active && activatedPhase == 3 && deactivatedPhase == 0, "group info flags");
         require(keccak256(bytes(config)) == keccak256(bytes("v2")), "description updated");
         require(
-            keccak256(bytes(groupManager.groupDescriptionByRound(address(token), ACTION_ID, GROUP_ID, 4)))
+            keccak256(bytes(groupManager.groupDescriptionByPhase(address(token), ACTION_ID, GROUP_ID, 4)))
                 == keccak256(bytes("v2")),
-            "description history at update round"
+            "description history at update phase"
         );
         require(
-            keccak256(bytes(groupManager.groupDescriptionByRound(address(token), ACTION_ID, GROUP_ID, 3)))
+            keccak256(bytes(groupManager.groupDescriptionByPhase(address(token), ACTION_ID, GROUP_ID, 3)))
                 == keccak256(bytes("group")),
-            "history keeps activation round"
+            "history keeps activation phase"
         );
 
         memberNFT.setOwner(GROUP_99, GROUP_OWNER);
@@ -601,18 +602,18 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
     }
 }
 
-contract GroupActionManagerActivationRoundTest is GroupActionExecutorTestBase {
-    function testActivationRecordsTheVoteRoundAndLocksThatRoundOnly() external {
+contract GroupActionManagerActivationPhaseTest is GroupActionExecutorTestBase {
+    function testActivationRecordsTheCurrentPhaseAndLocksThatPhase() external {
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
         _activateGroup();
 
-        (bool active, uint256 activatedRound,,) = groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
+        (bool active, uint256 activatedPhase,,) = groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
         require(active, "active");
-        require(activatedRound == CREATION_PHASE, "activation round is the vote round");
+        require(activatedPhase == CREATION_PHASE, "activation phase is the current phase");
 
         vm.expectRevert(
             abi.encodeWithSelector(
-                IGroupManagerErrors.DeactivationLockedInActivatedRound.selector,
+                IGroupManagerErrors.DeactivationLockedInActivatedPhase.selector,
                 GROUP_ID,
                 CREATION_PHASE
             )
@@ -623,7 +624,7 @@ contract GroupActionManagerActivationRoundTest is GroupActionExecutorTestBase {
         _deactivateGroup(GROUP_ID);
     }
 
-    function testReactivationRecordsTheNewVoteRound() external {
+    function testReactivationRecordsTheNewPhase() external {
         _atPhase(CREATION_PHASE + 1);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
         _activateGroup();
@@ -634,8 +635,8 @@ contract GroupActionManagerActivationRoundTest is GroupActionExecutorTestBase {
         _atPhase(CREATION_PHASE + 3);
         _activateGroup();
 
-        (, uint256 activatedRound,,) = groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
-        require(activatedRound == CREATION_PHASE + 3, "reactivation round is the new vote round");
+        (, uint256 activatedPhase,,) = groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
+        require(activatedPhase == CREATION_PHASE + 3, "reactivation phase is the current phase");
     }
 }
 

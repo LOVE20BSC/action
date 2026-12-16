@@ -379,7 +379,7 @@ contract GroupActionEventsTest is
         require(round == 2 && groupId == GROUP_ID, "exited payload");
     }
 
-    /// `GroupDeactivated` 是可逆状态迁移，不是终态：停用后可再次激活并重置 deactivatedRound。
+    /// `GroupDeactivated` 是可逆状态迁移，不是终态：停用后可再次激活并重置 deactivatedPhase。
     function testGroupDeactivatedIsReversible() external {
         _joinVerifierCandidate();
         _castVerifierVotes();
@@ -395,22 +395,24 @@ contract GroupActionEventsTest is
             logs[0].topics[0] == keccak256("GroupDeactivated(address,uint256,uint256,uint256,uint256)"),
             "deactivated"
         );
-        (bool active, uint256 activatedRound, uint256 deactivatedRound, address inactiveExecutor) =
+        (uint256 deactivatedPhase, uint256 deactivatedStake) = abi.decode(logs[0].data, (uint256, uint256));
+        require(deactivatedPhase == 4 && deactivatedStake == ACTIVATION_STAKE, "deactivation phase payload");
+        (bool active, uint256 activatedPhase, uint256 recordedDeactivatedPhase, address inactiveExecutor) =
             groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
-        require(!active && deactivatedRound == 4, "inactive with deactivated round");
-        require(activatedRound == 3 && inactiveExecutor == address(executor), "original activation retained");
+        require(!active && recordedDeactivatedPhase == 4, "inactive with deactivated phase");
+        require(activatedPhase == 3 && inactiveExecutor == address(executor), "original activation retained");
 
         _atPhase(5);
         vm.recordLogs();
         _activateGroup();
         logs = vm.getRecordedLogs();
         require(logs[0].emitter == address(groupManager), "manager emits activation event");
-        (bool activeAfter, uint256 reactivatedRound, uint256 deactivatedRoundAfter, address activeExecutor) =
+        (bool activeAfter, uint256 reactivatedPhase, uint256 deactivatedPhaseAfter, address activeExecutor) =
             groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
         require(activeExecutor == address(executor), "active executor recorded");
         require(activeAfter, "active again");
-        require(reactivatedRound == 5, "reactivation round");
-        require(deactivatedRoundAfter == 0, "reactivation resets the deactivation round");
+        require(reactivatedPhase == 5, "reactivation phase");
+        require(deactivatedPhaseAfter == 0, "reactivation resets the deactivation phase");
     }
 
     function _assertWithdrawal(
@@ -448,7 +450,7 @@ contract GroupActionEventsTest is
         emit IGroupManagerEvents.GroupActivated({
             tokenAddress: address(token),
             actionId: ACTION_ID,
-            round: 3,
+            phase: 3,
             groupId: GROUP_ID,
             stakeAmount: ACTIVATION_STAKE,
             description: "group"
@@ -461,7 +463,7 @@ contract GroupActionEventsTest is
         emit IGroupManagerEvents.GroupDescriptionChanged({
             tokenAddress: address(token),
             actionId: ACTION_ID,
-            round: 4,
+            phase: 4,
             groupId: GROUP_ID,
             description: "v2",
             prevDescription: "group"
@@ -473,7 +475,7 @@ contract GroupActionEventsTest is
         emit IGroupManagerEvents.GroupDeactivated({
             tokenAddress: address(token),
             actionId: ACTION_ID,
-            round: 4,
+            phase: 4,
             groupId: GROUP_ID,
             stakeAmount: ACTIVATION_STAKE
         });
@@ -924,7 +926,7 @@ contract GroupActionEventsTest is
         _activateGroupWith(GROUP_ID, description);
 
         require(bytes(groupManager.groupDescription(address(token), ACTION_ID, GROUP_ID)).length == 1024, "max description stored");
-        require(keccak256(bytes(groupManager.groupDescriptionByRound(address(token), ACTION_ID, GROUP_ID, 3)))
+        require(keccak256(bytes(groupManager.groupDescriptionByPhase(address(token), ACTION_ID, GROUP_ID, 3)))
             == keccak256(bytes(description)), "description history uses the activation phase");
     }
 

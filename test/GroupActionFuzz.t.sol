@@ -3,6 +3,7 @@ pragma solidity =0.8.37;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
+import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
 import {JoinInfo} from "../src/interfaces/IGroupActionJoin.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 
@@ -230,10 +231,15 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
         executor.providerAmountsByMemberId(address(token), ahead, ACTION_ID, MEMBER1_ID, 0, 10, false);
         vm.expectRevert(expected);
         executor.verificationInfosByRound(address(token), ahead, ACTION_ID, MEMBER1_ID);
-        vm.expectRevert(expected);
-        groupManager.totalActivationStakeByRound(address(token), ahead);
-        vm.expectRevert(expected);
-        groupManager.activationStakeByGroupIdByRound(address(token), ahead, GROUP_ID);
+        uint256 aheadPhase = ahead + 1;
+        bytes memory expectedPhase =
+            abi.encodeWithSelector(IGroupManagerErrors.PhaseNotStarted.selector, aheadPhase, 3);
+        vm.expectRevert(expectedPhase);
+        groupManager.totalActivationStakeByPhase(address(token), aheadPhase);
+        vm.expectRevert(expectedPhase);
+        groupManager.activationStakeByPhaseByGroupId(address(token), aheadPhase, GROUP_ID);
+        vm.expectRevert(expectedPhase);
+        groupManager.groupDescriptionByPhase(address(token), ACTION_ID, GROUP_ID, aheadPhase);
     }
 
     function _scores(uint256 a) internal pure returns (uint256[] memory out) {

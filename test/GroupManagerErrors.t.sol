@@ -68,6 +68,27 @@ contract GroupManagerErrorsTest is GroupActionExecutorTestBase {
         executor.onGroupDeactivated(address(token), 3, ACTION_ID, GROUP_ID, ACTIVATION_STAKE);
     }
 
+    function testPhaseHistoryGettersRejectFuturePhasesEvenForMissingRecords() external {
+        _atPhase(0);
+        uint256 unknownId = 999;
+        bytes memory expected = abi.encodeWithSelector(IGroupManagerErrors.PhaseNotStarted.selector, 1, 0);
+        vm.expectRevert(expected);
+        groupManager.groupDescriptionByPhase(address(token), unknownId, unknownId, 1);
+        vm.expectRevert(expected);
+        groupManager.totalActivationStakeByPhase(address(token), 1);
+        vm.expectRevert(expected);
+        groupManager.activationStakeByPhaseByGroupId(address(token), 1, unknownId);
+
+        _atPhase(2);
+        expected = abi.encodeWithSelector(IGroupManagerErrors.PhaseNotStarted.selector, 3, 2);
+        vm.expectRevert(expected);
+        groupManager.groupDescriptionByPhase(address(0), ACTION_ID, GROUP_ID, 3);
+        vm.expectRevert(expected);
+        groupManager.totalActivationStakeByPhase(address(0), 3);
+        vm.expectRevert(expected);
+        groupManager.activationStakeByPhaseByGroupId(address(0), 3, GROUP_ID);
+    }
+
     function testActivationRejectsAProposalExecutorWithoutCode() external {
         _atPhase(3);
         memberNFT.setOwner(GROUP_8, GROUP_OWNER);
@@ -106,6 +127,29 @@ contract GroupManagerErrorsTest is GroupActionExecutorTestBase {
             abi.encodeWithSelector(IGroupManagerErrors.InexactStakeTransfer.selector, ACTIVATION_STAKE, received)
         );
         groupManager.deactivateGroup(address(token), ACTION_ID, GROUP_ID);
+
+        require(groupManager.isGroupActive(address(token), ACTION_ID, GROUP_ID), "deactivation rolled back");
+        require(
+            groupManager.totalActivationStakeByPhase(address(token), 3) == ACTIVATION_STAKE,
+            "activation phase snapshot preserved"
+        );
+        require(
+            groupManager.totalActivationStakeByPhase(address(token), 4) == ACTIVATION_STAKE,
+            "failed deactivation preserved carry-forward total"
+        );
+        require(
+            groupManager.activationStakeByPhaseByGroupId(address(token), 3, GROUP_ID) == ACTIVATION_STAKE,
+            "activation phase group snapshot preserved"
+        );
+        require(
+            groupManager.activationStakeByPhaseByGroupId(address(token), 4, GROUP_ID) == ACTIVATION_STAKE,
+            "failed deactivation preserved carry-forward group"
+        );
+        require(
+            keccak256(bytes(groupManager.groupDescriptionByPhase(address(token), ACTION_ID, GROUP_ID, 4)))
+                == keccak256(bytes("group")),
+            "description history preserved"
+        );
     }
 
     function testDeactivationRejectsARefundThatWouldBreakTheStakeReserve() external {
@@ -135,5 +179,27 @@ contract GroupManagerErrorsTest is GroupActionExecutorTestBase {
             )
         );
         groupManager.deactivateGroup(address(stakeToken), ACTION_ID, GROUP_ID);
+
+        require(groupManager.isGroupActive(address(stakeToken), ACTION_ID, GROUP_ID), "group remains active");
+        (bool active, uint256 activatedPhase, uint256 deactivatedPhase,) =
+            groupManager.groupActivation(address(stakeToken), ACTION_ID, GROUP_ID);
+        require(active && activatedPhase == 3 && deactivatedPhase == 0, "activation record preserved");
+        require(
+            groupManager.totalActivationStakeByPhase(address(stakeToken), 3) == ACTIVATION_STAKE,
+            "reserve failure preserves activation phase"
+        );
+        require(
+            groupManager.totalActivationStakeByPhase(address(stakeToken), 4) == ACTIVATION_STAKE,
+            "reserve failure preserves carried phase"
+        );
+        require(
+            groupManager.activationStakeByPhaseByGroupId(address(stakeToken), 4, GROUP_ID) == ACTIVATION_STAKE,
+            "reserve failure preserves group phase history"
+        );
+        require(
+            keccak256(bytes(groupManager.groupDescriptionByPhase(address(stakeToken), ACTION_ID, GROUP_ID, 4)))
+                == keccak256(bytes("group")),
+            "reserve failure preserves description history"
+        );
     }
 }

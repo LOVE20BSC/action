@@ -17,7 +17,7 @@ contract GroupActionEdgeCasesTest is GroupActionExecutorTestBase {
         string memory description = string(atLimit);
         _activateGroupWith(GROUP_B_ID, description);
         require(
-            bytes(groupManager.groupDescriptionByRound(address(token), ACTION_ID, GROUP_B_ID, 3)).length == 1024,
+            bytes(groupManager.groupDescriptionByPhase(address(token), ACTION_ID, GROUP_B_ID, 3)).length == 1024,
             "1024 bytes accepted"
         );
     }
@@ -50,9 +50,9 @@ contract GroupActionEdgeCasesTest is GroupActionExecutorTestBase {
         vote.setVotesNumByProposalId(address(token), 4, ACTION_ID, 1000e18);
         _activateGroup();
         string memory description = groupManager.groupDescription(address(token), ACTION_ID, GROUP_ID);
-        (bool active, uint256 activatedRound, uint256 deactivatedRound,) =
+        (bool active, uint256 activatedPhase, uint256 deactivatedPhase,) =
             groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
-        require(active && activatedRound == 5 && deactivatedRound == 0, "reactivated at the new round");
+        require(active && activatedPhase == 5 && deactivatedPhase == 0, "reactivated at the new phase");
         require(keccak256(bytes(description)) == keccak256(bytes("group")), "description restored");
         require(groupManager.activationStakeByActionId(address(token), ACTION_ID) == ACTIVATION_STAKE, "stake taken again");
 

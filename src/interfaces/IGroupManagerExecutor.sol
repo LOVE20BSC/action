@@ -19,7 +19,7 @@ interface IGroupManagerExecutor is IGroupManagerExecutorErrors {
 
     function onGroupActivated(
         address tokenAddress,
-        uint256 round,
+        uint256 phase,
         uint256 actionId,
         uint256 groupId,
         uint256 stakeAmount
@@ -27,7 +27,7 @@ interface IGroupManagerExecutor is IGroupManagerExecutorErrors {
 
     function onGroupDeactivated(
         address tokenAddress,
-        uint256 round,
+        uint256 phase,
         uint256 actionId,
         uint256 groupId,
         uint256 stakeAmount

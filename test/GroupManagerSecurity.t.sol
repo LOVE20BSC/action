@@ -20,6 +20,8 @@ contract HostileGroupManagerExecutor is IGroupManagerExecutor {
     bool public failDeactivation;
     bool public failActivation;
     uint256 public activationCallbackCount;
+    uint256 public activationCallbackPhase;
+    uint256 public deactivationCallbackPhase;
     bool public changeGroupOwnerOnDeactivation;
     bool public reentrantDeactivationSucceeded;
 
@@ -56,14 +58,18 @@ contract HostileGroupManagerExecutor is IGroupManagerExecutor {
         return true;
     }
 
-    function onGroupActivated(address, uint256, uint256, uint256, uint256) external {
+    function onGroupActivated(address, uint256 phase, uint256, uint256, uint256) external {
         require(msg.sender == address(manager), "only manager calls activation callback");
         ++activationCallbackCount;
+        activationCallbackPhase = phase;
         if (failActivation) revert ActivationCallbackFailure();
     }
 
-    function onGroupDeactivated(address tokenAddress, uint256, uint256 actionId, uint256 groupId, uint256) external {
+    function onGroupDeactivated(address tokenAddress, uint256 phase, uint256 actionId, uint256 groupId, uint256)
+        external
+    {
         require(msg.sender == address(manager), "only manager calls deactivation callback");
+        deactivationCallbackPhase = phase;
         (reentrantDeactivationSucceeded,) =
             address(manager).call(abi.encodeCall(GroupManager.deactivateGroup, (tokenAddress, actionId, groupId)));
         if (changeGroupOwnerOnDeactivation) memberNFT.setOwner(groupId, address(0xdead));
@@ -96,6 +102,10 @@ contract GroupManagerSecurityTest is GroupActionExecutorTestBase {
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
         require(groupManager.isGroupActive(address(token), ACTION_ID, GROUP_ID), "group active");
         require(hostileExecutor.activationCallbackCount() == 1, "activation callback called");
+        require(hostileExecutor.activationCallbackPhase() == 3, "activation callback phase");
+        (bool active, uint256 activatedPhase,,) =
+            groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
+        require(active && activatedPhase == 3, "activation records the callback phase");
         for (uint256 i; i < logs.length; ++i) {
             require(logs[i].emitter != address(hostileExecutor), "callback emits no executor event");
         }
@@ -110,11 +120,21 @@ contract GroupManagerSecurityTest is GroupActionExecutorTestBase {
         groupManager.activateGroup(address(token), ACTION_ID, GROUP_ID, "group");
         require(!groupManager.isGroupActive(address(token), ACTION_ID, GROUP_ID), "activation rolled back");
         require(groupManager.totalActivationStake(address(token)) == 0, "stake rolled back");
+        require(groupManager.totalActivationStakeByPhase(address(token), 3) == 0, "phase total rolled back");
+        require(
+            groupManager.activationStakeByPhaseByGroupId(address(token), 3, GROUP_ID) == 0,
+            "phase group stake rolled back"
+        );
+        require(
+            bytes(groupManager.groupDescriptionByPhase(address(token), ACTION_ID, GROUP_ID, 3)).length == 0,
+            "phase description rolled back"
+        );
         require(token.balanceOf(GROUP_OWNER) == ACTIVATION_STAKE, "owner refunded");
     }
 
     function testDeactivationUsesRecordedStakeAndCachesRefundRecipientBeforeCallback() external {
         _activateHostileGroup(GROUP_ID);
+        require(hostileExecutor.activationCallbackPhase() == 2, "activation callback phase");
         hostileExecutor.setStakeQuote(ACTIVATION_STAKE * 100);
         hostileExecutor.setDeactivationAttack(true);
         _atPhase(4);
@@ -128,6 +148,7 @@ contract GroupManagerSecurityTest is GroupActionExecutorTestBase {
             )
         );
         _deactivateHostileGroup(ACTION_ID, GROUP_ID);
+        require(hostileExecutor.deactivationCallbackPhase() == 4, "deactivation callback phase");
 
         require(
             token.balanceOf(GROUP_OWNER) == ownerBalanceBefore + ACTIVATION_STAKE,
@@ -161,6 +182,36 @@ contract GroupManagerSecurityTest is GroupActionExecutorTestBase {
             !active && recordedExecutor == address(hostileExecutor), "executor record is retained after deactivation"
         );
         require(groupManager.totalActivationStake(address(token)) == 0, "stake reserve cleared");
+        require(groupManager.totalActivationStakeByPhase(address(token), 2) == ACTIVATION_STAKE, "phase 2 retained");
+        require(groupManager.totalActivationStakeByPhase(address(token), 4) == 0, "phase 4 cleared");
+        require(
+            groupManager.activationStakeByPhaseByGroupId(address(token), 4, GROUP_ID) == 0,
+            "phase 4 group cleared"
+        );
+        require(
+            keccak256(bytes(groupManager.groupDescriptionByPhase(address(token), ACTION_ID, GROUP_ID, 4)))
+                == keccak256(bytes("group")),
+            "description history retained"
+        );
+    }
+
+    function testLifecycleCallbacksReceiveCurrentPhase() external {
+        _atPhase(11);
+        _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
+        _activateHostileGroup(GROUP_ID);
+        require(hostileExecutor.activationCallbackPhase() == 11, "activation callback phase");
+        (bool active, uint256 activatedPhase, uint256 deactivatedPhase,) =
+            groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
+        require(active && activatedPhase == 11 && deactivatedPhase == 0, "activation phase record");
+
+        _atPhase(12);
+        _deactivateHostileGroup(ACTION_ID, GROUP_ID);
+        require(hostileExecutor.deactivationCallbackPhase() == 12, "deactivation callback phase");
+        (active, activatedPhase, deactivatedPhase,) =
+            groupManager.groupActivation(address(token), ACTION_ID, GROUP_ID);
+        require(!active && activatedPhase == 11 && deactivatedPhase == 12, "deactivation phase record");
+        require(groupManager.totalActivationStakeByPhase(address(token), 11) == ACTIVATION_STAKE, "phase 11 stake");
+        require(groupManager.totalActivationStakeByPhase(address(token), 12) == 0, "phase 12 stake cleared");
     }
 
     function testSameExecutorActivationsRemainScopedToTheirActionIds() external {

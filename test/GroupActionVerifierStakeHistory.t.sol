@@ -2,6 +2,7 @@
 pragma solidity =0.8.37;
 
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
+import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
 import {
     IGroupActionVerifyErrors,
     VerifierStakeWithdrawalStatus
@@ -176,13 +177,32 @@ contract GroupActionVerifierStakeHistoryTest is GroupActionExecutorTestBase {
         require(token.balanceOf(VERIFIER) == VERIFIER_STAKE, "failed deposit leaves the applicant balance");
     }
 
-    function testStakeReadsUseTheSourceJoinRoundBoundsEvenForMissingRecords() external {
-        _assertFutureRoundReverts(1, 0);
-        _atPhase(0);
-        _assertFutureRoundReverts(1, 0);
+    function testStakeReadsUseJoinRoundAndPhaseBoundsEvenForMissingRecords() external {
+        _assertFutureJoinRoundReverts(1, 0);
+        _assertFuturePhaseReverts(2, 1);
         _assertStakeSnapshot(0, 0, VERIFIER_ID, 0);
+
+        _atPhase(0);
+        _assertFutureJoinRoundReverts(1, 0);
+        _assertFuturePhaseReverts(1, 0);
+        require(executor.totalVerifierStakeByRound(address(0), 0) == 0, "join round zero verifier total");
+        require(
+            executor.totalVerifierStakeByRoundByVerifierId(address(0), 0, VERIFIER_ID) == 0,
+            "join round zero verifier member"
+        );
+        require(groupManager.totalActivationStakeByPhase(address(0), 0) == 0, "phase zero activation total");
+        require(
+            groupManager.activationStakeByPhaseByGroupId(address(0), 0, GROUP_ID) == 0,
+            "phase zero activation member"
+        );
+        require(
+            bytes(groupManager.groupDescriptionByPhase(address(0), ACTION_ID, GROUP_ID, 0)).length == 0,
+            "phase zero description"
+        );
+
         _atPhase(3);
-        _assertFutureRoundReverts(3, 2);
+        _assertFutureJoinRoundReverts(3, 2);
+        _assertFuturePhaseReverts(4, 3);
         _assertStakeSnapshot(2, 0, VERIFIER_ID, 0);
     }
 
@@ -192,13 +212,14 @@ contract GroupActionVerifierStakeHistoryTest is GroupActionExecutorTestBase {
         uint256 memberId,
         uint256 memberAmount
     ) private view {
+        uint256 phase = _phaseForJoinRound(round);
         require(
-            groupManager.totalActivationStakeByRound(address(token), round)
+            groupManager.totalActivationStakeByPhase(address(token), phase)
                 + executor.totalVerifierStakeByRound(address(token), round) == totalAmount,
             "stake total snapshot"
         );
         require(
-            groupManager.activationStakeByGroupIdByRound(address(token), round, memberId)
+            groupManager.activationStakeByPhaseByGroupId(address(token), phase, memberId)
                 + executor.totalVerifierStakeByRoundByVerifierId(address(token), round, memberId) == memberAmount,
             "stake member snapshot"
         );
@@ -219,27 +240,42 @@ contract GroupActionVerifierStakeHistoryTest is GroupActionExecutorTestBase {
             "activation and verifier deposits remain in their escrows"
         );
         require(token.balanceOf(VERIFIER) == 0, "no refund");
-        require(groupManager.totalActivationStakeByRound(address(token), round) == ACTIVATION_STAKE,
+        require(groupManager.totalActivationStakeByPhase(address(token), _phaseForJoinRound(round)) == ACTIVATION_STAKE,
             "source group activation deposit");
         require(executor.totalVerifierStakeByRound(address(token), round) == VERIFIER_STAKE, "source community deposit");
         require(executor.totalVerifierStakeByRoundByVerifierId(address(token), round, VERIFIER_ID) == VERIFIER_STAKE, "source verifier deposit");
         _assertStakeSnapshot(round, ACTIVATION_STAKE + VERIFIER_STAKE, VERIFIER_ID, VERIFIER_STAKE);
     }
 
-    function _assertFutureRoundReverts(
+    function _phaseForJoinRound(uint256 joinRound) private pure returns (uint256) {
+        return joinRound + 1;
+    }
+
+    function _assertFutureJoinRoundReverts(
         uint256 requestedRound,
         uint256 joinRound
     ) private {
         uint256 unknownMemberId = 999;
         bytes memory revertData = abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, requestedRound, joinRound);
         vm.expectRevert(revertData);
-        groupManager.totalActivationStakeByRound(address(token), requestedRound);
-        vm.expectRevert(revertData);
-        groupManager.activationStakeByGroupIdByRound(address(token), requestedRound, unknownMemberId);
-        vm.expectRevert(revertData);
         executor.totalVerifierStakeByRound(address(0), requestedRound);
         vm.expectRevert(revertData);
         executor.totalVerifierStakeByRoundByVerifierId(address(0), requestedRound, unknownMemberId);
+    }
+
+    function _assertFuturePhaseReverts(
+        uint256 requestedPhase,
+        uint256 currentPhase
+    ) private {
+        uint256 unknownId = 999;
+        bytes memory revertData =
+            abi.encodeWithSelector(IGroupManagerErrors.PhaseNotStarted.selector, requestedPhase, currentPhase);
+        vm.expectRevert(revertData);
+        groupManager.totalActivationStakeByPhase(address(0), requestedPhase);
+        vm.expectRevert(revertData);
+        groupManager.activationStakeByPhaseByGroupId(address(0), requestedPhase, unknownId);
+        vm.expectRevert(revertData);
+        groupManager.groupDescriptionByPhase(address(0), unknownId, unknownId, requestedPhase);
     }
 
     function _joinWithLpTokens(uint256 amount) private {
