@@ -866,11 +866,6 @@ library GroupActionVerify {
         if (originScores.length == 0) {
             revert IGroupActionVerifyErrors.OriginScoresEmpty();
         }
-        if (originScores.length > GroupActionStorage.MAX_VERIFICATION_BATCH) {
-            revert IGroupActionVerifyErrors.VerificationBatchTooLarge(
-                originScores.length, GroupActionStorage.MAX_VERIFICATION_BATCH
-            );
-        }
         for (uint256 i = 0; i < originScores.length; i++) {
             if (originScores[i] > GroupActionStorage.MAX_ORIGIN_SCORE) {
                 revert IGroupActionVerifyErrors.ScoreLimitExceeded(
@@ -918,7 +913,7 @@ library GroupActionVerify {
             verifiedGroupCount: self.verifiedGroupCountByRound[submission.tokenAddress][submission.actionId][round],
             roundVerified: self.roundVerified[submission.tokenAddress][submission.actionId][round],
             groupVerified: groupVerified,
-            scores: originScores
+            submittedMemberCount: originScores.length
         });
     }
 

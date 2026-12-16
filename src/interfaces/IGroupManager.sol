@@ -35,7 +35,10 @@ interface IGroupManagerEvents {
 }
 
 interface IGroupManagerErrors {
-    error DescriptionTooLong(uint256 actualLength, uint256 maxLength);
+    error DescriptionTooLong(
+        uint256 actualLength,
+        uint256 maxLength
+    );
     error GroupAlreadyActivated(
         uint256 groupId
     );

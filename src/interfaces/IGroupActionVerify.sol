@@ -68,7 +68,7 @@ interface IGroupActionVerifyEvents {
         uint256 verifiedGroupCount,
         bool roundVerified,
         bool groupVerified,
-        uint256[] scores
+        uint256 submittedMemberCount
     );
     event VerifierStakeDeposited(
         address indexed tokenAddress,
@@ -136,10 +136,6 @@ interface IGroupActionVerifyErrors {
         uint256 groupId,
         uint256 round
     );
-    error VerificationBatchTooLarge(
-        uint256 count,
-        uint256 maxCount
-    );
     error StartIndexMismatch(
         uint256 expected,
         uint256 actual
@@ -148,10 +144,6 @@ interface IGroupActionVerifyErrors {
         uint256 startIndex,
         uint256 count,
         uint256 maxCount
-    );
-    error ZeroVerifierGovPower(
-        address tokenAddress,
-        uint256 verifierId
     );
     error VerifierNotCandidate(uint256 verifierId);
 }

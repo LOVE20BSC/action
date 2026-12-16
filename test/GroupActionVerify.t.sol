@@ -128,6 +128,29 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
         );
     }
 
+    function test_VerificationHasNoProtocolBatchLimit() external {
+        _bindVerifier();
+        uint256 groupId = 7;
+        uint256 memberCount = 101;
+        uint256[] memory scores = new uint256[](memberCount);
+        for (uint256 i; i < memberCount; ++i) {
+            _seedMember(100 + i, groupId, 1e18);
+            scores[i] = 100;
+        }
+        _layout.groupIdsByRound[TOKEN][ACTION_ID].add(ROUND, groupId);
+
+        _submit(groupId, 0, scores);
+
+        require(
+            GroupActionVerify.verifiedMemberCount(_layout, TOKEN, ROUND, ACTION_ID, groupId) == memberCount,
+            "101-member batch accepted"
+        );
+        require(
+            GroupActionVerify.totalActionFinalScore(_layout, TOKEN, ROUND, ACTION_ID) == memberCount * 1e18 * 100,
+            "all submitted scores counted"
+        );
+    }
+
     function test_RoundCompletesOnlyWhenAllGroupsVerified() external {
         _bindVerifier();
         _submit(GROUP_A, 0, _scores(100, 90));
@@ -234,7 +257,7 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
             verifiedGroupCount: 1,
             roundVerified: false,
             groupVerified: true,
-            scores: _scores(100, 90, 80)
+            submittedMemberCount: 3
         });
         _submit(GROUP_A, 0, _scores(100, 90, 80));
         require(_layout.totalGeneratedActionReward[TOKEN][ROUND] == 0, "one group does not complete the action");
@@ -251,7 +274,7 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
             verifiedGroupCount: 2,
             roundVerified: true,
             groupVerified: true,
-            scores: _scores(50)
+            submittedMemberCount: 1
         });
         _submit(GROUP_B, 0, _scores(50));
         require(_layout.totalGeneratedActionReward[TOKEN][ROUND] == ACTION_REWARD, "whole action adds its reward once");

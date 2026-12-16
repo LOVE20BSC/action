@@ -292,7 +292,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
             verifiedGroupCount: 1,
             roundVerified: false,
             groupVerified: true,
-            scores: scores
+            submittedMemberCount: scores.length
         });
         vm.prank(member2);
         group.submitOriginScores(address(token), sourceA, PROVIDER_ID, OWNER_ID, 0, scores);

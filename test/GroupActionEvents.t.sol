@@ -525,7 +525,7 @@ contract GroupActionEventsTest is
             verifiedGroupCount: 1,
             roundVerified: true,
             groupVerified: true,
-            scores: scores
+            submittedMemberCount: scores.length
         });
         vm.prank(VERIFIER);
         executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, scores);
@@ -820,7 +820,7 @@ contract GroupActionEventsTest is
 
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
         bytes32 topic = keccak256(
-            "OriginScoresSubmitted(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256,bool,bool,uint256[])"
+            "OriginScoresSubmitted(address,uint256,uint256,uint256,uint256,uint256,uint256,uint256,bool,bool,uint256)"
         );
         uint256 seen;
         for (uint256 i; i < logs.length; ++i) {
@@ -831,19 +831,19 @@ contract GroupActionEventsTest is
                 uint256 verifiedGroupCount,
                 bool roundVerified,
                 bool groupVerified,
-                uint256[] memory scores
-            ) = abi.decode(logs[i].data, (uint256, uint256, uint256, uint256, uint256, bool, bool, uint256[]));
+                uint256 submittedMemberCount
+            ) = abi.decode(logs[i].data, (uint256, uint256, uint256, uint256, uint256, bool, bool, uint256));
             if (seen == 0) {
                 require(startIndex == 0, "first batch start index");
                 require(totalActionFinalScore == 100e18 * 10, "first batch total");
                 require(verifiedGroupCount == 0 && !roundVerified && !groupVerified, "first batch still open");
-                require(scores.length == 1 && scores[0] == 10, "first batch scores");
+                require(submittedMemberCount == 1, "first batch member count");
             } else {
                 require(startIndex == 1, "second batch start index");
                 require(totalActionFinalScore == 100e18 * 10 + PROVIDER_QUOTA * 20, "totalActionFinalScore equals fold");
                 require(verifiedGroupCount == 1, "second batch counts the group");
                 require(roundVerified && groupVerified, "second batch closes group and round");
-                require(scores.length == 1 && scores[0] == 20, "second batch scores");
+                require(submittedMemberCount == 1, "second batch member count");
             }
             seen++;
         }
