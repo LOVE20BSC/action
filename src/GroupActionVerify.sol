@@ -652,7 +652,7 @@ library GroupActionVerify {
         ScoredMember memory member,
         uint256[MAX_PROVIDER_LAYERS] memory ownerRemainder
     ) private {
-        (uint256[] memory parentIds, uint256[] memory joinRounds, uint256 parentCount) =
+        (uint256[] memory parentIds, uint256[] memory relationPhases, uint256 parentCount) =
             IGroupMemberRelation(protocol.groupMemberRelationAddress).parentPath(
                 submission.groupId, member.memberId, batch.traceDepth
             );
@@ -660,7 +660,7 @@ library GroupActionVerify {
         for (uint256 layer = 0; layer < batch.traceDepth; ++layer) {
             uint256 providerId = submission.groupId;
             if (!ownerFallback && layer < parentCount) {
-                if (joinRounds[layer] > batch.round) {
+                if (relationPhases[layer] > batch.round + 1) {
                     ownerFallback = true;
                 } else {
                     providerId = parentIds[layer];

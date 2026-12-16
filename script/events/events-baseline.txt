@@ -19,7 +19,7 @@ GroupManager.GroupActivated(tokenAddress:address indexed,actionId:uint256 indexe
 GroupManager.GroupDeactivated(tokenAddress:address indexed,actionId:uint256 indexed,phase:uint256,groupId:uint256 indexed,stakeAmount:uint256)
 GroupManager.GroupDeactivationCallbackFailed(tokenAddress:address indexed,actionId:uint256 indexed,groupId:uint256 indexed,executor:address,reason:bytes)
 GroupManager.GroupDescriptionChanged(tokenAddress:address indexed,actionId:uint256 indexed,phase:uint256,groupId:uint256 indexed,description:string,prevDescription:string)
-GroupMemberRelation.ParentSet(groupId:uint256 indexed,memberId:uint256 indexed,parentId:uint256 indexed,joinRound:uint256,executor:address)
+GroupMemberRelation.ParentSet(groupId:uint256 indexed,memberId:uint256 indexed,parentId:uint256 indexed,phase:uint256,executor:address)
 GroupServiceExecutor.MemberRewardMinted(tokenAddress:address indexed,actionId:uint256 indexed,memberId:uint256 indexed,round:uint256,mintAmount:uint256,burnAmount:uint256)
 GroupServiceExecutor.PartnerPaid(serviceTokenAddress:address indexed,serviceActionId:uint256 indexed,round:uint256,groupId:uint256 indexed,sourceTokenAddress:address,sourceActionId:uint256,partnerId:uint256,amount:uint256)
 GroupServiceExecutor.PartnersChanged(sourceTokenAddress:address indexed,sourceActionId:uint256 indexed,round:uint256,groupId:uint256 indexed,partnerIds:uint256[],ratios:uint256[],prevPartnerIds:uint256[],prevRatios:uint256[])

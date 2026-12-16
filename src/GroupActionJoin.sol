@@ -673,7 +673,7 @@ library GroupActionJoin {
         view
         returns (
             uint256[] memory memberIds,
-            uint256[] memory joinRounds,
+            uint256[] memory phases,
             uint256 totalCount
         )
     {

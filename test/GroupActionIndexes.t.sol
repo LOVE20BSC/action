@@ -182,7 +182,7 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         (uint256[] memory memberIds, uint256[] memory joinedRounds, uint256 total) =
             executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 0, 10, false);
         require(total == 1 && memberIds.length == 1 && memberIds[0] == MEMBER1_ID, "provider downstream");
-        require(joinedRounds[0] == round, "first join round carried");
+        require(joinedRounds[0] == round + 1, "relation phase carried");
 
         (uint256[] memory groupIds, uint256 groupTotal) =
             executor.groupIdsWithAttributionByProviderId(PROVIDER_ID, 0, 10, false);
@@ -190,7 +190,7 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
 
         (memberIds, joinedRounds, total) =
             executor.memberIdsWithAttributionByProviderIdByGroupId(GROUP_ID, GROUP_ID, 0, 10, false);
-        require(total == 1 && memberIds[0] == PROVIDER_ID && joinedRounds[0] == round, "owner downstream");
+        require(total == 1 && memberIds[0] == PROVIDER_ID && joinedRounds[0] == round + 1, "owner downstream");
 
         // A quota grant is an authorisation, not an attribution: the roster only moves on a join.
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 1e18);
@@ -223,7 +223,7 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
 
         (memberIds, joinedRounds, total) =
             executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 0, 10, false);
-        require(total == 1 && memberIds[0] == MEMBER1_ID && joinedRounds[0] == firstRound, "first hop is permanent");
+        require(total == 1 && memberIds[0] == MEMBER1_ID && joinedRounds[0] == firstRound + 1, "first hop is permanent");
         (memberIds,, total) =
             executor.memberIdsWithAttributionByProviderIdByGroupId(GROUP_ID, GROUP_ID, 0, 10, false);
         require(total == 1 && memberIds[0] == PROVIDER_ID, "re-join does not repoint the first hop");
@@ -250,7 +250,7 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
             executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 0, 10, false);
         require(total == 1 && memberIds[0] == MEMBER1_ID, "one entry across actions");
         (uint256 attributedTo, uint256 attributedRound) = executor.providerAttribution(GROUP_ID, MEMBER1_ID);
-        require(attributedTo == PROVIDER_ID && joinedRounds[0] == attributedRound, "round matches");
+        require(attributedTo == PROVIDER_ID && joinedRounds[0] == attributedRound, "phase matches");
         (uint256[] memory groupIds, uint256 groupTotal) =
             executor.groupIdsWithAttributionByProviderId(PROVIDER_ID, 0, 10, false);
         require(groupTotal == 1 && groupIds[0] == GROUP_ID, "group listed once");
@@ -286,10 +286,10 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         require(groupTotal == 2 && groupIds[0] == GROUP_ID && groupIds[1] == GROUP_B_ID, "both groups listed");
         (uint256[] memory ids, uint256[] memory joinedRounds, uint256 total) =
             executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 0, 10, false);
-        require(total == 1 && ids[0] == MEMBER1_ID && joinedRounds[0] == 3, "group A page");
+        require(total == 1 && ids[0] == MEMBER1_ID && joinedRounds[0] == 4, "group A page");
         (ids, joinedRounds, total) =
             executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_B_ID, 0, 10, false);
-        require(total == 1 && ids[0] == MEMBER1_ID && joinedRounds[0] == 3, "group B page");
+        require(total == 1 && ids[0] == MEMBER1_ID && joinedRounds[0] == 4, "group B page");
     }
 
     function testAttributionIndexPaginationContract() external {
@@ -312,7 +312,7 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
             executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 0, 2, false);
         require(total == 3 && memberIds.length == 2, "first page");
         require(memberIds[0] == MEMBER1_ID && memberIds[1] == MEMBER2_ID, "forward order");
-        require(joinedRounds[0] == round && joinedRounds[1] == round, "rounds align by index");
+        require(joinedRounds[0] == round + 1 && joinedRounds[1] == round + 1, "phases align by index");
 
         (memberIds, joinedRounds, total) =
             executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 1, 10, false);

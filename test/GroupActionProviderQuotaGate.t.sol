@@ -69,23 +69,26 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
         _grantQuota(MEMBER1_ID, MEMBER2_ID, 1e18);
         _join(MEMBER2_ID, 1e18, MEMBER1_ID);
 
-        uint256 joinRound = executor.currentJoinRound();
-        (uint256[] memory parentIds, uint256[] memory joinRounds, uint256 count) =
+        uint256 relationPhase = phase.currentPhase();
+        (uint256[] memory parentIds, uint256[] memory relationPhases, uint256 count) =
             groupMemberRelation.parentPath(GROUP_ID, MEMBER2_ID, 4);
-        require(count == 3 && parentIds.length == 4 && joinRounds.length == 4, "full path count and capacity");
+        require(count == 3 && parentIds.length == 4 && relationPhases.length == 4, "full path count and capacity");
         require(
             parentIds[0] == MEMBER1_ID && parentIds[1] == PROVIDER_ID && parentIds[2] == GROUP_ID,
             "parents are nearest first and include the implicit root"
         );
-        require(joinRounds[0] == joinRound && joinRounds[1] == joinRound && joinRounds[2] == joinRound,
-            "each edge carries its join round");
+        require(
+            relationPhases[0] == relationPhase && relationPhases[1] == relationPhase
+                && relationPhases[2] == relationPhase,
+            "each edge carries its establishment phase"
+        );
 
-        (parentIds, joinRounds, count) = groupMemberRelation.parentPath(GROUP_ID, MEMBER2_ID, 2);
-        require(count == 2 && parentIds.length == 2 && joinRounds.length == 2, "path respects max depth");
+        (parentIds, relationPhases, count) = groupMemberRelation.parentPath(GROUP_ID, MEMBER2_ID, 2);
+        require(count == 2 && parentIds.length == 2 && relationPhases.length == 2, "path respects max depth");
         require(parentIds[0] == MEMBER1_ID && parentIds[1] == PROVIDER_ID, "truncated path prefix");
 
-        (parentIds, joinRounds, count) = groupMemberRelation.parentPath(GROUP_ID, GROUP_ID, 4);
-        require(count == 0 && parentIds.length == 4 && joinRounds.length == 4, "root has an empty parent path");
+        (parentIds, relationPhases, count) = groupMemberRelation.parentPath(GROUP_ID, GROUP_ID, 4);
+        require(count == 0 && parentIds.length == 4 && relationPhases.length == 4, "root has an empty parent path");
     }
 
     function testRelationRejectsInvalidRootsAndParents() external {
@@ -114,12 +117,12 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
         groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, MEMBER2_ID);
     }
 
-    function testRelationWriteRequiresAStartedJoinRound() external {
+    function testRelationRecordsTheCurrentProtocolPhase() external {
         _atPhase(1);
         vm.prank(address(executor));
-        vm.expectRevert(abi.encodeWithSelector(IGroupMemberRelationErrors.JoinRoundNotStarted.selector));
         groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, GROUP_ID);
-        require(!groupMemberRelation.hasRelation(GROUP_ID, MEMBER1_ID), "phase 1 writes no relation");
+        (uint256 parent, uint256 relationPhase) = groupMemberRelation.parentId(GROUP_ID, MEMBER1_ID);
+        require(parent == GROUP_ID && relationPhase == 1, "relation stores phase one directly");
     }
 
     function testOnlyActivatedExecutorCanSetParentAndNoopDoesNotEmitAgain() external {
@@ -127,7 +130,7 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
         vm.prank(address(executor));
         groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, GROUP_ID);
         require(groupMemberRelation.hasRelation(GROUP_ID, MEMBER1_ID), "first relation is created");
-        (uint256 parentBefore, uint256 joinRoundBefore) = groupMemberRelation.parentId(GROUP_ID, MEMBER1_ID);
+        (uint256 parentBefore, uint256 phaseBefore) = groupMemberRelation.parentId(GROUP_ID, MEMBER1_ID);
         require(parentBefore == GROUP_ID, "first relation records the group owner as the parent");
 
         vm.prank(address(0xBAD));
@@ -141,9 +144,9 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
         vm.prank(address(executor));
         groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, PROVIDER_ID);
         require(groupMemberRelation.hasRelation(GROUP_ID, MEMBER1_ID), "relation survives the idempotent call");
-        (uint256 parentAfter, uint256 joinRoundAfter) = groupMemberRelation.parentId(GROUP_ID, MEMBER1_ID);
+        (uint256 parentAfter, uint256 phaseAfter) = groupMemberRelation.parentId(GROUP_ID, MEMBER1_ID);
         require(
-            parentAfter == parentBefore && joinRoundAfter == joinRoundBefore,
+            parentAfter == parentBefore && phaseAfter == phaseBefore,
             "existing permanent relation is unchanged"
         );
         require(vm.getRecordedLogs().length == 0, "idempotent set emits no event");
@@ -284,18 +287,18 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
     }
 
     function _assertAttribution(uint256 memberId, uint256 expected) private view {
-        (uint256 providerId, uint256 joinedRound) = executor.providerAttribution(GROUP_ID, memberId);
+        (uint256 providerId, uint256 relationPhase) = executor.providerAttribution(GROUP_ID, memberId);
         require(
-            providerId == expected && joinedRound == executor.currentJoinRound(),
-            "permanent first-join attribution uses the join round"
+            providerId == expected && relationPhase == phase.currentPhase(),
+            "permanent first-join attribution uses the protocol phase"
         );
-        (uint256[] memory memberIds, uint256[] memory joinRounds, uint256 total) =
+        (uint256[] memory memberIds, uint256[] memory phases, uint256 total) =
             executor.memberIdsWithAttributionByProviderIdByGroupId(expected, GROUP_ID, 0, 10, false);
         require(total == memberIds.length, "relation reverse index count");
         bool found;
         for (uint256 i; i < memberIds.length; ++i) {
             if (memberIds[i] == memberId) {
-                require(joinRounds[i] == joinedRound, "reverse index returns the same join round");
+                require(phases[i] == relationPhase, "reverse index returns the same phase");
                 found = true;
             }
         }
@@ -303,7 +306,7 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
     }
 
     function _assertGroupRoot(uint256 groupId) private view {
-        (uint256 parentId, uint256 joinedRound) = executor.providerAttribution(groupId, groupId);
-        require(parentId == 0 && joinedRound == 0, "group owner is the implicit root");
+        (uint256 parentId, uint256 relationPhase) = executor.providerAttribution(groupId, groupId);
+        require(parentId == 0 && relationPhase == 0, "group owner is the implicit root");
     }
 }

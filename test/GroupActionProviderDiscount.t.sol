@@ -152,10 +152,10 @@ contract GroupActionProviderDiscountTest is GroupActionExecutorTestBase {
         (uint256 firstProvider,) = executor.providerAttribution(GROUP_ID, VERIFIER_ID);
         require(firstProvider == 0);
         _sponsor(PROVIDER_ID, VERIFIER_ID, 1e18);
-        uint256 joinedRound;
-        (firstProvider, joinedRound) = executor.providerAttribution(GROUP_ID, VERIFIER_ID);
+        uint256 relationPhase;
+        (firstProvider, relationPhase) = executor.providerAttribution(GROUP_ID, VERIFIER_ID);
         require(
-            firstProvider == PROVIDER_ID && joinedRound == executor.currentJoinRound(), "new edge between submissions"
+            firstProvider == PROVIDER_ID && relationPhase == phase.currentPhase(), "new edge between submissions"
         );
         _verify(GROUP_ID, 2, _ids(4));
 

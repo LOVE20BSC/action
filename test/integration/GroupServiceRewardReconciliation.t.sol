@@ -28,7 +28,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
     uint256 private sourceB;
     uint256 private serviceAction;
     uint256 private actorId;
-    uint256 private firstJoinRound;
+    uint256 private firstJoinPhase;
     uint256 private externalProvider;
     uint256 private otherGroupActorId;
     bool private providerRemainsInGroup;
@@ -255,7 +255,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         );
         vm.stopPrank();
 
-        firstJoinRound = group.currentJoinRound();
+        firstJoinPhase = phase.currentPhase();
         vm.recordLogs();
         vm.prank(member1);
         group.join(address(token), sourceA, OWNER_ID, actorId, 3, PROVIDER_ID, new string[](0));
@@ -359,7 +359,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
 
         (uint256 attributedProvider, uint256 joinedRound) = group.providerAttribution(OWNER_ID, actorId);
         require(
-            attributedProvider == externalProvider && joinedRound == firstJoinRound, "persistent provider from event"
+            attributedProvider == externalProvider && joinedRound == firstJoinPhase, "persistent provider from event"
         );
         uint256 index = providerRemainsInGroup ? 2 : 1;
         (uint256[] memory actors, uint256 actorCount) =

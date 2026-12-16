@@ -6,7 +6,7 @@ interface IGroupMemberRelationEvents {
         uint256 indexed groupId,
         uint256 indexed memberId,
         uint256 indexed parentId,
-        uint256 joinRound,
+        uint256 phase,
         address executor
     );
 }
@@ -24,7 +24,6 @@ interface IGroupMemberRelationErrors {
         uint256 groupId,
         uint256 parentId
     );
-    error JoinRoundNotStarted();
 }
 
 interface IGroupMemberRelation is IGroupMemberRelationErrors, IGroupMemberRelationEvents {
@@ -45,7 +44,7 @@ interface IGroupMemberRelation is IGroupMemberRelationErrors, IGroupMemberRelati
     function parentId(
         uint256 groupId,
         uint256 memberId
-    ) external view returns (uint256 parentId, uint256 joinRound);
+    ) external view returns (uint256 parentId, uint256 phase);
 
     function parentPath(
         uint256 groupId,
@@ -54,7 +53,7 @@ interface IGroupMemberRelation is IGroupMemberRelationErrors, IGroupMemberRelati
     )
         external
         view
-        returns (uint256[] memory parentIds, uint256[] memory joinRounds, uint256 count);
+        returns (uint256[] memory parentIds, uint256[] memory phases, uint256 count);
 
     function hasRelation(uint256 groupId, uint256 memberId) external view returns (bool);
 
@@ -77,5 +76,5 @@ interface IGroupMemberRelation is IGroupMemberRelationErrors, IGroupMemberRelati
     )
         external
         view
-        returns (uint256[] memory memberIds, uint256[] memory joinRounds, uint256 totalCount);
+        returns (uint256[] memory memberIds, uint256[] memory phases, uint256 totalCount);
 }

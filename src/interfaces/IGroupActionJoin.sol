@@ -239,7 +239,7 @@ interface IGroupActionJoin is IGroupActionJoinEvents, IGroupActionJoinErrors, IA
     function providerAttribution(
         uint256 groupId,
         uint256 memberId
-    ) external view returns (uint256 providerId, uint256 joinRound);
+    ) external view returns (uint256 providerId, uint256 phase);
 
     function groupIdsWithAttributionByProviderId(
         uint256 providerId,
@@ -259,7 +259,7 @@ interface IGroupActionJoin is IGroupActionJoinEvents, IGroupActionJoinErrors, IA
         view
         returns (
             uint256[] memory memberIds,
-            uint256[] memory joinRounds,
+            uint256[] memory phases,
             uint256 totalCount
         );
 

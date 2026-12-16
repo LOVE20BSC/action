@@ -5,7 +5,6 @@ import {IGroupManager} from "./interfaces/IGroupManager.sol";
 import {IGroupMemberRelation} from "./interfaces/IGroupMemberRelation.sol";
 import {IMemberNFT} from "@core/interfaces/IMemberNFT.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
-import {ActionRoundAxis} from "./ActionRoundAxis.sol";
 import {MemberOwner} from "./MemberOwner.sol";
 import {Uint256Set} from "@libs/Uint256Set.sol";
 
@@ -14,7 +13,7 @@ contract GroupMemberRelation is IGroupMemberRelation {
 
     struct Relation {
         uint256 parentId;
-        uint256 joinRound;
+        uint256 phase;
     }
 
     address public immutable override GROUP_MANAGER_ADDRESS;
@@ -60,10 +59,8 @@ contract GroupMemberRelation is IGroupMemberRelation {
         }
         if (_relations[groupId][memberId].parentId != 0) return;
 
-        uint256 currentPhase = IPhase(PHASE_ADDRESS).currentPhase();
-        if (currentPhase <= 1) revert JoinRoundNotStarted();
-        uint256 joinRound = ActionRoundAxis.joinRoundAtPhase(currentPhase);
-        _relations[groupId][memberId] = Relation(parent, joinRound);
+        uint256 phase = IPhase(PHASE_ADDRESS).currentPhase();
+        _relations[groupId][memberId] = Relation(parent, phase);
         if (_memberIdsByParentIdByGroupId[parent][groupId].add(memberId)) {
             _groupIdsByParentId[parent].add(groupId);
         }
@@ -72,7 +69,7 @@ contract GroupMemberRelation is IGroupMemberRelation {
             groupId: groupId,
             memberId: memberId,
             parentId: parent,
-            joinRound: joinRound,
+            phase: phase,
             executor: msg.sender
         });
     }
@@ -80,27 +77,27 @@ contract GroupMemberRelation is IGroupMemberRelation {
     function parentId(uint256 groupId, uint256 memberId)
         external
         view
-        returns (uint256 parent, uint256 joinRound)
+        returns (uint256 parent, uint256 phase)
     {
         Relation storage relation = _relations[groupId][memberId];
-        return (relation.parentId, relation.joinRound);
+        return (relation.parentId, relation.phase);
     }
 
     function parentPath(uint256 groupId, uint256 memberId, uint256 maxDepth)
         external
         view
-        returns (uint256[] memory parentIds, uint256[] memory joinRounds, uint256 count)
+        returns (uint256[] memory parentIds, uint256[] memory phases, uint256 count)
     {
         if (maxDepth == 0) return (new uint256[](0), new uint256[](0), 0);
 
         parentIds = new uint256[](maxDepth);
-        joinRounds = new uint256[](maxDepth);
+        phases = new uint256[](maxDepth);
         uint256 currentMemberId = memberId;
         while (count < maxDepth && currentMemberId != groupId) {
             Relation storage relation = _relations[groupId][currentMemberId];
             if (relation.parentId == 0) break;
             parentIds[count] = relation.parentId;
-            joinRounds[count] = relation.joinRound;
+            phases[count] = relation.phase;
             currentMemberId = relation.parentId;
             ++count;
         }
@@ -132,13 +129,13 @@ contract GroupMemberRelation is IGroupMemberRelation {
     )
         external
         view
-        returns (uint256[] memory memberIds, uint256[] memory joinRounds, uint256 totalCount)
+        returns (uint256[] memory memberIds, uint256[] memory phases, uint256 totalCount)
     {
         (memberIds, totalCount) =
             _memberIdsByParentIdByGroupId[requestedParentId][groupId].values(offset, limit, reverse);
-        joinRounds = new uint256[](memberIds.length);
+        phases = new uint256[](memberIds.length);
         for (uint256 i = 0; i < memberIds.length; ++i) {
-            joinRounds[i] = _relations[groupId][memberIds[i]].joinRound;
+            phases[i] = _relations[groupId][memberIds[i]].phase;
         }
     }
 }

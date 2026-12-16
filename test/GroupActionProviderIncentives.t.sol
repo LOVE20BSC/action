@@ -404,8 +404,8 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _grantQuota(MEMBER1_ID, PROVIDER_ID, 1e18);
         _join(PROVIDER_ID, 1e18, MEMBER1_ID);
         _join(MEMBER2_ID, 1e18, 0);
-        _assertAttribution(GROUP_ID, PROVIDER_ID, GROUP_ID, executor.currentJoinRound());
-        _assertAttribution(GROUP_ID, MEMBER1_ID, PROVIDER_ID, executor.currentJoinRound());
+        _assertAttribution(GROUP_ID, PROVIDER_ID, GROUP_ID, phase.currentPhase());
+        _assertAttribution(GROUP_ID, MEMBER1_ID, PROVIDER_ID, phase.currentPhase());
 
         _atPhase(4);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
@@ -541,8 +541,8 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, PROVIDER_QUOTA);
         _grantQuota(PROVIDER_ID, MEMBER1_ID, PROVIDER_QUOTA);
-        (uint256 providerId, uint256 joinedRound) = executor.providerAttribution(GROUP_ID, MEMBER1_ID);
-        require(providerId == 0 && joinedRound == 0, "quota is not attribution");
+        (uint256 providerId, uint256 relationPhase) = executor.providerAttribution(GROUP_ID, MEMBER1_ID);
+        require(providerId == 0 && relationPhase == 0, "quota is not attribution");
 
         uint256 firstRound = executor.currentJoinRound();
         _join(MEMBER1_ID, 100e18, PROVIDER_ID);
@@ -553,7 +553,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         vote.setVotesNumByProposalId(address(token), nextRound, ACTION_ID, 1000e18);
         _fundJoinTokenFor(MEMBER1, 100e18);
         _join(MEMBER1_ID, 100e18, 0);
-        _assertAttribution(GROUP_ID, MEMBER1_ID, PROVIDER_ID, firstRound);
+        _assertAttribution(GROUP_ID, MEMBER1_ID, PROVIDER_ID, firstRound + 1);
     }
 
     function testOwnerQuotaFirstJoinSetsAttributionAfterRevertedSelfFundedJoin() external {
@@ -569,9 +569,9 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _fundJoinTokenFor(GROUP_OWNER, PROVIDER_QUOTA);
         _grantQuota(GROUP_OWNER_ID, MEMBER1_ID, PROVIDER_QUOTA);
         _join(MEMBER1_ID, 100e18, GROUP_OWNER_ID);
-        _assertAttribution(GROUP_ID, MEMBER1_ID, GROUP_ID, executor.currentJoinRound());
+        _assertAttribution(GROUP_ID, MEMBER1_ID, GROUP_ID, phase.currentPhase());
         _join(MEMBER1_ID, 2e18, 0);
-        _assertAttribution(GROUP_ID, MEMBER1_ID, GROUP_ID, executor.currentJoinRound());
+        _assertAttribution(GROUP_ID, MEMBER1_ID, GROUP_ID, phase.currentPhase());
     }
 
     function testFirstAttributionSurvivesDifferentActionAndCommunityForSameGroup() external {
@@ -594,7 +594,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _join(GROUP_ID, 1e18, 0);
         _joinSelfFunded(ACTION_ID, GROUP_B_ID, 1e18);
         _assertAttribution(GROUP_ID, GROUP_ID, 0, 0);
-        _assertAttribution(GROUP_ID, GROUP_B_ID, GROUP_ID, executor.currentJoinRound());
+        _assertAttribution(GROUP_ID, GROUP_B_ID, GROUP_ID, phase.currentPhase());
         vm.prank(GROUP_OWNER);
         executor.addProviderQuota(
             address(token), ACTION_ID, GROUP_ID, GROUP_B_ID, _ids(MEMBER1_ID), _ids(PROVIDER_QUOTA)
@@ -602,7 +602,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         uint256 firstRound = executor.currentJoinRound();
         _join(MEMBER1_ID, 100e18, GROUP_B_ID);
         _quotaRemoveFromSameWallet();
-        _assertAttribution(GROUP_ID, MEMBER1_ID, GROUP_B_ID, firstRound);
+        _assertAttribution(GROUP_ID, MEMBER1_ID, GROUP_B_ID, firstRound + 1);
 
         uint256 nextRound = firstRound + 1;
         _atPhase(nextRound + 1);
@@ -610,13 +610,13 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         vote.setVotesNumByProposalId(address(otherToken), nextRound, otherActionId, 1000e18);
         _fundJoinTokenFor(MEMBER1, 2e18);
         _joinOn(address(otherToken), otherActionId, GROUP_ID, MEMBER1_ID, 1e18);
-        _assertAttribution(GROUP_ID, MEMBER1_ID, GROUP_B_ID, firstRound);
+        _assertAttribution(GROUP_ID, MEMBER1_ID, GROUP_B_ID, firstRound + 1);
 
         _exitOn(address(otherToken), otherActionId, MEMBER1_ID);
         _joinOn(address(otherToken), otherActionId, GROUP_B_ID, MEMBER1_ID, 1e18);
-        _assertAttribution(GROUP_B_ID, MEMBER1_ID, GROUP_B_ID, nextRound);
+        _assertAttribution(GROUP_B_ID, MEMBER1_ID, GROUP_B_ID, nextRound + 1);
         memberNFT.setOwner(MEMBER1_ID, MEMBER2);
-        _assertAttribution(GROUP_ID, MEMBER1_ID, GROUP_B_ID, firstRound);
+        _assertAttribution(GROUP_ID, MEMBER1_ID, GROUP_B_ID, firstRound + 1);
     }
 
     function _fundAndRejoinProvider(uint256 amount) private {
@@ -643,8 +643,8 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         private
         view
     {
-        (uint256 providerId, uint256 joinedRound) = executor.providerAttribution(groupId, memberId);
-        require(providerId == expectedProvider && joinedRound == expectedRound, "first join attribution");
+        (uint256 providerId, uint256 relationPhase) = executor.providerAttribution(groupId, memberId);
+        require(providerId == expectedProvider && relationPhase == expectedRound, "first join attribution");
     }
 
     function _assertProviderScores(uint256 provider, uint256 externalTotal, uint256 groupTotal) private view {
