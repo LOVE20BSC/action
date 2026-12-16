@@ -206,7 +206,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
             2,
             ACTION_ID,
             PROPOSAL_REWARD,
-            ProposalRewardStatus.Burned
+            ProposalRewardStatus.Cancelled
         );
 
         vm.prank(MEMBER1);

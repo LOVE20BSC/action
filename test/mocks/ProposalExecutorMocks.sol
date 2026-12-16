@@ -93,7 +93,7 @@ contract MockProposalExecutor is IProposalExecutor {
     {
         ProposalRewardStatus status;
         (amount, status) = IMint(MINT_ADDRESS).proposalRewardSettlement(tokenAddress, round, proposalId);
-        if (status == ProposalRewardStatus.Minted || status == ProposalRewardStatus.Burned) return amount;
+        if (status == ProposalRewardStatus.Minted || status == ProposalRewardStatus.Cancelled) return amount;
         mintCalls++;
         return IMint(MINT_ADDRESS).mintProposalReward(
             tokenAddress, round, proposalId, address(this)

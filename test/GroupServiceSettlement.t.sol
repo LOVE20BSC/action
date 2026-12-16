@@ -117,7 +117,7 @@ contract GroupServiceSettlementTest is GroupServiceTestBase {
             SERVICE_ROUND,
             SERVICE_ACTION_ID,
             SERVICE_REWARD,
-            ProposalRewardStatus.Burned
+            ProposalRewardStatus.Cancelled
         );
         uint256 supplyBefore = token.totalSupply();
         uint256 executorBalanceBefore = token.balanceOf(address(executor));

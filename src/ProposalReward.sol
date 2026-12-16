@@ -12,7 +12,7 @@ library ProposalReward {
     ) internal view returns (uint256 amount, bool minted) {
         ProposalRewardStatus status;
         (amount, status) = IMint(mintAddress).proposalRewardSettlement(tokenAddress, round, proposalId);
-        if (status == ProposalRewardStatus.Burned) {
+        if (status == ProposalRewardStatus.Cancelled) {
             // forge-lint: disable-next-line(boolean-cst)
             return (0, false);
         }

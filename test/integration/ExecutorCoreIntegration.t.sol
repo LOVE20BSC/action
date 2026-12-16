@@ -287,7 +287,7 @@ abstract contract ExecutorCoreIntegrationFixture {
         ProposalRewardStatus status;
         (amount, status) =
             mint.proposalRewardSettlement(tokenAddress, round, proposalId);
-        if (status == ProposalRewardStatus.Burned) return (0, false);
+        if (status == ProposalRewardStatus.Cancelled) return (0, false);
         return (amount, status == ProposalRewardStatus.Minted);
     }
 

@@ -17,9 +17,14 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
     uint256 private constant MEMBER_ID = 1;
     uint256 private constant PROVIDER_ID = 2;
     uint256 private constant COMPARISON_ACTION_COUNT = 10;
-    uint256 private constant SUBMIT_ROUND_LIMIT = 1_000;
+    // Core's Submit caps one round at 200 proposals (Submit.SUBMIT_ROUND_LIMIT). Use
+    // that protocol ceiling as the stress size so the fixture stays submittable.
+    uint256 private constant SUBMIT_ROUND_LIMIT = 200;
     uint256 private constant SINGLE_ACTION_CLAIM_BUDGET = 500_000;
-    uint256 private constant FULL_ROUND_CLAIM_BUDGET = 16_000_000;
+    // At the 200-action protocol ceiling the full-round owner claim costs ~8.47M gas, while the
+    // member entry point costs ~2.86M. Keep the local budget between the two so the direct claim
+    // still exhausts it and preparation remains testable.
+    uint256 private constant FULL_ROUND_CLAIM_BUDGET = 5_000_000;
     uint256 private constant PREPARED_CLAIM_BUDGET = 2_000_000;
     uint256 private constant PREPARATION_BATCH_BUDGET = 6_000_000;
     uint256 private constant SMALL_PREPARATION_BUDGET = 500_000;
@@ -37,7 +42,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
     );
 
     function setUp() public {
-        // A one-vote submit threshold and zero reward threshold let all 1,000 actions earn a share.
+        // A one-vote submit threshold and zero reward threshold let all 200 actions earn a share.
         _setUpProtocol(1, 0);
         group = _newGroupActionExecutor();
         service = new GroupServiceExecutor(address(group));
@@ -59,7 +64,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         vm.stopPrank();
     }
 
-    function testOwnerClaimIgnoresTwoThousandPastParticipations() external {
+    function testOwnerClaimIgnoresFourHundredPastParticipations() external {
         vm.pauseGasMetering();
         uint256[] memory proposers = _createProposers(SUBMIT_ROUND_LIMIT);
         uint256[] memory firstActions = _createAndVoteOnActions(proposers, SUBMIT_ROUND_LIMIT, false, 0);
@@ -80,7 +85,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         _assertClaim(round, serviceActionIds[0], SINGLE_ACTION_CLAIM_BUDGET, 0);
     }
 
-    function testOwnerClaimWithAThousandRewardedActionsAndFullPartnerLists() external {
+    function testOwnerClaimWithTwoHundredRewardedActionsAndFullPartnerLists() external {
         vm.pauseGasMetering();
         uint256[] memory proposers = _createProposers(SUBMIT_ROUND_LIMIT);
         uint256[] memory sourceActionIds = _createAndVoteOnActions(proposers, SUBMIT_ROUND_LIMIT, true, 0);
@@ -168,17 +173,17 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         vm.resumeGasMetering();
 
         _assertDirectClaimExceedsGasBudget(round, allLayersServiceId);
-        uint256 oneLayerGas = _measureOwnerClaim(round, singleLayerServiceId, "one-layer direct gas at 1000 actions");
-        uint256 allLayersGas = _measureOwnerClaim(round, allLayersServiceId, "all-layer direct gas at 1000 actions");
+        uint256 oneLayerGas = _measureOwnerClaim(round, singleLayerServiceId, "one-layer direct gas at 200 actions");
+        uint256 allLayersGas = _measureOwnerClaim(round, allLayersServiceId, "all-layer direct gas at 200 actions");
         require(oneLayerGas < allLayersGas, "reading one layer uses less gas before preparation");
 
         _prepareSourceRewardStats(round, allLayersServiceId, _expectedOwnerClaim(round, allLayersServiceId));
         require(
-            _measureOwnerClaim(round, singleLayerServiceId, "one-layer prepared gas at 1000 actions") < oneLayerGas,
+            _measureOwnerClaim(round, singleLayerServiceId, "one-layer prepared gas at 200 actions") < oneLayerGas,
             "preparation reduces the one-layer claim cost"
         );
         require(
-            _measureOwnerClaim(round, allLayersServiceId, "all-layer prepared gas at 1000 actions") < PREPARED_CLAIM_BUDGET,
+            _measureOwnerClaim(round, allLayersServiceId, "all-layer prepared gas at 200 actions") < PREPARED_CLAIM_BUDGET,
             "preparation keeps the all-layer claim within budget"
         );
     }
