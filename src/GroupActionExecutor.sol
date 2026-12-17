@@ -451,6 +451,18 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return GroupActionJoin.joinInfo(_layout, tokenAddress, round, actionId, memberId);
     }
 
+    function isJoined(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 memberId
+    ) external view returns (bool) {
+        uint256 round = _joinRound();
+        if (round == 0) {
+            return false;
+        }
+        return GroupActionStorage.memberAmountAt(_layout, tokenAddress, round, actionId, memberId) != 0;
+    }
+
     function joinedAmountByGroupId(
         address tokenAddress,
         uint256 round,

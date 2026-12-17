@@ -172,6 +172,12 @@ interface IGroupActionJoin is IGroupActionJoinEvents, IGroupActionJoinErrors, IA
         uint256 memberId
     ) external view returns (JoinInfo memory info);
 
+    function isJoined(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 memberId
+    ) external view returns (bool joined);
+
     function joinedAmountByGroupId(
         address tokenAddress,
         uint256 round,

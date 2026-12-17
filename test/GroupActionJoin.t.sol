@@ -172,6 +172,34 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         require(memberIds[0] == MEMBER1_ID && memberIds[1] == MEMBER2_ID, "member set order");
     }
 
+    function testIsJoinedTracksCurrentJoinPhaseAndParticipation() external {
+        _atPhase(1);
+        require(!executor.isJoined(address(token), ACTION_ID, MEMBER1_ID), "before join round");
+        _atPhase(CREATION_PHASE);
+
+        _openJoinPhase();
+        require(!executor.isJoined(address(token), ACTION_ID, MEMBER1_ID), "not joined");
+
+        _fundJoinTokenFor(MEMBER1, 100e18);
+        _join(MEMBER1_ID, 100e18, 0);
+        require(executor.isJoined(address(token), ACTION_ID, MEMBER1_ID), "own participation");
+
+        _withdraw(MEMBER1_ID, 100e18);
+        require(!executor.isJoined(address(token), ACTION_ID, MEMBER1_ID), "withdrawn");
+
+        _fundJoinTokenFor(MEMBER1, 100e18);
+        _join(MEMBER1_ID, 100e18, 0);
+        _exit(MEMBER1_ID);
+        require(!executor.isJoined(address(token), ACTION_ID, MEMBER1_ID), "exited");
+
+        _establishProvider(GROUP_ID, PROVIDER_ID);
+        _fundJoinTokenFor(PROVIDER, 100e18);
+        _grantQuota(PROVIDER_ID, MEMBER2_ID, 100e18);
+        _join(MEMBER2_ID, 100e18, PROVIDER_ID);
+        require(executor.isJoined(address(token), ACTION_ID, MEMBER2_ID), "provider-funded participation");
+        require(!executor.isJoined(address(token), ACTION_ID, PROVIDER_ID), "provider itself is not joined");
+    }
+
     function testGroupActionSnapshotTracksFirstJoinAndLastExit() external {
         _openJoinPhase();
         _fundJoinTokenFor(MEMBER1, 100e18);
