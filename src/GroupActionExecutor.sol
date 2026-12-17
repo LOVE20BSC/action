@@ -455,7 +455,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         address tokenAddress,
         uint256 actionId,
         uint256 memberId
-    ) external view returns (bool) {
+    ) external view returns (bool joined) {
         uint256 round = _joinRound();
         if (round == 0) {
             return false;
