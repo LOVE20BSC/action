@@ -38,4 +38,4 @@
 
 本仓内置行动按加入轮聚合质押时，须显式把加入轮换算为阶段（正加入轮 `r` 对应阶段 `r + 1`）后再读取管理合约历史。其他执行器按自身阶段映射转换。加入轮 0 表示正式加入轮尚未开始，查询阶段 1 可读取此时已锁定的激活质押。
 
-[管理接口](../../src/interfaces/IGroupManager.sol) · [执行器回调](../../src/interfaces/IGroupManagerExecutor.sol) · [首次归属](04-group-member-relation.md) · [规格目录](README.md)
+[管理接口](../../src/interfaces/IGroupManager.sol) · [执行器回调](../../src/interfaces/IGroupManagerExecutor.sol) · [链群成员关系](04-group-member-relation.md) · [规格目录](README.md)

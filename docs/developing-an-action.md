@@ -27,9 +27,11 @@
 1. 提案创建时，Core 将这个合约登记为提案执行器。
 2. 提案达到 Core 的激励条件后，执行器取得该提案的激励，并确定激励如何处理。
 
-最小执行器可以把提案激励保留在合约中，也可以按规则转给一个固定地址或其他合约。只要没有行动者参与，执行器仍然需要明确激励的接收者、结算时机、失败行为和防止重复处理的方式。
+最小执行器可以把提案激励保留在合约中，也可以按规则转给一个固定地址或其他合约。即使没有行动者参与，执行器仍然需要明确激励的接收者、结算时机、失败行为和防止重复处理的方式。
 
-Core 提供 `Callback` 和 `NoCallback` 两种提案执行模式。使用 `Callback` 时，执行器应实现 [IProposalExecutor](https://github.com/LOVE20BSC/core/blob/main/src/interfaces/IProposalExecutor.sol) 中的三个回调 `onProposalCreated`、`onProposalSubmitted` 和 `onProposalVoted`，并核对调用方。三个回调都可以只返回成功而不改变业务状态。需要初始化时，可以在创建回调和推举回调中保存配置或建立状态，在投票回调中响应投票数据。回调失败会使对应的 Core 操作回滚。
+创建提案使用 Core Submit 的 [`submitNewProposal`](https://github.com/LOVE20BSC/core/blob/main/src/interfaces/ISubmit.sol)，将执行器地址写入提案。提案达标且治理轮结束后，由执行器调用 Core Mint 的 [`mintProposalReward`](https://github.com/LOVE20BSC/core/blob/main/src/interfaces/IMint.sol)，指定非零接收地址。执行器应提供触发该调用的入口，并规定谁可以调用以及何时调用。
+
+Core 提供 `Callback` 和 `NoCallback` 两种提案执行模式。使用 `Callback` 时，执行器应实现 [IProposalExecutor](https://github.com/LOVE20BSC/core/blob/main/src/interfaces/IProposalExecutor.sol) 中的三个回调 `onProposalCreated`、`onProposalSubmitted` 和 `onProposalVoted`，并核对调用方。三个回调都没有返回值，可以不改变业务状态并正常结束。需要初始化时，可以在创建回调和推举回调中保存配置或建立状态，在投票回调中响应投票数据。回调失败会使对应的 Core 操作回滚。`NoCallback` 模式下，Core 不调用这三个回调。
 
 最小执行器不必继承本仓的 `ExecutorBase`，也不必实现 Action 的参与接口。只有当它要复用本仓规定的行为时，才选择相应的接口或基类。
 
@@ -87,11 +89,11 @@ Core 提供 `Callback` 和 `NoCallback` 两种提案执行模式。使用 `Callb
 
 角色增加并不自动意味着要增加独立合约。可以先在一个执行器中记录角色和分配，但需要注意权限、预算和结算顺序是否仍然清晰。如果同一数据被多个角色使用，应分别说明数据的记录者和分配者。
 
-如果新行动需要链群这一组织边界，可以复用 [GroupManager](specs/03-group-manager.md) 管理链群在社区和行动中的激活状态与质押。如果还要在链群内记录成员之间、供多个行动沿用的首次上游关系，可以复用 [GroupMemberRelation](specs/04-group-member-relation.md)。两者解决的问题不同，可以分别采用，也可以组合使用。
+如果新行动需要链群这一组织边界，可以复用 [GroupManager](specs/03-group-manager.md) 管理链群在社区和行动中的激活状态与质押。如果还需要链群成员关系，即记录成员在该链群中的固定上游，并供多个行动沿用，可以复用 [GroupMemberRelation](specs/04-group-member-relation.md)。两者可以分别采用，也可以组合使用。
 
-采用链群管理能力后，执行器须按 `IGroupManagerExecutor` 提供质押要求及激活、停用回调。只有 GroupManager 登记为该链群当前激活执行器的合约，才能为该链群建立首次成员关系。同一身份在自己的链群中是根，没有上游；它在其他链群中可以作为普通成员建立上游关系。
+采用链群管理能力后，执行器须实现 [`IGroupManagerExecutor`](../src/interfaces/IGroupManagerExecutor.sol)，供管理合约确认行动已创建、查询质押要求及调用激活、停用回调。只有 GroupManager 登记为该链群在指定社区、指定行动中的当前激活执行器，才能为该链群建立成员关系。同一身份在自己的链群中是根，没有上游。它在其他链群中可以作为普通成员建立成员关系。
 
-`GroupManager` 的激活、停用、说明、质押历史、事件和回调全部以协议阶段 `currentPhase()` 为时间轴，不依赖某类行动的加入轮。新执行器如果按加入轮聚合链群激活质押，必须按自身阶段映射把加入轮换算为阶段后再读取管理合约历史。本仓内置行动的正加入轮 `r` 对应阶段 `r + 1`，其他执行器按各自阶段映射转换。加入轮 0 表示正式加入轮尚未开始，查询阶段 1 可读取此时已锁定的激活质押。阶段 0 尚无行动和链群激活记录。三个历史查询对大于当前阶段的请求统一回滚 `PhaseNotStarted(phase, currentPhase)`。
+`GroupManager` 的生命周期与历史查询使用协议阶段 `currentPhase()`。新执行器如果使用自己的业务轮次，读取链群历史时应先换算为协议阶段。具体边界见[链群管理规格](specs/03-group-manager.md)。
 
 ## 第六层：拆分角色并交给治理者决定
 
