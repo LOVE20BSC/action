@@ -1,29 +1,30 @@
 # LOVE20BSC Action
 
-社群通过 Core 提案选择行动规则。提案绑定的执行器负责执行这些规则，确定成员如何参与、贡献如何计算，以及每位成员可以铸造多少代币。
+社群通过 Core 提案选择行动规则。行动执行器按这些规则记录成员参与情况、计算贡献并分配激励。
 
-本仓提供 LP 行动、链群行动和链群服务三个执行器，以及管理链群激活和成员归属的两个共享合约。
+本仓内置 LP 行动、链群行动和链群服务三种执行器。开发新行动时，还可以复用链群管理和成员归属合约。
 
 ## 从你要做的事开始
 
 | 目标 | 阅读入口 |
 | --- | --- |
-| 参与或治理行动 | [行动总览与参与规则](https://github.com/LOVE20BSC/docs/blob/main/extensions/action/index.md) · [协议术语](https://github.com/LOVE20BSC/docs/blob/main/GLOSSARY.md) |
-| 设计新的行动或激励分配方式 | [从最小执行器开始](docs/developing-an-action.md) |
-| 独立实现或复核合约 | [行动模型](docs/specs/00-action-model.md) · [合约与规格索引](docs/specs/README.md) · [接口](src/interfaces/) |
-| 部署和核对合约 | [部署手册](script/deploy/README.md) |
+| 参与或治理行动 | [行动总览与参与规则](https://github.com/LOVE20BSC/docs/blob/main/extensions/action/index.md) · [术语表](https://github.com/LOVE20BSC/docs/blob/main/GLOSSARY.md) |
+| 设计新的行动或激励分配方式 | [如何开发一种新行动](docs/developing-an-action.md) |
+| 查找行动规则和合约职责 | [行动模型](docs/specs/00-action-model.md) · [开发规格索引](docs/specs/README.md) |
+| 核对合约实现 | [源码](src/) · [接口](src/interfaces/) · [测试](test/) · [集成测试](test/integration/) |
+| 部署和核对合约 | [部署手册](script/deploy/README.md) · [网络配置](script/network/) |
 
 ## 本地构建与测试
 
-使用 Foundry 1.8.1 和 Solidity 0.8.37。克隆仓库后在仓库根目录运行以下命令。
+本仓使用 Foundry 1.8.1，[编译配置](foundry.toml)指定 Solidity 0.8.37。用 Git 克隆仓库后，在仓库根目录运行以下命令。
 
 ```sh
 git submodule update --init --recursive
 forge build --force --deny warnings
 forge build --sizes
-forge test
+forge test --summary
 ```
 
-Core 接口以本仓固定的 `lib/core` 版本为准。`libs` 和 OpenZeppelin 通过其嵌套子模块引入。更新依赖时同步核对 [foundry.lock](foundry.lock) 和 [remappings.txt](remappings.txt)，并运行完整测试。
+Core 接口以本仓固定的 `lib/core` 版本为准。`libs` 和 OpenZeppelin Contracts 通过 Core 的子模块引入。直接依赖版本见 [foundry.lock](foundry.lock)，导入路径见 [remappings.txt](remappings.txt)。
 
-[集成测试](test/integration/) · [合约开发规范](https://github.com/LOVE20BSC/matt-gov/blob/main/docs/dev-standards.md) · [跨仓验收](https://github.com/LOVE20BSC/matt-gov/blob/main/docs/acceptance.md)
+[持续集成流程](.github/workflows/ci.yml)还包含静态检查、部署脚本测试和事件校验。
