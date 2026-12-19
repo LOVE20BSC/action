@@ -35,4 +35,4 @@ LP 行动提案      ───→  LpExecutor             ───→  LP 行�
 
 规格中的金额以对应代币的最小单位计。比例和乘数用 `P = 10^18` 缩放，`P` 代表 100% 或 1 倍。`floor` 表示向下取整，取整顺序影响实际分配结果。
 
-[规格目录](README.md) · [Core 提案](https://github.com/LOVE20BSC/core/blob/main/docs/specs/05-submit.md) · [Core 铸造](https://github.com/LOVE20BSC/core/blob/main/docs/specs/07-mint.md)
+[规格目录](README.md) · [Core 提案](https://love20bsc.github.io/core/specs/05-submit.html) · [Core 铸造](https://love20bsc.github.io/core/specs/07-mint.html)

@@ -8,11 +8,11 @@
 
 | 目标 | 阅读入口 |
 | --- | --- |
-| 参与或治理行动 | [行动总览与参与规则](https://github.com/LOVE20BSC/docs/blob/main/extensions/action/index.md) · [术语表](https://github.com/LOVE20BSC/docs/blob/main/GLOSSARY.md) |
-| 设计新的行动或激励分配方式 | [如何开发一种新行动](docs/developing-an-action.md) |
-| 查找行动规则和合约职责 | [行动模型](docs/specs/00-action-model.md) · [开发规格索引](docs/specs/README.md) |
+| 参与或治理行动 | [行动总览与参与规则](https://love20bsc.github.io/docs/extensions/action/) · [术语表](https://love20bsc.github.io/docs/GLOSSARY.html) |
+| 设计新的行动或激励分配方式 | [如何开发一种新行动](https://love20bsc.github.io/action/developing-an-action.html) |
+| 查找行动规则和合约职责 | [行动模型](https://love20bsc.github.io/action/specs/00-action-model.html) · [开发规格索引](docs/specs/README.md) |
 | 核对合约实现 | [源码](src/) · [接口](src/interfaces/) · [测试](test/) · [集成测试](test/integration/) |
-| 部署和核对合约 | [部署手册](script/deploy/README.md) · [网络配置](script/network/) |
+| 部署和核对合约 | [部署手册](https://love20bsc.github.io/action/deploy/) · [网络配置](script/network/) |
 
 ## 本地构建与测试
 

@@ -120,4 +120,4 @@ Core 提供 `Callback` 和 `NoCallback` 两种提案执行模式。使用 `Callb
 4. 检查转账、外部调用和权限失败是否整体回滚，或是否按规格记录失败后继续执行。
 5. 只有复用本仓能力时，才阅读相应的 [Action 合约规格](specs/README.md)，并把采用的接口、回调、轮次、阶段和共享状态写入新执行器规格。
 
-[行动模型](specs/00-action-model.md) · [Action 合约规格](specs/README.md) · [Core 提案规则](https://github.com/LOVE20BSC/core/blob/main/docs/specs/05-submit.md)
+[行动模型](specs/00-action-model.md) · [Action 合约规格](specs/README.md) · [Core 提案规则](https://love20bsc.github.io/core/specs/05-submit.html)

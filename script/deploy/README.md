@@ -33,7 +33,7 @@ Executor 的可信地址根来自 Core 的 `Mint` 与 `Stake`。`LpExecutor` 和
 - 复核已提交的 canonical 整栈时，保留提交的 Core/Action 地址对，不执行下面的 Dex/Core 重新部署，也不运行 Action 一键部署去生成另一套地址。`21_check.sh` 按本地产物比对链上 runtime，因此校验前提是 Action 源码、Core/链接依赖与构建配置都对应同一次部署。实际源码以 Anvil 导出的部署 JSON `provenance.repos` 为准，可用 `jq '.provenance.repos'` 读取后检出匹配版本。链上字节码摘要可从本地启动 Anvil 链后运行 `make verify` 重新取得，报告写入本地忽略的 `$EXPORT_DIR/VERIFIED.md`。详见 [Anvil 固定兄弟仓库](https://github.com/LOVE20BSC/anvil/blob/main/README.md#pinned-siblings-opt-in-make-bootstrap-pinned1)。
 - 逐仓独立部署时，每个网络（包括本地的 `anvil31337_dev`）都从同一 RPC 上的 Dex → Core → Action 顺序开始，并复制本次 Core 实际写出的地址簿。
 
-仅在逐仓独立部署时，按依赖顺序运行被依赖方。执行 Core 前，按 [Core 部署指南的“配置 DEX 地址”步骤](https://github.com/LOVE20BSC/core/blob/main/script/deploy/README.md#3-配置-dex-地址)把本次 Dex 部署写出的 `addresses.uniswapv2.params` 复制到 Core 的同名网络目录，不复用其他部署或快照中的 Dex 地址：
+仅在逐仓独立部署时，按依赖顺序运行被依赖方。执行 Core 前，按 [Core 部署指南的“配置 DEX 地址”步骤](https://love20bsc.github.io/core/deploy/#3-配置-dex-地址)把本次 Dex 部署写出的 `addresses.uniswapv2.params` 复制到 Core 的同名网络目录，不复用其他部署或快照中的 Dex 地址：
 
 ```bash
 # 1) dex（core 的依赖）：WETH / Factory / Router
@@ -256,4 +256,4 @@ forge test
 
 独立 Action 一键部署会主动修改受 Git 跟踪的 `addresses.action.params`，因此不能把部署后工作区仍显示 clean 当作成功判据。应检查并保留这次部署写出的 5 个 Action 合约与 6 个链接库地址，确保它们与同一次 Core 和广播产物对应；若只做临时本地验证、需要恢复 canonical 文件，应在保存部署证据后显式选择恢复方式。除预期的地址文件和被 `.gitignore` 忽略的构建/广播产物外，不应再出现其他工作区变化。
 
-公开参数和地址会随仓库发布到 GitHub Pages。`network.params` 的 `RPC_URL` 只填公开节点；验证 API Key、密码和带凭据的私有 RPC 统一写入已忽略的 `.account`，其中 `RPC_URL` 可覆盖公开节点。部署步骤必需 `.account`；只读校验在它存在时读取；验证步骤仅在实际提交验证时要求其中的 `ETHERSCAN_API_KEY`，不接受环境变量补位。
+[网络参数和合约地址](../network/)按仓库原路径发布到 GitHub Pages。`network.params` 的 `RPC_URL` 只填公开节点；验证 API Key、密码和带凭据的私有 RPC 统一写入已忽略的 `.account`，其中 `RPC_URL` 可覆盖公开节点。部署步骤必需 `.account`；只读校验在它存在时读取；验证步骤仅在实际提交验证时要求其中的 `ETHERSCAN_API_KEY`，不接受环境变量补位。

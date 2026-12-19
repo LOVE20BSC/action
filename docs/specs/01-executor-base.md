@@ -6,7 +6,7 @@
 
 ## 提案回调
 
-三个内置执行器使用 Core 的 `Callback` 模式。创建提案时绑定有合约代码的执行器地址，后续推举和投票沿用该地址。回调失败时，对应的 Core 操作整体回滚。提案通用规则见 [Core Submit](https://github.com/LOVE20BSC/core/blob/main/docs/specs/05-submit.md) 和 [Core Vote](https://github.com/LOVE20BSC/core/blob/main/docs/specs/06-vote.md)。
+三个内置执行器使用 Core 的 `Callback` 模式。创建提案时绑定有合约代码的执行器地址，后续推举和投票沿用该地址。回调失败时，对应的 Core 操作整体回滚。提案通用规则见 [Core Submit](https://love20bsc.github.io/core/specs/05-submit.html) 和 [Core Vote](https://love20bsc.github.io/core/specs/06-vote.html)。
 
 | 回调 | 唯一调用方 | 执行器行为 |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ Core Mint 按社区、提案和轮次记录整笔提案激励。执行器按成�
 2. 首笔有效结算时，绑定的执行器调用 Core Mint 将整笔提案激励铸造给自身。后续结算沿用已铸金额。预览使用尚未铸造的理论金额，实际分配以 Core 确认的铸造额为准。
 3. 执行器按模块规则记录本次结算，向对应身份的当前持有人转出可铸金额，并执行适用的销毁。任一步失败，本次交易中的提案铸造、记录、转账和销毁全部回滚。
 
-未达门槛的提案可按 [Core Mint 规则](https://github.com/LOVE20BSC/core/blob/main/docs/specs/07-mint.md)取消未用预留。已取消的提案没有可铸额度。达标但没有有效结算的提案保持未铸造。成员及角色转账与销毁之和不得超过该轮实际铸造的提案激励。
+未达门槛的提案可按 [Core Mint 规则](https://love20bsc.github.io/core/specs/07-mint.html)取消未用预留。已取消的提案没有可铸额度。达标但没有有效结算的提案保持未铸造。成员及角色转账与销毁之和不得超过该轮实际铸造的提案激励。
 
 ## 各行动的结算单位
 
