@@ -3,6 +3,7 @@ pragma solidity =0.8.37;
 
 import {GroupActionExecutor} from "../src/GroupActionExecutor.sol";
 import {GroupManager} from "../src/GroupManager.sol";
+import {JoinInfo} from "../src/interfaces/IGroupActionJoin.sol";
 import {MockGroupActionToken} from "./mocks/GroupActionExecutorMocks.sol";
 import {MockGroupActionPhase} from "./mocks/GroupActionMocks.sol";
 import {GroupActionExecutorTestBase, GroupActionExecutorVm} from "./GroupActionExecutorTestBase.sol";
@@ -17,6 +18,7 @@ contract GroupActionHandler {
     uint256 internal constant PROVIDER_ID = 4;
     uint256 internal constant PHASE_BLOCKS = 1000;
     uint256 internal constant ACTIVATION_STAKE = 100e18;
+    uint256 internal constant MIN_JOIN_AMOUNT = 1e18;
 
     address public executor;
     address public token;
@@ -92,8 +94,8 @@ contract GroupActionHandler {
     }
 
     function joinWithProvider(uint256 seed) external {
-        if (quotaModel == 0) return;
-        uint256 amount = (seed % quotaModel) + 1;
+        if (quotaModel < MIN_JOIN_AMOUNT) return;
+        uint256 amount = (seed % (quotaModel - MIN_JOIN_AMOUNT + 1)) + MIN_JOIN_AMOUNT;
         vm.prank(member2);
         try
             GroupActionExecutor(executor).join(
@@ -107,7 +109,7 @@ contract GroupActionHandler {
     }
 
     function grantQuota(uint256 seed) external {
-        uint256 amount = (seed % 1e22) + 1;
+        uint256 amount = (seed % (1e22 - MIN_JOIN_AMOUNT + 1)) + MIN_JOIN_AMOUNT;
         uint256[] memory memberIds = new uint256[](1);
         memberIds[0] = MEMBER2_ID;
         uint256[] memory amounts = new uint256[](1);
@@ -141,6 +143,10 @@ contract GroupActionHandler {
         uint256 balance = ownModel[memberId];
         if (balance == 0) return;
         uint256 amount = (seed % balance) + 1;
+        uint256 remaining = balance - amount;
+        if (remaining != 0 && remaining < MIN_JOIN_AMOUNT) {
+            amount = balance;
+        }
         address actor = memberId == 1 ? member1 : member2;
         vm.prank(actor);
         GroupActionExecutor(executor).withdraw(token, ACTION_ID, memberId, amount);
@@ -165,6 +171,10 @@ contract GroupActionHandler {
     function withdrawProviderQuota(uint256 seed) external {
         if (quotaModel == 0) return;
         uint256 amount = (seed % quotaModel) + 1;
+        uint256 quotaAfter = grantModel - amount;
+        if (quotaAfter != 0 && quotaAfter < MIN_JOIN_AMOUNT) {
+            amount = quotaModel;
+        }
         vm.prank(provider);
         GroupActionExecutor(executor).withdrawProviderQuota(token, ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, amount);
         quotaModel -= amount;
@@ -204,6 +214,7 @@ contract GroupActionInvariantTest is GroupActionExecutorTestBase {
     function testHandlerCoverage() external {
         handler.joinOwn(0);
         handler.joinOwn(1);
+        handler.joinOwn(256);
         handler.grantQuota(0);
         handler.removeQuota();
         handler.grantQuota(0);
@@ -275,6 +286,31 @@ contract GroupActionInvariantTest is GroupActionExecutorTestBase {
             require(total == 1 && memberIds[0] == MEMBER2_ID, "grant listed");
             require(quotaAmounts[0] == grant, "grant matches model");
             require(usedAmounts[0] == handler.providerModel(MEMBER2_ID), "used matches model");
+        }
+    }
+
+    function invariant_EachFundingBucketMeetsMinimum() public view {
+        uint256 minimum = executor.minJoinAmount(address(token), ACTION_ID);
+
+        for (uint256 memberId = MEMBER1_ID; memberId <= MEMBER2_ID; memberId++) {
+            JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, memberId);
+            require(info.ownAmount == 0 || info.ownAmount >= minimum, "own bucket below minimum");
+            require(
+                info.ownAmount + info.providerAmount == 0 || info.ownAmount + info.providerAmount >= minimum,
+                "member participation below minimum"
+            );
+
+            (, uint256[] memory providerAmounts, ) =
+                executor.providerAmountsByMemberId(address(token), 2, ACTION_ID, memberId, 0, 10, false);
+            for (uint256 i = 0; i < providerAmounts.length; i++) {
+                require(providerAmounts[i] == 0 || providerAmounts[i] >= minimum, "provider bucket below minimum");
+            }
+        }
+
+        (, uint256[] memory quotaAmounts, , uint256 quotaCount) =
+            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
+        for (uint256 i = 0; i < quotaCount; i++) {
+            require(quotaAmounts[i] == 0 || quotaAmounts[i] >= minimum, "quota total below minimum");
         }
     }
 }

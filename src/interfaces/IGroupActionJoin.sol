@@ -96,6 +96,15 @@ interface IGroupActionJoinErrors {
         uint256 actual,
         uint256 minAmount
     );
+    error WithdrawBelowMinJoinAmount(
+        uint256 actual,
+        uint256 minAmount
+    );
+    error QuotaBelowMinJoinAmount(
+        uint256 memberId,
+        uint256 actual,
+        uint256 minAmount
+    );
     error WithdrawAmountExceeded(
         uint256 amount,
         uint256 joined

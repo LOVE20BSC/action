@@ -47,10 +47,10 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
         uint256 amount = info.ownAmount + info.providerAmount;
         require(info.joinedRound == 2 && amount == amount1 + amount2 && info.ownAmount == amount1 + amount2, "appends");
 
-        _withdraw(MEMBER1_ID, amount2 + 1);
+        _withdraw(MEMBER1_ID, amount2);
         info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER1_ID);
         amount = info.ownAmount + info.providerAmount;
-        require(amount == amount1 + amount2 - amount2 - 1 && info.ownAmount == amount, "partial withdraw");
+        require(amount == amount1 && info.ownAmount == amount, "partial withdraw");
         require(
             executor.joinedAmountByGroupId(address(token), 2, ACTION_ID, GROUP_ID) == amount,
             "group total tracks"

@@ -88,7 +88,7 @@ library GroupActionJoin {
             revert IGroupActionJoinErrors.AlreadyInOtherGroup(memberId, joinedGroupId, groupId);
         }
 
-        _checkJoinConstraints(self, protocol, tokenAddress, actionId, groupId, memberId, amount, joinedGroupId == 0);
+        _checkJoinConstraints(self, protocol, tokenAddress, actionId, groupId, memberId, amount, providerId);
 
         uint256 round = ActionRoundAxis.currentJoinRound(protocol.phaseAddress);
 
@@ -456,6 +456,7 @@ library GroupActionJoin {
             }
 
             uint256 quotaTotal = self.quotaAmountByGroupIdByProviderIdByMemberId[tokenAddress][actionId][groupId][providerId][memberId] + amounts[i];
+            _checkQuotaMinAmount(self, tokenAddress, actionId, memberId, quotaTotal);
             self.quotaAmountByGroupIdByProviderIdByMemberId[tokenAddress][actionId][groupId][providerId][memberId] = quotaTotal;
             _addQuotaIndex(self, tokenAddress, actionId, groupId, providerId, memberId);
             totalAmount += amounts[i];
@@ -828,21 +829,23 @@ library GroupActionJoin {
         uint256 groupId,
         uint256 memberId,
         uint256 amount,
-        bool isFirstJoin
+        uint256 providerId
     ) internal view {
         if (!IGroupManager(protocol.groupManagerAddress).isGroupActive(tokenAddress, actionId, groupId)) {
             revert IGroupManagerErrors.GroupNotActive(groupId);
         }
 
+        uint256 sourceAmountAfter = providerId == 0
+            ? self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() + amount
+            : self.providerAmountByMemberIdByProviderId[tokenAddress][actionId][memberId][providerId].latestValue()
+                + amount;
+        uint256 minimum = self.minJoinAmountByActionId[tokenAddress][actionId];
+        if (sourceAmountAfter < minimum) {
+            revert IGroupActionJoinErrors.BelowMinJoinAmount(sourceAmountAfter, minimum);
+        }
+
         uint256 newTotal = self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue()
             + self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() + amount;
-
-        if (isFirstJoin) {
-            uint256 minimum = self.minJoinAmountByActionId[tokenAddress][actionId];
-            if (amount < minimum) {
-                revert IGroupActionJoinErrors.BelowMinJoinAmount(amount, minimum);
-            }
-        }
 
         uint256 actionMaxJoinAmount = GroupActionManager._maxJoinAmount(self, protocol, tokenAddress, actionId);
         if (newTotal > actionMaxJoinAmount) {
@@ -953,6 +956,12 @@ library GroupActionJoin {
         uint256 amount
     ) internal returns (bool membershipCleared) {
         uint256 ownAmountAfter = ownAmount - amount;
+        if (ownAmountAfter != 0) {
+            uint256 minimum = self.minJoinAmountByActionId[tokenAddress][actionId];
+            if (ownAmountAfter < minimum) {
+                revert IGroupActionJoinErrors.WithdrawBelowMinJoinAmount(ownAmountAfter, minimum);
+            }
+        }
         self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].record(round, ownAmountAfter);
         self.joinedAmountByGroupId[tokenAddress][actionId][groupId].decrease(round, amount);
         self.joinedAmountByActionId[tokenAddress][actionId].decrease(round, amount);
@@ -1029,6 +1038,23 @@ library GroupActionJoin {
         });
     }
 
+    // forge-lint: disable-next-item(require-revert-in-loop)
+    function _checkQuotaMinAmount(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 actionId,
+        uint256 memberId,
+        uint256 quotaAmount
+    ) private view {
+        if (quotaAmount == 0) {
+            return;
+        }
+        uint256 minimum = self.minJoinAmountByActionId[tokenAddress][actionId];
+        if (quotaAmount < minimum) {
+            revert IGroupActionJoinErrors.QuotaBelowMinJoinAmount(memberId, quotaAmount, minimum);
+        }
+    }
+
     function _withdrawProviderQuota(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
@@ -1044,6 +1070,7 @@ library GroupActionJoin {
             revert IGroupActionJoinErrors.InsufficientProviderQuota(providerId, amount, available);
         }
         uint256 quotaAfter = quota - amount;
+        _checkQuotaMinAmount(self, tokenAddress, actionId, memberId, quotaAfter);
         self.quotaAmountByGroupIdByProviderIdByMemberId[tokenAddress][actionId][groupId][providerId][memberId] = quotaAfter;
         if (quotaAfter == 0) {
             _removeQuotaIndex(self, tokenAddress, actionId, groupId, providerId, memberId);

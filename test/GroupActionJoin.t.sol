@@ -581,7 +581,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         executor.join(address(token), ACTION_ID, GROUP_B_ID, MEMBER1_ID, 1e18, 0, new string[](0));
     }
 
-    function testActionMinimumAppliesAcrossGroupsOnlyOnEntry() external {
+    function testActionMinimumFollowsEachFundingSourceAcrossGroups() external {
         _openJoinPhase();
         memberNFT.setOwner(GROUP_B_ID, GROUP_OWNER);
         _activateGroupWith(GROUP_B_ID, "b");
@@ -597,6 +597,166 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _joinAt(GROUP_B_ID, PROVIDER_ID, 60e18, 0);
         _joinAt(GROUP_B_ID, MEMBER2_ID, 58e18, 0);
         require(executor.joinedAmountByGroupId(address(token), 2, ACTION_ID, GROUP_B_ID) == 119e18 + 1, "group total");
+    }
+
+    function testEachFundingSourceMustMeetMinimum() external {
+        _openJoinPhase();
+        _fundJoinTokenFor(MEMBER1, 10e18);
+        _fundJoinTokenFor(MEMBER2, 10e18);
+        _fundJoinTokenFor(PROVIDER, 10e18);
+        _establishProvider(GROUP_ID, PROVIDER_ID);
+
+        _join(MEMBER1_ID, 1e18, 0);
+        _join(MEMBER1_ID, 1, 0);
+        require(
+            executor.joinInfo(address(token), 2, ACTION_ID, MEMBER1_ID).ownAmount == 1e18 + 1,
+            "small own top-up keeps an already qualifying bucket"
+        );
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IGroupActionJoinErrors.QuotaBelowMinJoinAmount.selector, MEMBER2_ID, 1e18 - 1, 1e18
+            )
+        );
+        _grantQuota(PROVIDER_ID, MEMBER2_ID, 1e18 - 1);
+        _grantQuota(PROVIDER_ID, MEMBER2_ID, 2e18);
+
+        vm.prank(MEMBER2);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.BelowMinJoinAmount.selector, 1e18 - 1, 1e18));
+        executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 1e18 - 1, PROVIDER_ID, new string[](0));
+
+        _join(MEMBER2_ID, 1e18, PROVIDER_ID);
+        _join(MEMBER2_ID, 1, PROVIDER_ID);
+        require(
+            executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID).providerAmount == 1e18 + 1,
+            "small provider top-up keeps an already qualifying bucket"
+        );
+
+        vm.prank(MEMBER2);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.BelowMinJoinAmount.selector, 1, 1e18));
+        executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 1, 0, new string[](0));
+    }
+
+    function testWithdrawCannotLeaveOwnBelowMinimum() external {
+        _openJoinPhase();
+        _fundJoinTokenFor(MEMBER1, 3e18);
+        _join(MEMBER1_ID, 3e18, 0);
+
+        vm.prank(MEMBER1);
+        vm.expectRevert(
+            abi.encodeWithSelector(IGroupActionJoinErrors.WithdrawBelowMinJoinAmount.selector, 1e18 - 1, 1e18)
+        );
+        executor.withdraw(address(token), ACTION_ID, MEMBER1_ID, 2e18 + 1);
+        require(
+            executor.joinInfo(address(token), 2, ACTION_ID, MEMBER1_ID).ownAmount == 3e18,
+            "rejected withdrawal leaves the balance"
+        );
+
+        _withdraw(MEMBER1_ID, 2e18);
+        JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER1_ID);
+        require(info.joinedRound == 2 && info.ownAmount == 1e18, "withdrawal may leave the minimum");
+
+        _withdraw(MEMBER1_ID, 1e18);
+        info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER1_ID);
+        require(info.joinedRound == 0 && info.ownAmount == 0, "full own withdrawal still exits");
+    }
+
+    function testZeroOwnBucketAllowedWhileProviderFundsRemain() external {
+        _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
+        _fundJoinTokenFor(MEMBER2, 2e18);
+        _fundJoinTokenFor(PROVIDER, 1e18);
+        _grantQuota(PROVIDER_ID, MEMBER2_ID, 1e18);
+        _join(MEMBER2_ID, 1e18, 0);
+        _join(MEMBER2_ID, 1e18, PROVIDER_ID);
+
+        _withdraw(MEMBER2_ID, 1e18);
+        JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
+        require(
+            info.joinedRound == 2 && info.ownAmount == 0 && info.providerAmount == 1e18,
+            "provider bucket keeps membership"
+        );
+        require(executor.isJoined(address(token), ACTION_ID, MEMBER2_ID), "still joined");
+
+        vm.prank(MEMBER2);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.BelowMinJoinAmount.selector, 1, 1e18));
+        executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 1, 0, new string[](0));
+
+        _join(MEMBER2_ID, 1e18, 0);
+        info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
+        require(info.ownAmount == 1e18 && info.providerAmount == 1e18, "own bucket must re-enter at the minimum");
+    }
+
+    function testQuotaRevokeKeepsOwnBucketAndMembership() external {
+        _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
+        _fundJoinTokenFor(MEMBER2, 1e18);
+        _fundJoinTokenFor(PROVIDER, 2e18);
+        _grantQuota(PROVIDER_ID, MEMBER2_ID, 2e18);
+        _join(MEMBER2_ID, 1e18, 0);
+        _join(MEMBER2_ID, 1e18, PROVIDER_ID);
+
+        _quotaRemove(PROVIDER_ID, MEMBER2_ID);
+        JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
+        require(
+            info.joinedRound == 2 && info.ownAmount == 1e18 && info.providerAmount == 0,
+            "own floor survives quota revoke"
+        );
+        require(executor.isJoined(address(token), ACTION_ID, MEMBER2_ID), "not force exited");
+    }
+
+    function testProviderQuotaKeepsMinimumOnGrantAndUnusedWithdraw() external {
+        _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
+        _fundJoinTokenFor(PROVIDER, 5e18);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IGroupActionJoinErrors.QuotaBelowMinJoinAmount.selector, MEMBER2_ID, 1e18 - 1, 1e18
+            )
+        );
+        _grantQuota(PROVIDER_ID, MEMBER2_ID, 1e18 - 1);
+
+        _grantQuota(PROVIDER_ID, MEMBER2_ID, 1e18);
+        vm.prank(PROVIDER);
+        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(1));
+
+        vm.prank(PROVIDER);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IGroupActionJoinErrors.QuotaBelowMinJoinAmount.selector, MEMBER2_ID, 1e18 - 1, 1e18
+            )
+        );
+        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 2);
+
+        vm.prank(PROVIDER);
+        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 1);
+        vm.prank(PROVIDER);
+        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 1e18);
+        (, , , uint256 total) =
+            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
+        require(total == 0, "zero quota is allowed");
+    }
+
+    function testProviderQuotaWithdrawUsesTotalWhenUsedExists() external {
+        _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
+        _fundJoinTokenFor(PROVIDER, 3e18);
+        _grantQuota(PROVIDER_ID, MEMBER2_ID, 3e18);
+        _join(MEMBER2_ID, 2e18, PROVIDER_ID);
+
+        vm.prank(PROVIDER);
+        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 0.5e18);
+
+        (uint256[] memory memberIds, uint256[] memory quotaAmounts, uint256[] memory used, uint256 total) =
+            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
+        require(total == 1 && memberIds[0] == MEMBER2_ID, "remaining grant stays listed");
+        require(quotaAmounts[0] == 2.5e18 && used[0] == 2e18, "total quota, not unused quota, is checked");
+        require(quotaAmounts[0] - used[0] == 0.5e18, "unused remainder may be below the minimum");
+        require(
+            executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID).providerAmount == 2e18,
+            "participation stays"
+        );
     }
 
     function testWithdrawAndExitGuards() external {
