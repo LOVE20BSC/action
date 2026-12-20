@@ -24,6 +24,11 @@ library GroupServiceStorage {
         uint256 memberId;
     }
 
+    struct VotedServiceAction {
+        address serviceTokenAddress;
+        uint256 serviceActionId;
+    }
+
     struct Layout {
         // serviceTokenAddress => serviceActionId => action token address
         mapping(address => mapping(uint256 => address)) actionTokenAddressByActionId;
@@ -75,6 +80,11 @@ library GroupServiceStorage {
                 uint256 => mapping(uint256 => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256))))
             )
         ) mintedProviderRewardByMemberId;
+
+        // actionTokenAddress => round => service actions in first-positive-vote order
+        mapping(address => mapping(uint256 => VotedServiceAction[])) votedServiceActionsByActionTokenAddress;
+        // serviceTokenAddress => serviceActionId => latest indexed positive vote round
+        mapping(address => mapping(uint256 => uint256)) lastVotedRoundByActionId;
     }
 
     function sourceTokenAddressForRound(

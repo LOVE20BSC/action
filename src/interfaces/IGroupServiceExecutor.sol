@@ -18,6 +18,12 @@ struct GroupServiceCreationParams {
     uint256[] providerIncentiveRatios;
 }
 
+struct ServiceActionInfo {
+    address serviceTokenAddress;
+    uint256 serviceActionId;
+    uint256 rewardAmount;
+}
+
 interface IGroupServiceExecutorEvents {
     event ServiceActionCreated(
         address indexed tokenAddress,
@@ -149,6 +155,15 @@ interface IGroupServiceExecutor is
         address serviceTokenAddress,
         uint256 serviceActionId
     ) external view returns (address);
+
+    function votedServiceActionInfosByActionTokenAddress(
+        address requestedActionTokenAddress,
+        uint256 round,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (ServiceActionInfo[] memory infos, uint256 totalCount);
+
     function publicVerifierRatio(
         address serviceTokenAddress,
         uint256 serviceActionId

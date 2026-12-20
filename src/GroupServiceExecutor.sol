@@ -12,13 +12,15 @@ import {RewardRoundWindow} from "./RewardRoundWindow.sol";
 import {
     IGroupServiceExecutor,
     GroupServiceCreationParams,
-    MemberRewardSummary
+    MemberRewardSummary,
+    ServiceActionInfo
 } from "./interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
 import {IGroupActionExecutor} from "./interfaces/IGroupActionExecutor.sol";
 import {ILaunch} from "@core/interfaces/ILaunch.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
 import {IStake} from "@core/interfaces/IStake.sol";
+import {Pagination} from "@libs/Pagination.sol";
 
 contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
     uint256 public constant PRECISION = GroupServiceStorage.PRECISION;
@@ -61,10 +63,6 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         protocol.stakeAddress = STAKE_ADDRESS;
     }
 
-    // Load-bearing: the service rounds are the served GroupAction rounds shifted by the same phase
-    // base (vote = phase, join = phase - 1, verify = phase - 2, mint = phase - 3). The service runs
-    // no verification of its own: it settles the finished GroupAction totals and group slices
-    // at phase - 3, after the source verification window has closed.
     function currentVerifyRound() public view returns (uint256) {
         return GroupActionRoundAxis.currentVerifyRound(PHASE_ADDRESS);
     }
@@ -81,6 +79,29 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         uint256 serviceActionId
     ) external view returns (address) {
         return _layout.actionTokenAddressByActionId[serviceTokenAddress][serviceActionId];
+    }
+
+    function votedServiceActionInfosByActionTokenAddress(
+        address requestedActionTokenAddress,
+        uint256 round,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (ServiceActionInfo[] memory infos, uint256 totalCount) {
+        GroupServiceStorage.VotedServiceAction[] storage actions =
+            _layout.votedServiceActionsByActionTokenAddress[requestedActionTokenAddress][round];
+        totalCount = actions.length;
+        infos = new ServiceActionInfo[](Pagination.pageCount(totalCount, offset, limit));
+        for (uint256 i = 0; i < infos.length; ++i) {
+            GroupServiceStorage.VotedServiceAction memory action =
+                actions[Pagination.pageIndex(totalCount, offset, i, reverse)];
+            (uint256 rewardAmount,) = _proposalReward(action.serviceTokenAddress, round, action.serviceActionId);
+            infos[i] = ServiceActionInfo({
+                serviceTokenAddress: action.serviceTokenAddress,
+                serviceActionId: action.serviceActionId,
+                rewardAmount: rewardAmount
+            });
+        }
     }
 
     function publicVerifierRatio(
@@ -603,8 +624,23 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
         uint256 voteAmount,
         bytes calldata voteData
     ) external virtual override onlyVote {
-        (tokenAddress, round, proposalId, voterId, voteAmount);
+        (voterId);
         if (voteData.length != 0) revert UnexpectedVoteData();
+        if (voteAmount == 0) return;
+
+        if (round <= _layout.lastVotedRoundByActionId[tokenAddress][proposalId]) return;
+
+        address sourceTokenAddress =
+            GroupServiceStorage.sourceTokenAddressForRound(_layout, tokenAddress, round, proposalId);
+        if (sourceTokenAddress == address(0)) return;
+
+        _layout.lastVotedRoundByActionId[tokenAddress][proposalId] = round;
+        _layout.votedServiceActionsByActionTokenAddress[sourceTokenAddress][round].push(
+            GroupServiceStorage.VotedServiceAction({
+                serviceTokenAddress: tokenAddress,
+                serviceActionId: proposalId
+            })
+        );
     }
 
     function _memberDetails(

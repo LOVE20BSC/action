@@ -11,7 +11,7 @@ import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
 import {GroupActionCreationParams, IGroupActionExecutor} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {IGroupActionJoinErrors, JoinInfo} from "../../src/interfaces/IGroupActionJoin.sol";
 import {IGroupActionVerifyErrors, VerifierElectionStatus} from "../../src/interfaces/IGroupActionVerify.sol";
-import {GroupServiceCreationParams} from "../../src/interfaces/IGroupServiceExecutor.sol";
+import {GroupServiceCreationParams, ServiceActionInfo} from "../../src/interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
 import {MockProposalExecutor} from "../mocks/ProposalExecutorMocks.sol";
 import {MockUniswapV2Factory, MockUniswapV2Router} from "../mocks/UniswapV2Mocks.sol";
@@ -24,7 +24,7 @@ import {Phase} from "@core/Phase.sol";
 import {Stake} from "@core/Stake.sol";
 import {Submit} from "@core/Submit.sol";
 import {Vote} from "@core/Vote.sol";
-import {LaunchInitParams} from "@core/interfaces/ILaunch.sol";
+import {DistributorMode, LaunchInitParams} from "@core/interfaces/ILaunch.sol";
 import {IMintErrors, ProposalRewardStatus} from "@core/interfaces/IMint.sol";
 import {ExecutorMode, ProposalBody} from "@core/interfaces/ISubmit.sol";
 import {DexConfig} from "@core/interfaces/IStake.sol";
@@ -649,5 +649,59 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
             ) == 0,
             "no generated reward"
         );
+    }
+
+    function testServiceVoteIndexTracksThresholdCancellationAndNextRound() external {
+        GroupServiceExecutor service = new GroupServiceExecutor(address(_newGroupActionExecutor()));
+        vm.prank(address(mint));
+        launch.addLaunchCount(address(token), 1, 1);
+        vm.prank(member1);
+        address actionToken = launch.launchToken("ACTN", address(token), 1, member1, DistributorMode.NoCallback, "");
+        bytes memory serviceData = abi.encode(GroupServiceCreationParams(actionToken, 0, 5e17, new uint256[](0)));
+        uint256 firstId = _submitActionProposal(1, "Service A", address(service), serviceData);
+        uint256 secondId = _submitActionProposal(2, "Service B", address(service), serviceData);
+        uint256 round = phase.currentPhase();
+
+        _voteOne(1, firstId, 1, "");
+        _voteOne(2, secondId, 19, "");
+        (uint256 firstQuote,) = _proposalReward(address(token), round, firstId);
+        (uint256 secondQuote,) = _proposalReward(address(token), round, secondId);
+        (ServiceActionInfo[] memory infos, uint256 count) =
+            service.votedServiceActionInfosByActionTokenAddress(actionToken, round, 0, 10, false);
+        require(count == 2 && infos.length == 2 && firstQuote > 0, "1/20 lists both proposals");
+        require(infos[0].serviceTokenAddress == address(token), "budget belongs to the proposing community");
+        require(infos[0].serviceActionId == firstId && infos[0].rewardAmount == firstQuote, "first quote");
+        require(infos[1].serviceActionId == secondId && infos[1].rewardAmount == secondQuote, "second quote");
+
+        _voteOne(1, secondId, 1, "");
+        (firstQuote,) = _proposalReward(address(token), round, firstId);
+        (secondQuote,) = _proposalReward(address(token), round, secondId);
+        (infos, count) = service.votedServiceActionInfosByActionTokenAddress(actionToken, round, 0, 10, false);
+        require(count == 2 && infos.length == 2, "another voter keeps the same index entry");
+        require(firstQuote == 0 && infos[0].rewardAmount == 0, "1/21 keeps a zero-quote entry");
+        require(infos[1].rewardAmount == secondQuote, "second quote tracks the live split");
+
+        _advancePhase();
+        mint.cancelProposalReward(address(token), round, firstId);
+        (uint256 released, ProposalRewardStatus status) = mint.proposalRewardSettlement(address(token), round, firstId);
+        (infos, count) = service.votedServiceActionInfosByActionTokenAddress(actionToken, round, 0, 10, false);
+        require(status == ProposalRewardStatus.Cancelled && released > 0, "Core reports the released reservation");
+        require(count == 2 && infos[0].rewardAmount == 0, "cancellation keeps a zero amount");
+
+        uint256 nextRound = phase.currentPhase();
+        vm.prank(member1);
+        submit.submit(address(token), 1, firstId, "");
+        (infos, count) = service.votedServiceActionInfosByActionTokenAddress(actionToken, nextRound, 0, 10, false);
+        require(count == 0, "re-submission alone is not indexed");
+        _voteOne(1, firstId, 1, "");
+        (firstQuote,) = _proposalReward(address(token), nextRound, firstId);
+        (infos, count) = service.votedServiceActionInfosByActionTokenAddress(actionToken, nextRound, 0, 10, false);
+        require(
+            count == 1 && infos[0].serviceActionId == firstId && firstQuote > 0
+                && infos[0].rewardAmount == firstQuote,
+            "next-round vote indexed separately"
+        );
+        (infos, count) = service.votedServiceActionInfosByActionTokenAddress(actionToken, round, 0, 10, false);
+        require(count == 2 && infos[0].rewardAmount == 0 && infos[1].rewardAmount == secondQuote, "past round");
     }
 }
