@@ -7,7 +7,7 @@ import {GroupServiceTestBase} from "./GroupServiceTestBase.sol";
 
 /// @dev Boundary behaviors that do not belong to any single happy path: the
 ///      saturated ratios, the round snapshots around exit and late joins, the
-///      parent/child token pairing, empty rewards, unlocked verifiers, batch
+///      cross-community token targeting, empty rewards, unlocked verifiers, batch
 ///      rollback and the pre-mint projections.
 contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
     function testServiceHasNoJoinOrExitRegistrationSurface() external {
@@ -165,6 +165,62 @@ contract GroupServiceEdgeCasesTest is GroupServiceTestBase {
         (uint256 verifierMint,) = _settleService(VERIFIER_ID);
         require(verifierMint == 450e18, "verifier share computed off the child token");
         require(token.balanceOf(address(executor)) == 0, "executor drained");
+    }
+
+    function testSettlementServesACommunityWithoutADirectRelation() external {
+        _atPhase(CREATION_PHASE);
+        // The service token is the grandparent of the served action token.
+        _createServiceActionOn(address(token), address(grandChildToken), SERVICE_ACTION_ID, PRECISION, PRECISION / 2);
+        _atPhase(JOIN_PHASE);
+        groupAction.setHasActiveGroups(address(grandChildToken), GROUP_ID, true);
+        groupAction.setVerifierApplication(address(grandChildToken), VERIFIER_ID, CREATION_PHASE);
+        groupAction.setGroupLedger(
+            address(grandChildToken),
+            SERVICE_ROUND,
+            GROUP_ACTION_ID,
+            _ids(GROUP_ID),
+            _amounts(GROUP_REWARD),
+            VERIFIER_ID
+        );
+        groupAction.setJoinTokenAddress(address(grandChildToken), GROUP_ACTION_ID, address(grandChildToken));
+        _armServiceReward(SERVICE_REWARD);
+        _atPhase(VERIFY_PHASE);
+
+        vm.prank(GROUP_OWNER);
+        executor.setPartners(
+            address(grandChildToken), GROUP_ACTION_ID, GROUP_ID, _ids(MEMBER2_ID), _ratios(PRECISION)
+        );
+        // Deliberately make both the proposal community's owner governance share
+        // (80%) and denominator differ from the served community's (20%). The
+        // owner cap must read the served community, so the partner's part caps
+        // at 900 * 20% = 180.
+        stake.setTotalGovPower(address(token), 500e18);
+        stake.setGovPower(address(token), GROUP_ID, 400e18);
+        stake.setTotalGovPower(address(grandChildToken), 250e18);
+        stake.setGovPower(address(grandChildToken), GROUP_ID, 50e18);
+        stake.setGovPowerReadsBlocked(address(token), true);
+        _atPhase(MINT_PHASE);
+
+        uint256 paid = _claimPartner(GROUP_ACTION_ID, MEMBER2_ID);
+        require(paid == 180e18, "partner share capped by the grandchild token's votes");
+        require(token.balanceOf(MEMBER2) == 180e18, "partner paid in the service token");
+        require(mint.lastMintTokenAddress() == address(token), "service reward minted in the proposal token");
+        require(mint.lastMintRound() == SERVICE_ROUND, "service reward mint round");
+        require(mint.lastMintProposalId() == SERVICE_ACTION_ID, "service reward mint proposal");
+        require(mint.lastMintRecipient() == address(executor), "service reward mint recipient");
+
+        (uint256 ownerMint, uint256 ownerBurn) = _settleService(GROUP_ID);
+        require(ownerMint == 0, "partner consumed the owner's capped budget");
+        require(ownerBurn == 270e18, "owner overflow burned from the served community's cap");
+        require(token.burnedTotal() == 270e18, "burn executed");
+
+        (uint256 verifierMint,) = _settleService(VERIFIER_ID);
+        require(verifierMint == 450e18, "verifier share computed off the grandchild token");
+        require(token.balanceOf(address(executor)) == 0, "executor drained");
+        require(
+            token.balanceOf(MEMBER2) + token.balanceOf(VERIFIER) + token.burnedTotal() == SERVICE_REWARD,
+            "minted plus burned equals the service reward"
+        );
     }
 
     function testZeroServiceRewardRevertsWithoutMinting() external {

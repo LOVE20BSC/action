@@ -137,8 +137,9 @@ abstract contract GroupServiceTestBase {
         mint.setSubmitAddress(address(submit));
         mint.setVoteAddress(address(new MockStakeLocator(address(stake))));
 
-        launch.setParentToken(address(childToken), address(token));
-        launch.setParentToken(address(grandChildToken), address(childToken));
+        launch.setLOVE20Token(address(token), true);
+        launch.setLOVE20Token(address(childToken), true);
+        launch.setLOVE20Token(address(grandChildToken), true);
 
         // The source GroupAction actions exist in the mock's eyes; `setPartners` now refuses
         // configurations keyed to actions this executor never created.

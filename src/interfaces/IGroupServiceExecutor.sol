@@ -82,11 +82,7 @@ interface IGroupServiceExecutorErrors {
         uint256 totalRatio,
         uint256 maxTotalRatio
     );
-    error ActionTokenParentMismatch(
-        address actionTokenAddress,
-        address serviceTokenAddress,
-        address actualParentTokenAddress
-    );
+    error ActionTokenNotLOVE20Token(address actionTokenAddress);
     error InvalidCreationDataLength(
         uint256 length,
         uint256 expectedLength

@@ -575,11 +575,8 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
             revert InvalidRatioForPublicVerifier(params.publicVerifierRatio);
         }
         _checkProviderIncentiveRatios(params.providerIncentiveRatios);
-        if (params.actionTokenAddress != tokenAddress) {
-            address parentTokenAddress = ILaunch(LAUNCH_ADDRESS).parentToken(params.actionTokenAddress);
-            if (parentTokenAddress != tokenAddress) {
-                revert ActionTokenParentMismatch(params.actionTokenAddress, tokenAddress, parentTokenAddress);
-            }
+        if (!ILaunch(LAUNCH_ADDRESS).isLOVE20Token(params.actionTokenAddress)) {
+            revert ActionTokenNotLOVE20Token(params.actionTokenAddress);
         }
 
         _layout.actionTokenAddressByActionId[tokenAddress][serviceActionId] = params.actionTokenAddress;

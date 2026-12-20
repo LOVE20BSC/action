@@ -14,7 +14,7 @@
 | 推举 | Submit | 接受推举数据，保留既有行动配置和参与记录 |
 | 投票 | Vote | LP 行动和链群服务只接受空数据。链群行动可以指定一名验证者候选人 |
 
-创建数据按相应接口的创建参数结构整体 ABI 编码。LP 行动的创建数据固定为 96 字节。链群行动与链群服务包含动态数组，分别按 `GroupActionCreationParams` 和 `GroupServiceCreationParams` 解码。无法解码或不符合模块约束的配置使创建失败。
+创建数据按相应接口的创建参数结构整体 ABI 编码。[LP 行动](02-lp-executor.md)使用两个静态字段，共 64 字节。链群行动与链群服务包含动态数组，分别按 `GroupActionCreationParams` 和 `GroupServiceCreationParams` 解码。无法解码或不符合模块约束的配置使创建失败。
 
 ## 成员身份
 

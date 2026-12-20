@@ -142,7 +142,7 @@ contract GroupActionVerifierStakeHistoryTest is GroupActionExecutorTestBase {
         _assertStakeSnapshot(0, VERIFIER_STAKE + secondDeposit, VERIFIER_ID, VERIFIER_STAKE + secondDeposit);
 
         MockGroupActionToken childToken = new MockGroupActionToken();
-        launch.setParentToken(address(childToken), address(token));
+        launch.setLOVE20Token(address(childToken), true);
         uint256 childDeposit = 70e18;
         _createActionOn(address(childToken), ACTION_ID, _targetDataWith(address(lpToken), 0, PRECISION, childDeposit));
         stake.setGovPower(address(childToken), VERIFIER_ID, 100e18);

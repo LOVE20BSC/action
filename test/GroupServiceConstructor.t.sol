@@ -268,19 +268,42 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
         require(fullRatio.length == 1 && fullRatio[0] == PRECISION, "full ratio is valid");
     }
 
-    function testOnProposalCreatedAcceptsDirectParentToken() external {
+    function testOnProposalCreatedAcceptsAnyLaunchedToken() external {
         _atPhase(CREATION_PHASE);
-        // The service token is the community token's direct parent.
+        // A direct child token.
         _createServiceActionOn(address(token), address(childToken), SERVICE_ACTION_ID, 0, PRECISION - 1);
         require(
             executor.actionTokenAddress(address(token), SERVICE_ACTION_ID) == address(childToken),
             "child community token bound"
         );
 
-        _atPhase(3);
+        // The proposal community's own token.
         _createServiceActionOn(address(token), address(token), SERVICE_ACTION_ID + 1, 0, PRECISION - 1);
         require(
             executor.actionTokenAddress(address(token), SERVICE_ACTION_ID + 1) == address(token), "same token bound"
+        );
+
+        // A grandchild token, which is not a direct child of the proposal community.
+        _createServiceActionOn(address(token), address(grandChildToken), SERVICE_ACTION_ID + 2, 0, PRECISION - 1);
+        require(
+            executor.actionTokenAddress(address(token), SERVICE_ACTION_ID + 2) == address(grandChildToken),
+            "grandchild community token bound"
+        );
+
+        // A community token launched in a different branch of the Launch tree.
+        MockGroupServiceToken sibling = new MockGroupServiceToken();
+        launch.setLOVE20Token(address(sibling), true);
+        _createServiceActionOn(address(token), address(sibling), SERVICE_ACTION_ID + 3, 0, PRECISION - 1);
+        require(
+            executor.actionTokenAddress(address(token), SERVICE_ACTION_ID + 3) == address(sibling),
+            "unrelated launched community token bound"
+        );
+
+        // Service incentives can also target the proposal community's parent.
+        _createServiceActionOn(address(childToken), address(token), SERVICE_ACTION_ID + 4, 0, PRECISION - 1);
+        require(
+            executor.actionTokenAddress(address(childToken), SERVICE_ACTION_ID + 4) == address(token),
+            "parent community token bound"
         );
     }
 
@@ -319,50 +342,12 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
         );
     }
 
-    function testOnProposalCreatedRejectsNonDirectTokenRelations() external {
-        // Grandchild community token: only its direct parent may serve it.
-        _expectCreateRevert(
-            address(token),
-            _serviceTargetData(address(grandChildToken), 0, PRECISION - 1),
-            abi.encodeWithSelector(
-                IGroupServiceExecutorErrors.ActionTokenParentMismatch.selector,
-                address(grandChildToken),
-                address(token),
-                address(childToken)
-            )
-        );
-        // A child service token cannot serve its own parent community.
-        _expectCreateRevert(
-            address(grandChildToken),
-            _serviceTargetData(address(token), 0, PRECISION - 1),
-            abi.encodeWithSelector(
-                IGroupServiceExecutorErrors.ActionTokenParentMismatch.selector,
-                address(token),
-                address(grandChildToken),
-                address(0)
-            )
-        );
-        // Unrelated tokens in both directions.
+    function testOnProposalCreatedRejectsNonLOVE20Token() external {
         MockGroupServiceToken stranger = new MockGroupServiceToken();
         _expectCreateRevert(
             address(token),
             _serviceTargetData(address(stranger), 0, PRECISION - 1),
-            abi.encodeWithSelector(
-                IGroupServiceExecutorErrors.ActionTokenParentMismatch.selector,
-                address(stranger),
-                address(token),
-                address(0)
-            )
-        );
-        _expectCreateRevert(
-            address(childToken),
-            _serviceTargetData(address(stranger), 0, PRECISION - 1),
-            abi.encodeWithSelector(
-                IGroupServiceExecutorErrors.ActionTokenParentMismatch.selector,
-                address(stranger),
-                address(childToken),
-                address(0)
-            )
+            abi.encodeWithSelector(IGroupServiceExecutorErrors.ActionTokenNotLOVE20Token.selector, address(stranger))
         );
     }
 

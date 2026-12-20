@@ -53,6 +53,8 @@ contract MockGroupServiceStake {
     mapping(address => RoundHistoryUint256.History) internal _totalGovPower;
     // tokenAddress => memberId => valid gov govPowerAmount
     mapping(address => mapping(uint256 => RoundHistoryUint256.History)) internal _govPower;
+    // tokenAddress => whether governance power reads must revert
+    mapping(address => bool) internal _govPowerReadsBlocked;
 
     function setMemberNFTAddress(address memberNFTAddress_) external {
         memberNFTAddress = memberNFTAddress_;
@@ -94,7 +96,12 @@ contract MockGroupServiceStake {
         _govPower[tokenAddress][memberId].record(round, govPowerAmount);
     }
 
+    function setGovPowerReadsBlocked(address tokenAddress, bool blocked) external {
+        _govPowerReadsBlocked[tokenAddress] = blocked;
+    }
+
     function totalGovPower(address tokenAddress, uint256 round) external view returns (uint256) {
+        require(!_govPowerReadsBlocked[tokenAddress], "unexpected governance power read");
         return _totalGovPower[tokenAddress].value(round);
     }
 
@@ -103,20 +110,21 @@ contract MockGroupServiceStake {
         uint256 round,
         uint256 memberId
     ) external view returns (uint256) {
+        require(!_govPowerReadsBlocked[tokenAddress], "unexpected governance power read");
         return _govPower[tokenAddress][memberId].value(round);
     }
 }
 
-/// @notice Launch mock: only the direct-parent relation is programmable.
+/// @notice Launch mock: only LOVE20 token registration is programmable.
 contract MockGroupServiceLaunch {
-    mapping(address => address) internal _parentTokenByTokenAddress;
+    mapping(address => bool) internal _isLOVE20Token;
 
-    function setParentToken(address tokenAddress, address parentTokenAddress) external {
-        _parentTokenByTokenAddress[tokenAddress] = parentTokenAddress;
+    function setLOVE20Token(address tokenAddress, bool registered) external {
+        _isLOVE20Token[tokenAddress] = registered;
     }
 
-    function parentToken(address tokenAddress) external view returns (address) {
-        return _parentTokenByTokenAddress[tokenAddress];
+    function isLOVE20Token(address tokenAddress) external view returns (bool) {
+        return _isLOVE20Token[tokenAddress];
     }
 }
 
