@@ -22,17 +22,6 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 library GroupActionManager {
     using GroupActionStorage for GroupActionStorage.Layout;
 
-    modifier onlyGroupOwner(
-        GroupActionStorage.Layout storage self,
-        GroupActionStorage.Protocol memory protocol,
-        uint256 groupId
-    ) {
-        if (groupOwnerOrRevert(protocol, groupId) != msg.sender) {
-            revert IGroupManagerErrors.NotGroupOwner(groupId);
-        }
-        _;
-    }
-
     function groupOwnerOrRevert(
         GroupActionStorage.Protocol memory protocol,
         uint256 groupId
