@@ -8,6 +8,7 @@ import {GroupServiceMemberRewards} from "./GroupServiceMemberRewards.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
 import {ExecutorBase} from "./ExecutorBase.sol";
 import {MemberOwner} from "./MemberOwner.sol";
+import {ProposalReward} from "./ProposalReward.sol";
 import {RewardRoundWindow} from "./RewardRoundWindow.sol";
 import {
     IGroupServiceExecutor,
@@ -670,6 +671,32 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
 
     function _mintRound() internal view override returns (uint256) {
         return GroupActionRoundAxis.mintRound(PHASE_ADDRESS);
+    }
+
+    function cancelProposalReward(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId
+    ) external override {
+        _checkMintWindow(
+            tokenAddress,
+            round,
+            actionId,
+            _layout.createdRoundByActionId[tokenAddress][actionId]
+        );
+        address sourceTokenAddress = GroupServiceStorage.sourceTokenAddressForRound(
+            _layout,
+            tokenAddress,
+            round,
+            actionId
+        );
+        if (
+            IGroupActionExecutor(GROUP_ACTION_EXECUTOR_ADDRESS)
+                .totalGeneratedActionReward(sourceTokenAddress, round) != 0
+        ) {
+            revert ProposalRewardStillClaimable(tokenAddress, round, actionId);
+        }
+        ProposalReward.cancel(MINT_ADDRESS, tokenAddress, round, actionId);
     }
 
     function _checkSourceRewardBatchLength(

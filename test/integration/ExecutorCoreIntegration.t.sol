@@ -297,6 +297,19 @@ abstract contract ExecutorCoreIntegrationFixture {
 }
 
 contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
+    struct CancellationLedgerSnapshot {
+        uint256 serviceReserved;
+        uint256 sourceReserved;
+        uint256 serviceCancelled;
+        uint256 sourceCancelled;
+    }
+
+    struct RepeatCancellationSnapshot {
+        uint256 reservedAvailable;
+        uint256 totalReserved;
+        uint256 totalCancelled;
+    }
+
     function setUp() public {
         _setUpProtocol(5e16, 5e16);
     }
@@ -602,6 +615,26 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
             servicePending > 0 && servicePaid == 0 && serviceState == MemberRewardStatus.Pending,
             "GroupService sees verified source before Mint settlement"
         );
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.ProposalRewardStillClaimable.selector,
+                address(token),
+                round,
+                sourceActionId
+            )
+        );
+        vm.prank(address(0xBEEF));
+        group.cancelProposalReward(address(token), round, sourceActionId);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.ProposalRewardStillClaimable.selector,
+                address(token),
+                round,
+                serviceActionId
+            )
+        );
+        vm.prank(address(0xBEEF));
+        service.cancelProposalReward(address(token), round, serviceActionId);
 
         vm.prank(member1);
         require(
@@ -621,6 +654,229 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         (, sourceStatus) =
             mint.proposalRewardSettlement(address(token), round, sourceActionId);
         require(sourceStatus == ProposalRewardStatus.Minted, "first source claim mints");
+    }
+
+    function testGroupActionCancellationWaitsForItsMintWindow() external {
+        GroupActionExecutor group = _newGroupActionExecutor();
+        uint256 round = phase.currentPhase();
+        uint256 actionId = _submitActionProposal(
+            1,
+            "Cancellable group action",
+            address(group),
+            abi.encode(_groupActionParams(address(token)))
+        );
+        _voteOne(1, actionId, 100, "");
+
+        _advancePhase();
+        _advancePhase();
+        uint256 expectedShare = _unsettledShare(address(token), round, actionId);
+        vm.expectRevert(
+            abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, 1, 0)
+        );
+        group.cancelProposalReward(address(token), round, actionId);
+
+        _advancePhase();
+        vm.prank(address(0xBEEF));
+        group.cancelProposalReward(address(token), round, actionId);
+        _requireCancelledShare(address(token), round, actionId, expectedShare);
+        require(mint.totalRewardCancelled(address(token)) == expectedShare, "Core released the group share");
+
+        RepeatCancellationSnapshot memory snapshot =
+            _captureRepeatCancellationSnapshot(address(token));
+        vm.prank(address(0xCAFE));
+        group.cancelProposalReward(address(token), round, actionId);
+        _requireCancelledShare(address(token), round, actionId, expectedShare);
+        _assertRepeatCancellationUnchanged(address(token), snapshot);
+    }
+
+    function testGroupServiceCancellationWaitsForSourceVerificationWindow() external {
+        GroupActionExecutor group = _newGroupActionExecutor();
+        GroupServiceExecutor service = new GroupServiceExecutor(address(group));
+        uint256 round = phase.currentPhase();
+        uint256 sourceActionId = _submitActionProposal(
+            1,
+            "Empty source action",
+            address(group),
+            abi.encode(_groupActionParams(address(token)))
+        );
+        uint256 serviceActionId = _submitActionProposal(
+            2,
+            "Cancellable service action",
+            address(service),
+            abi.encode(GroupServiceCreationParams(address(token), 0, 5e17, new uint256[](0)))
+        );
+        _voteOne(1, sourceActionId, 100, "");
+        _voteOne(2, serviceActionId, 100, "");
+
+        _advancePhase();
+        _advancePhase();
+        uint256 serviceShare = _unsettledShare(address(token), round, serviceActionId);
+        vm.expectRevert(
+            abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, 1, 0)
+        );
+        service.cancelProposalReward(address(token), round, serviceActionId);
+
+        _advancePhase();
+        require(
+            IGroupActionExecutor(address(group)).totalGeneratedActionReward(address(token), round) == 0,
+            "source verification window closed without a generated reward"
+        );
+        vm.prank(address(0xBEEF));
+        service.cancelProposalReward(address(token), round, serviceActionId);
+        _requireCancelledShare(address(token), round, serviceActionId, serviceShare);
+        _requireProposalStatus(
+            address(token), round, sourceActionId, ProposalRewardStatus.Unsettled
+        );
+
+        RepeatCancellationSnapshot memory snapshot =
+            _captureRepeatCancellationSnapshot(address(token));
+        vm.prank(address(0xCAFE));
+        service.cancelProposalReward(address(token), round, serviceActionId);
+        _requireCancelledShare(address(token), round, serviceActionId, serviceShare);
+        _assertRepeatCancellationUnchanged(address(token), snapshot);
+    }
+
+    function testGroupServiceCancellationKeepsServiceShareWhenOnlySourceCommunityHasReward() external {
+        GroupActionExecutor group = _newGroupActionExecutor();
+        GroupServiceExecutor service = new GroupServiceExecutor(address(group));
+        address sourceToken = address(token);
+        address serviceToken = _launchCommunityForStaking();
+        uint256 round = phase.currentPhase();
+
+        uint256 sourceActionId = _submitActionProposalOn(
+            sourceToken,
+            1,
+            "Source reward",
+            address(group),
+            abi.encode(_groupActionParams(sourceToken))
+        );
+        uint256 serviceActionId = _submitActionProposalOn(
+            serviceToken,
+            2,
+            "Cross community service",
+            address(service),
+            abi.encode(GroupServiceCreationParams(sourceToken, 0, 5e17, new uint256[](0)))
+        );
+
+        vm.prank(member2);
+        group.joinVerifierCandidate(sourceToken, sourceActionId, 2, "source verifier");
+        _voteOneOn(sourceToken, 1, sourceActionId, 100, abi.encode(uint256(2)));
+        _voteOneOn(serviceToken, 2, serviceActionId, 100, "");
+
+        _advancePhase();
+        _activateAndJoin(group, sourceToken, sourceActionId);
+        _advancePhase();
+        _submitScore(group, sourceToken, sourceActionId, 2, 1, 100);
+        _advancePhase();
+
+        require(
+            group.totalGeneratedActionReward(sourceToken, round) > 0,
+            "source community registered a positive reward"
+        );
+        require(
+            group.totalGeneratedActionReward(serviceToken, round) == 0,
+            "service proposal community has no generated reward"
+        );
+        uint256 serviceShare = _unsettledShare(serviceToken, round, serviceActionId);
+
+        vm.prank(address(0xBEEF));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.ProposalRewardStillClaimable.selector,
+                serviceToken,
+                round,
+                serviceActionId
+            )
+        );
+        service.cancelProposalReward(serviceToken, round, serviceActionId);
+
+        _requireUnsettledShare(serviceToken, round, serviceActionId, serviceShare);
+        require(mint.totalRewardCancelled(serviceToken) == 0, "rejected cancellation releases nothing");
+        _requirePendingMemberReward(
+            service, serviceToken, round, serviceActionId, 1
+        );
+        vm.prank(member1);
+        require(
+            service.mintMemberReward(serviceToken, round, serviceActionId, 1) > 0,
+            "service reward remains settleable"
+        );
+        _requireProposalStatus(
+            serviceToken, round, serviceActionId, ProposalRewardStatus.Minted
+        );
+    }
+
+    function testGroupServiceCancellationReleasesOnlyProposalShareWhenOnlyProposalCommunityHasReward()
+        external
+    {
+        GroupActionExecutor group = _newGroupActionExecutor();
+        GroupServiceExecutor service = new GroupServiceExecutor(address(group));
+        address sourceToken = address(token);
+        address serviceToken = _launchCommunityForStaking();
+        uint256 round = phase.currentPhase();
+
+        uint256 localActionId = _submitActionProposalOn(
+            serviceToken,
+            1,
+            "Successful proposal-community action",
+            address(group),
+            abi.encode(_groupActionParams(serviceToken))
+        );
+        uint256 serviceActionId = _submitActionProposalOn(
+            serviceToken,
+            2,
+            "Cross community service",
+            address(service),
+            abi.encode(GroupServiceCreationParams(sourceToken, 0, 5e17, new uint256[](0)))
+        );
+        uint256 sourceActionId = _submitActionProposalOn(
+            sourceToken,
+            1,
+            "Unverified source action",
+            address(group),
+            abi.encode(_groupActionParams(sourceToken))
+        );
+
+        vm.prank(member2);
+        group.joinVerifierCandidate(serviceToken, localActionId, 2, "local verifier");
+        _voteOneOn(serviceToken, 1, localActionId, 100, abi.encode(uint256(2)));
+        _voteOneOn(serviceToken, 2, serviceActionId, 100, "");
+        _voteOneOn(sourceToken, 1, sourceActionId, 100, "");
+
+        _advancePhase();
+        _activateAndJoin(group, serviceToken, localActionId);
+        _advancePhase();
+        _submitScore(group, serviceToken, localActionId, 2, 1, 100);
+        _advancePhase();
+
+        require(
+            group.totalGeneratedActionReward(serviceToken, round) > 0,
+            "proposal community registered a positive reward"
+        );
+        require(
+            group.totalGeneratedActionReward(sourceToken, round) == 0,
+            "source community has no generated reward"
+        );
+        uint256 serviceShare =
+            _unsettledShare(serviceToken, round, serviceActionId);
+        uint256 localShare =
+            _unsettledShare(serviceToken, round, localActionId);
+        CancellationLedgerSnapshot memory ledgerBefore =
+            _captureCancellationLedger(serviceToken, sourceToken);
+
+        vm.prank(address(0xBEEF));
+        service.cancelProposalReward(serviceToken, round, serviceActionId);
+
+        _requireCancelledShare(serviceToken, round, serviceActionId, serviceShare);
+        _assertOnlyServiceCommunityCancelled(
+            serviceToken, sourceToken, serviceShare, ledgerBefore
+        );
+        _requireUnsettledShare(serviceToken, round, localActionId, localShare);
+
+        vm.prank(member1);
+        require(
+            group.mintMemberReward(serviceToken, round, localActionId, 1) > 0,
+            "positive proposal-community action still settles"
+        );
     }
 
     function testNoVoteLeavesProposalWithoutReward() external {
@@ -703,5 +959,246 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         );
         (infos, count) = service.votedServiceActionInfosByActionTokenAddress(actionToken, round, 0, 10, false);
         require(count == 2 && infos[0].rewardAmount == 0 && infos[1].rewardAmount == secondQuote, "past round");
+    }
+
+    function _launchCommunityForStaking() private returns (address communityToken) {
+        vm.prank(address(mint));
+        launch.addLaunchCount(address(token), 1, 1);
+        vm.prank(member1);
+        communityToken = launch.launchToken(
+            "SERV", address(token), 1, member1, DistributorMode.NoCallback, ""
+        );
+
+        LOVE20Token community = LOVE20Token(communityToken);
+        vm.startPrank(member1);
+        community.transfer(member2, 1000);
+        community.approve(address(stake), type(uint256).max);
+        stake.stakeLiquidity(
+            communityToken, 500, 500, PROMISED_WAITING_PHASES, 1, type(uint256).max
+        );
+        vm.stopPrank();
+
+        vm.startPrank(member2);
+        community.approve(address(stake), type(uint256).max);
+        stake.stakeLiquidity(
+            communityToken, 500, 500, PROMISED_WAITING_PHASES, 2, type(uint256).max
+        );
+        vm.stopPrank();
+    }
+
+    function _groupActionParams(address joinTokenAddress)
+        private
+        pure
+        returns (GroupActionCreationParams memory)
+    {
+        return GroupActionCreationParams({
+            joinTokenAddress: joinTokenAddress,
+            activationStakeAmount: 0,
+            minJoinAmount: 1,
+            maxJoinAmountRatio: 1e18,
+            verifierStakeAmount: 0,
+            verifierPunishmentRatio: 9e17,
+            providerTraceDepth: 2,
+            verificationKeys: new string[](0),
+            verificationDescriptions: new string[](0)
+        });
+    }
+
+    function _submitActionProposalOn(
+        address communityToken,
+        uint256 memberId,
+        string memory title,
+        address proposalExecutor,
+        bytes memory creationData
+    ) private returns (uint256 proposalId) {
+        address proposer = memberNFT.ownerOf(memberId);
+        vm.prank(proposer);
+        proposalId = submit.submitNewProposal(
+            communityToken,
+            memberId,
+            ProposalBody({
+                title: title,
+                details: "details",
+                executor: proposalExecutor,
+                executorMode: ExecutorMode.Callback,
+                creationData: creationData
+            }),
+            ""
+        );
+    }
+
+    function _voteOneOn(
+        address communityToken,
+        uint256 memberId,
+        uint256 proposalId,
+        uint256 votes,
+        bytes memory proposalVoteData
+    ) private {
+        uint256[] memory proposalIds = new uint256[](1);
+        proposalIds[0] = proposalId;
+        uint256[] memory amounts = new uint256[](1);
+        amounts[0] = votes;
+        bytes[] memory voteData = new bytes[](1);
+        voteData[0] = proposalVoteData;
+        vm.prank(memberNFT.ownerOf(memberId));
+        vote.vote(communityToken, memberId, proposalIds, amounts, voteData);
+    }
+
+    function _activateAndJoin(
+        GroupActionExecutor group,
+        address communityToken,
+        uint256 actionId
+    ) private {
+        LOVE20Token community = LOVE20Token(communityToken);
+        vm.startPrank(member1);
+        community.approve(address(group), type(uint256).max);
+        community.approve(address(groupManager), type(uint256).max);
+        groupManager.activateGroup(communityToken, actionId, 1, "Alice group");
+        group.join(communityToken, actionId, 1, 1, 100, 0, new string[](0));
+        vm.stopPrank();
+    }
+
+    function _submitScore(
+        GroupActionExecutor group,
+        address communityToken,
+        uint256 actionId,
+        uint256 verifierId,
+        uint256 groupId,
+        uint256 score
+    ) private {
+        uint256[] memory scores = new uint256[](1);
+        scores[0] = score;
+        vm.prank(member2);
+        group.submitOriginScores(communityToken, actionId, verifierId, groupId, 0, scores);
+    }
+
+    function _unsettledShare(
+        address communityToken,
+        uint256 round,
+        uint256 actionId
+    ) private view returns (uint256 share) {
+        ProposalRewardStatus status;
+        (share, status) = mint.proposalRewardSettlement(communityToken, round, actionId);
+        require(
+            share > 0 && status == ProposalRewardStatus.Unsettled,
+            "proposal reward starts reserved"
+        );
+    }
+
+    function _requireUnsettledShare(
+        address communityToken,
+        uint256 round,
+        uint256 actionId,
+        uint256 expectedShare
+    ) private view {
+        (uint256 share, ProposalRewardStatus status) =
+            mint.proposalRewardSettlement(communityToken, round, actionId);
+        require(
+            share == expectedShare && status == ProposalRewardStatus.Unsettled,
+            "proposal reward stays claimable"
+        );
+    }
+
+    function _requireCancelledShare(
+        address communityToken,
+        uint256 round,
+        uint256 actionId,
+        uint256 expectedShare
+    ) private view {
+        (uint256 share, ProposalRewardStatus status) =
+            mint.proposalRewardSettlement(communityToken, round, actionId);
+        require(
+            share == expectedShare && status == ProposalRewardStatus.Cancelled,
+            "proposal reward was cancelled"
+        );
+    }
+
+    function _captureCancellationLedger(address serviceToken, address sourceToken)
+        private
+        view
+        returns (CancellationLedgerSnapshot memory ledger)
+    {
+        ledger.serviceReserved = mint.reservedAvailable(serviceToken);
+        ledger.sourceReserved = mint.reservedAvailable(sourceToken);
+        ledger.serviceCancelled = mint.totalRewardCancelled(serviceToken);
+        ledger.sourceCancelled = mint.totalRewardCancelled(sourceToken);
+    }
+
+    function _assertOnlyServiceCommunityCancelled(
+        address serviceToken,
+        address sourceToken,
+        uint256 serviceShare,
+        CancellationLedgerSnapshot memory ledgerBefore
+    ) private view {
+        require(
+            mint.totalRewardCancelled(serviceToken) == ledgerBefore.serviceCancelled + serviceShare,
+            "only the proposal community released the service share"
+        );
+        require(
+            mint.totalRewardCancelled(sourceToken) == ledgerBefore.sourceCancelled,
+            "source community ledger untouched"
+        );
+        require(
+            mint.reservedAvailable(serviceToken) == ledgerBefore.serviceReserved - serviceShare,
+            "proposal community releases exactly the service share"
+        );
+        require(
+            mint.reservedAvailable(sourceToken) == ledgerBefore.sourceReserved,
+            "source community reservation unchanged"
+        );
+    }
+
+    function _requireProposalStatus(
+        address communityToken,
+        uint256 round,
+        uint256 actionId,
+        ProposalRewardStatus expectedStatus
+    ) private view {
+        (, ProposalRewardStatus status) =
+            mint.proposalRewardSettlement(communityToken, round, actionId);
+        require(status == expectedStatus, "unexpected proposal reward status");
+    }
+
+    function _requirePendingMemberReward(
+        GroupServiceExecutor service,
+        address communityToken,
+        uint256 round,
+        uint256 actionId,
+        uint256 memberId
+    ) private view {
+        (uint256 pending,, MemberRewardStatus status) =
+            service.memberReward(communityToken, round, actionId, memberId);
+        require(
+            pending > 0 && status == MemberRewardStatus.Pending,
+            "member keeps a live service reward"
+        );
+    }
+
+    function _captureRepeatCancellationSnapshot(address communityToken)
+        private
+        view
+        returns (RepeatCancellationSnapshot memory snapshot)
+    {
+        snapshot.reservedAvailable = mint.reservedAvailable(communityToken);
+        snapshot.totalReserved = mint.totalRewardReserved(communityToken);
+        snapshot.totalCancelled = mint.totalRewardCancelled(communityToken);
+    }
+
+    function _assertRepeatCancellationUnchanged(
+        address communityToken,
+        RepeatCancellationSnapshot memory snapshot
+    ) private view {
+        require(
+            mint.reservedAvailable(communityToken) == snapshot.reservedAvailable,
+            "reserved stays unchanged"
+        );
+        require(
+            mint.totalRewardReserved(communityToken) == snapshot.totalReserved,
+            "total reserved stays unchanged"
+        );
+        require(
+            mint.totalRewardCancelled(communityToken) == snapshot.totalCancelled,
+            "cumulative cancelled stays unchanged"
+        );
     }
 }

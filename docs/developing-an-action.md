@@ -33,6 +33,8 @@
 
 Core 提供 `Callback` 和 `NoCallback` 两种提案执行模式。使用 `Callback` 时，执行器应实现 [IProposalExecutor](https://github.com/LOVE20BSC/core/blob/main/src/interfaces/IProposalExecutor.sol) 中的三个回调 `onProposalCreated`、`onProposalSubmitted` 和 `onProposalVoted`，并核对调用方。三个回调都没有返回值，可以不改变业务状态并正常结束。需要初始化时，可以在创建回调和推举回调中保存配置或建立状态，在投票回调中响应投票数据。回调失败会使对应的 Core 操作回滚。`NoCallback` 模式下，Core 不调用这三个回调。
 
+若执行器允许取消未铸造的激励，须明确触发条件和调用权限。内置执行器按[该轮最终记录](specs/01-executor-base.md#取消无法分配的提案激励)判断能否取消，保留成员延迟领取的权利。
+
 最小执行器不必继承本仓的 `ExecutorBase`，也不必实现 Action 的参与接口。只有当它要复用本仓规定的行为时，才选择相应的接口或基类。
 
 ## 第二层：用链上数据分配激励

@@ -39,4 +39,13 @@ library ProposalReward {
     ) internal returns (uint256 amount) {
         return IMint(mintAddress).mintProposalReward(tokenAddress, round, proposalId, address(this));
     }
+
+    function cancel(
+        address mintAddress,
+        address tokenAddress,
+        uint256 round,
+        uint256 proposalId
+    ) internal {
+        IMint(mintAddress).cancelProposalReward(tokenAddress, round, proposalId);
+    }
 }

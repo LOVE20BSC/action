@@ -76,6 +76,11 @@ interface IActionExecutorErrors {
         uint256 round,
         uint256 mintRound
     );
+    error ProposalRewardStillClaimable(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId
+    );
 }
 
 interface IActionExecutor is IProposalExecutor, IActionExecutorEvents, IActionExecutorErrors {
@@ -89,4 +94,5 @@ interface IActionExecutor is IProposalExecutor, IActionExecutorEvents, IActionEx
     function currentVoteRound() external view returns (uint256);
     function currentJoinRound() external view returns (uint256);
     function currentMintRound() external view returns (uint256);
+    function cancelProposalReward(address tokenAddress, uint256 round, uint256 actionId) external;
 }

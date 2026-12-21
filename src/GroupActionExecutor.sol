@@ -8,6 +8,7 @@ import {GroupActionRewards} from "./GroupActionRewards.sol";
 import {GroupActionManager} from "./GroupActionManager.sol";
 import {GroupActionJoin} from "./GroupActionJoin.sol";
 import {GroupActionVerify} from "./GroupActionVerify.sol";
+import {ProposalReward} from "./ProposalReward.sol";
 import {IGroupManager} from "./interfaces/IGroupManager.sol";
 import {IGroupManagerExecutorErrors} from "./interfaces/IGroupManagerExecutor.sol";
 import {IGroupMemberRelation} from "./interfaces/IGroupMemberRelation.sol";
@@ -915,6 +916,23 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
 
     function _mintRound() internal view override returns (uint256) {
         return GroupActionRoundAxis.mintRoundAtPhase(_currentPhase());
+    }
+
+    function cancelProposalReward(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId
+    ) external override {
+        _checkMintWindow(
+            tokenAddress,
+            round,
+            actionId,
+            _layout.createdRoundByActionId[tokenAddress][actionId]
+        );
+        if (_layout.generatedActionReward[tokenAddress][actionId][round] != 0) {
+            revert ProposalRewardStillClaimable(tokenAddress, round, actionId);
+        }
+        ProposalReward.cancel(MINT_ADDRESS, tokenAddress, round, actionId);
     }
 
     function _mintMemberRewards(

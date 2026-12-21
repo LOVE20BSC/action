@@ -19,10 +19,15 @@ contract MockMint {
     bool public mintReturnAmountConfigured;
     uint256 public mintReturnAmount;
     uint256 public mintRewardCalls;
+    uint256 public cancelRewardCalls;
     address public lastMintTokenAddress;
     uint256 public lastMintRound;
     uint256 public lastMintProposalId;
     address public lastMintRecipient;
+    address public lastCancelCaller;
+    address public lastCancelTokenAddress;
+    uint256 public lastCancelRound;
+    uint256 public lastCancelProposalId;
 
     function setMemberNFTAddress(address memberNFTAddress_) external {
         memberNFTAddress = memberNFTAddress_;
@@ -109,6 +114,25 @@ contract MockMint {
         amount = mintReturnAmountConfigured ? mintReturnAmount : _rewardAmount[key];
         _rewardAmount[key] = amount;
         _rewardStatus[key] = ProposalRewardStatus.Minted;
+    }
+
+    function cancelProposalReward(
+        address tokenAddress,
+        uint256 round,
+        uint256 proposalId
+    ) external {
+        bytes32 key = _key(tokenAddress, round, proposalId);
+        if (_rewardStatus[key] == ProposalRewardStatus.Minted) {
+            revert IMintErrors.ProposalRewardAlreadyMinted(tokenAddress, round, proposalId);
+        }
+        if (_rewardStatus[key] == ProposalRewardStatus.Cancelled) return;
+
+        cancelRewardCalls++;
+        lastCancelCaller = msg.sender;
+        lastCancelTokenAddress = tokenAddress;
+        lastCancelRound = round;
+        lastCancelProposalId = proposalId;
+        _rewardStatus[key] = ProposalRewardStatus.Cancelled;
     }
 
     function _key(

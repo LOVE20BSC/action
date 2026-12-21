@@ -143,4 +143,4 @@
 
 同一行动中，先按链群、层级和上游身份汇总贡献得分。链群主在该层的得分，是全体行动者在该层归属给链群主的得分之和。随后计算 `floor(已登记行动激励 × 该身份该层贡献得分 / 行动总分)`。这项贡献量供[链群服务](06-group-service-executor.md)计算各角色激励。进入铸造窗口后任何人均可分批准备贡献统计。分批与一次性计算的结果须相同。
 
-[行动接口](../../src/interfaces/IGroupActionExecutor.sol) · [配置](../../src/interfaces/IGroupActionManager.sol) · [加入与资助](../../src/interfaces/IGroupActionJoin.sol) · [参与索引](../../src/interfaces/IGroupActionIndexes.sol) · [验证](../../src/interfaces/IGroupActionVerify.sol) · [共同规则](01-executor-base.md) · [规格目录](README.md)
+[行动接口](../../src/interfaces/IGroupActionExecutor.sol) · [配置](../../src/interfaces/IGroupActionManager.sol) · [加入与资助](../../src/interfaces/IGroupActionJoin.sol) · [参与索引](../../src/interfaces/IGroupActionIndexes.sol) · [验证](../../src/interfaces/IGroupActionVerify.sol) · [共同规则](01-executor-base.md) · [取消条件](01-executor-base.md#取消无法分配的提案激励) · [规格目录](README.md)

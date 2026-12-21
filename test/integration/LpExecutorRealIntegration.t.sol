@@ -223,6 +223,16 @@ contract LpExecutorRealIntegrationTest {
         (uint256 cappedMint, uint256 cappedBurn, MemberRewardStatus status) =
             lpExecutor.rewardDetail(address(token), round, proposalId, 1);
         require(status == MemberRewardStatus.Pending && cappedBurn != 0, "reward has pending overflow");
+        vm.prank(member2);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IActionExecutorErrors.ProposalRewardStillClaimable.selector,
+                address(token),
+                round,
+                proposalId
+            )
+        );
+        lpExecutor.cancelProposalReward(address(token), round, proposalId);
         require(
             stake.govPower(address(token), round, 1) < stake.govPower(address(token), round + 1, 1),
             "join-phase governance raises the snapshot"
@@ -323,19 +333,56 @@ contract LpExecutorRealIntegrationTest {
         burnAmount = proposalReward - mintAmount;
     }
 
-    function testRealIntegration_UnallocatedRoundStaysUnsettled() external {
+    function testRealIntegration_UnallocatedRoundCanBeCancelledAfterMintWindow() external {
         uint256 round = phase.currentPhase();
         uint256 proposalId = _createLpProposal(member1, 1);
         _voteOne(member1, 1, proposalId, MEMBER1_VOTES);
 
+        _advanceToPhaseStart(round + 1);
+        vm.expectRevert(
+            abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, 1, 0)
+        );
+        lpExecutor.cancelProposalReward(address(token), round, proposalId);
+
         _advanceToPhaseStart(round + 2);
         require(lpExecutor.currentMintRound() == round, "mint round reached");
 
-        // Nobody joined the round, so its reserved share has no distribution path and stays
-        // unsettled for good: the reservation is never released and no member can be paid.
+        // Nobody joined the round. The mint window is now open and no join can be recorded for
+        // this round, so anyone may ask the executor to release the reserved share.
         (uint256 expectedShare, ProposalRewardStatus status) =
             mint.proposalRewardSettlement(address(token), round, proposalId);
-        require(expectedShare > 0 && status == ProposalRewardStatus.Unsettled, "share remains reserved");
+        require(expectedShare > 0 && status == ProposalRewardStatus.Unsettled, "share starts reserved");
+
+        vm.prank(member2);
+        lpExecutor.cancelProposalReward(address(token), round, proposalId);
+        (uint256 cancelledAmount, ProposalRewardStatus cancelledStatus) =
+            mint.proposalRewardSettlement(address(token), round, proposalId);
+        require(
+            cancelledAmount == expectedShare && cancelledStatus == ProposalRewardStatus.Cancelled,
+            "empty round share cancelled"
+        );
+        require(mint.totalRewardCancelled(address(token)) == expectedShare, "Core released the executor share");
+
+        uint256 reservedAfterCancel = mint.reservedAvailable(address(token));
+        uint256 totalReservedAfterCancel = mint.totalRewardReserved(address(token));
+        uint256 totalCancelledAfterCancel = mint.totalRewardCancelled(address(token));
+        vm.prank(address(0xCAFE));
+        lpExecutor.cancelProposalReward(address(token), round, proposalId);
+        (uint256 repeatedAmount, ProposalRewardStatus repeatedStatus) =
+            mint.proposalRewardSettlement(address(token), round, proposalId);
+        require(
+            repeatedAmount == expectedShare && repeatedStatus == ProposalRewardStatus.Cancelled,
+            "repeated LP cancellation keeps the terminal state"
+        );
+        require(mint.reservedAvailable(address(token)) == reservedAfterCancel, "reserved stays unchanged");
+        require(
+            mint.totalRewardReserved(address(token)) == totalReservedAfterCancel,
+            "total reserved stays unchanged"
+        );
+        require(
+            mint.totalRewardCancelled(address(token)) == totalCancelledAfterCancel,
+            "cumulative cancelled stays unchanged"
+        );
 
         vm.prank(member1);
         vm.expectRevert(
@@ -346,7 +393,7 @@ contract LpExecutorRealIntegrationTest {
         lpExecutor.mintMemberReward(address(token), round, proposalId, 1);
 
         (, status) = mint.proposalRewardSettlement(address(token), round, proposalId);
-        require(status == ProposalRewardStatus.Unsettled, "failed attempt leaves the share unsettled");
+        require(status == ProposalRewardStatus.Cancelled, "failed claim leaves the share cancelled");
     }
 
 

@@ -132,4 +132,4 @@ U = B − 各层 L[l] 之和
 
 链群主可铸造金额为零、但仍有因治理权封顶而应销毁的金额时，也可以结算。本次只执行销毁，不向链群主转出代币，完成后记录为已结算。
 
-[IGroupServiceExecutor](../../src/interfaces/IGroupServiceExecutor.sol) · [IGroupPartners](../../src/interfaces/IGroupPartners.sol) · [共同结算规则](01-executor-base.md) · [规格目录](README.md)
+[IGroupServiceExecutor](../../src/interfaces/IGroupServiceExecutor.sol) · [IGroupPartners](../../src/interfaces/IGroupPartners.sol) · [共同结算规则](01-executor-base.md) · [取消条件](01-executor-base.md#取消无法分配的提案激励) · [规格目录](README.md)

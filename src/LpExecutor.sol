@@ -625,4 +625,21 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
             burnAmount: burnAmount
         });
     }
+
+    function cancelProposalReward(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId
+    ) external override {
+        _checkMintWindow(
+            tokenAddress,
+            round,
+            actionId,
+            _createdRoundByActionId[tokenAddress][actionId]
+        );
+        if (_totalEffectiveAmount(tokenAddress, round, actionId) != 0) {
+            revert ProposalRewardStillClaimable(tokenAddress, round, actionId);
+        }
+        ProposalReward.cancel(MINT_ADDRESS, tokenAddress, round, actionId);
+    }
 }

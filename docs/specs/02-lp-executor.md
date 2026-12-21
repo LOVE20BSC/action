@@ -51,4 +51,4 @@ LP 行动根据每名成员在加入阶段的有效流动性凭证数量分配�
 
 理论激励与可铸金额的差额在本次结算销毁。仅有销毁额也可完成结算。同一轮所有成员使用同一阶段快照，待铸金额与铸造时间、结算顺序无关；结算后保留铸造额和销毁额，占比始终由该轮快照计算。
 
-[ILpExecutor](../../src/interfaces/ILpExecutor.sol) · [共同结算规则](01-executor-base.md) · [规格目录](README.md)
+[ILpExecutor](../../src/interfaces/ILpExecutor.sol) · [共同结算规则](01-executor-base.md) · [取消条件](01-executor-base.md#取消无法分配的提案激励) · [规格目录](README.md)
