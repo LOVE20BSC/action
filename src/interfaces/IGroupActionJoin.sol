@@ -6,8 +6,22 @@ import {IActionParticipation} from "./IActionParticipation.sol";
 struct JoinInfo {
     uint256 joinedRound;
     uint256 groupId;
+    uint256 providerId;
     uint256 ownAmount;
     uint256 providerAmount;
+}
+
+struct ProviderQuotaInfo {
+    uint256 memberId;
+    uint256 groupId;
+    uint256 providerId;
+    address quotaTokenAddress;
+    uint256 quotaAmount;
+    uint256 usedAmount;
+    uint256 unusedAmount;
+    // A zero community token address means the quota is unbound.
+    address boundTokenAddress;
+    uint256 boundActionId;
 }
 
 interface IGroupActionJoinEvents {
@@ -38,29 +52,26 @@ interface IGroupActionJoinEvents {
         uint256 groupId
     );
     event ProviderQuotaAdded(
-        address indexed tokenAddress,
-        uint256 indexed actionId,
+        address indexed quotaTokenAddress,
         uint256 indexed groupId,
+        uint256 indexed memberId,
         uint256 providerId,
-        uint256 memberId,
         uint256 amount,
-        uint256 quotaTotal
+        uint256 quotaAmount
     );
     event ProviderQuotaRemoved(
-        address indexed tokenAddress,
-        uint256 indexed actionId,
+        address indexed quotaTokenAddress,
         uint256 indexed groupId,
+        uint256 indexed memberId,
         uint256 providerId,
-        uint256 memberId,
         uint256 amount,
-        uint256 quotaTotal
+        uint256 quotaAmount
     );
     event ProviderQuotaRestored(
-        address indexed tokenAddress,
-        uint256 indexed actionId,
+        address indexed quotaTokenAddress,
         uint256 indexed groupId,
+        uint256 indexed memberId,
         uint256 providerId,
-        uint256 memberId,
         uint256 amount
     );
 }
@@ -74,8 +85,8 @@ interface IGroupActionJoinErrors {
     error JoinNotOpen(
         address tokenAddress,
         uint256 actionId,
-        uint256 currentRound,
-        uint256 createdRound
+        uint256 currentPhase,
+        uint256 createdPhase
     );
     error AlreadyInOtherGroup(
         uint256 memberId,
@@ -100,11 +111,6 @@ interface IGroupActionJoinErrors {
         uint256 actual,
         uint256 minAmount
     );
-    error QuotaBelowMinJoinAmount(
-        uint256 memberId,
-        uint256 actual,
-        uint256 minAmount
-    );
     error WithdrawAmountExceeded(
         uint256 amount,
         uint256 joined
@@ -122,9 +128,16 @@ interface IGroupActionJoinErrors {
     error ProviderNotInGroup(
         uint256 groupId,
         uint256 providerId,
-        uint256 actionId
+        uint256 memberId
+    );
+    error ProviderQuotaInUse(
+        uint256 providerId,
+        address boundTokenAddress,
+        uint256 boundActionId
     );
     error ZeroGroupId();
+    error ZeroQuotaTokenAddress();
+    error InvalidQuotaTokenAddress(address quotaTokenAddress);
     error ZeroQuotaAmount(uint256 memberId);
     error QuotaNotGranted(
         uint256 groupId,
@@ -133,8 +146,14 @@ interface IGroupActionJoinErrors {
     );
     error InsufficientProviderQuota(
         uint256 providerId,
+        uint256 memberId,
         uint256 required,
         uint256 available
+    );
+    error ProviderSourceConflict(
+        uint256 memberId,
+        uint256 existingProviderId,
+        uint256 requestedProviderId
     );
     error TooManyVerificationValues(
         uint256 count,
@@ -165,13 +184,12 @@ interface IGroupActionJoin is IGroupActionJoinEvents, IGroupActionJoinErrors, IA
         uint256 amount
     ) external;
 
-    function withdrawProviderQuota(
-        address tokenAddress,
-        uint256 actionId,
+    function withdrawProviderQuotas(
+        address quotaTokenAddress,
         uint256 groupId,
-        uint256 memberId,
         uint256 providerId,
-        uint256 amount
+        uint256[] calldata memberIds,
+        uint256[] calldata amounts
     ) external;
 
     function joinInfo(
@@ -234,18 +252,16 @@ interface IGroupActionJoin is IGroupActionJoinEvents, IGroupActionJoinErrors, IA
             uint256 totalCount
         );
 
-    function addProviderQuota(
-        address tokenAddress,
-        uint256 actionId,
+    function addProviderQuotas(
+        address quotaTokenAddress,
         uint256 groupId,
         uint256 providerId,
         uint256[] calldata memberIds,
         uint256[] calldata amounts
     ) external;
 
-    function removeProviderQuota(
-        address tokenAddress,
-        uint256 actionId,
+    function removeProviderQuotas(
+        address quotaTokenAddress,
         uint256 groupId,
         uint256 providerId,
         uint256[] calldata memberIds
@@ -278,38 +294,58 @@ interface IGroupActionJoin is IGroupActionJoinEvents, IGroupActionJoinErrors, IA
             uint256 totalCount
         );
 
-    function providerQuotas(
-        address tokenAddress,
-        uint256 actionId,
+    function providerQuota(
+        address quotaTokenAddress,
         uint256 groupId,
         uint256 providerId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    )
-        external
-        view
-        returns (
-            uint256[] memory memberIds,
-            uint256[] memory quotaAmounts,
-            uint256[] memory usedAmounts,
-            uint256 totalCount
-        );
+        uint256 memberId
+    ) external view returns (ProviderQuotaInfo memory quota);
 
-    function providerAmountsByMemberId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
+    function quotaTokenAddressesByMemberId(
         uint256 memberId,
         uint256 offset,
         uint256 limit,
         bool reverse
-    )
-        external
-        view
-        returns (
-            uint256[] memory providerIds,
-            uint256[] memory amounts,
-            uint256 totalCount
-        );
+    ) external view returns (address[] memory quotaTokenAddresses, uint256 totalCount);
+
+    function quotaGroupIdsByMemberId(
+        uint256 memberId,
+        address quotaTokenAddress,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory groupIds, uint256 totalCount);
+
+    function providerQuotasByMemberId(
+        uint256 memberId,
+        address quotaTokenAddress,
+        uint256 groupId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (ProviderQuotaInfo[] memory quotas, uint256 totalCount);
+
+    function quotaTokenAddressesByProviderId(
+        uint256 providerId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (address[] memory quotaTokenAddresses, uint256 totalCount);
+
+    function quotaGroupIdsByProviderId(
+        uint256 providerId,
+        address quotaTokenAddress,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory groupIds, uint256 totalCount);
+
+    function providerQuotasByProviderId(
+        uint256 providerId,
+        address quotaTokenAddress,
+        uint256 groupId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (ProviderQuotaInfo[] memory quotas, uint256 totalCount);
 }

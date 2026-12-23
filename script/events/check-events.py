@@ -47,7 +47,7 @@ FAMILIES = {
         "round_after": ("memberId",),
     },
     "action.round": {"root": ("tokenAddress",), "round_after": ("actionId",)},
-    "action.quota": {"root": ("tokenAddress",), "round_after": ()},
+    "action.quota": {"root": ("quotaTokenAddress",), "round_after": ()},
     "action.verification": {
         "root": ("tokenAddress",),
         "round_after": ("actionId", "groupId", "memberId"),

@@ -18,6 +18,7 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IActionExecutorErrors} from "./interfaces/IActionExecutor.sol";
 import {IGroupManagerExecutorErrors} from "./interfaces/IGroupManagerExecutor.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {LowLevelCall} from "@openzeppelin/contracts/utils/LowLevelCall.sol";
 
 library GroupActionManager {
     using GroupActionStorage for GroupActionStorage.Layout;
@@ -31,6 +32,12 @@ library GroupActionManager {
             revert IGroupManagerErrors.GroupNotExist(groupId);
         }
         return owner;
+    }
+
+    function hasReadableTotalSupply(address tokenAddress) internal view returns (bool) {
+        return tokenAddress.code.length != 0
+            && LowLevelCall.staticcallNoReturn(tokenAddress, abi.encodeCall(IERC20.totalSupply, ()))
+            && LowLevelCall.returnDataSize() >= 32;
     }
 
     function checkCreationEncoding(bytes calldata creationData) external pure {
@@ -51,11 +58,7 @@ library GroupActionManager {
         if (data.joinTokenAddress == address(0)) {
             revert IGroupActionExecutorErrors.ZeroJoinTokenAddress();
         }
-        if (data.joinTokenAddress.code.length == 0) {
-            revert IGroupActionExecutorErrors.InvalidJoinTokenAddress(data.joinTokenAddress);
-        }
-        try IERC20(data.joinTokenAddress).totalSupply() {
-        } catch {
+        if (!hasReadableTotalSupply(data.joinTokenAddress)) {
             revert IGroupActionExecutorErrors.InvalidJoinTokenAddress(data.joinTokenAddress);
         }
         if (data.minJoinAmount == 0) {

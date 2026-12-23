@@ -393,15 +393,15 @@ contract LpExecutorTest is LpExecutorTestBase {
 
     function testJoinRejectsCreationPhaseAndRetryWorksNextPhase() external {
         _atPhase(CREATION_PHASE);
-        uint256 createdRound = phase.currentPhase();
+        uint256 createdPhase = phase.currentPhase();
         vm.prank(MEMBER1);
         vm.expectRevert(
             abi.encodeWithSelector(
                 ILpExecutorErrors.JoinNotOpen.selector,
                 address(token),
                 ACTION_ID,
-                createdRound,
-                createdRound
+                createdPhase,
+                createdPhase
             )
         );
         lpExecutor.join(address(token), ACTION_ID, 1, 100e18);

@@ -230,7 +230,7 @@ contract GroupActionProviderDiscountTest is GroupActionExecutorTestBase {
         address funder = memberNFT.ownerOf(providerId);
         _fundJoinTokenFor(funder, amount);
         vm.prank(funder);
-        executor.addProviderQuota(address(token), SCORED_ACTION_ID, GROUP_ID, providerId, _ids(memberId), _ids(amount));
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, providerId, _ids(memberId), _ids(amount));
     }
 
     function _spend(uint256 providerId, uint256 memberId, uint256 amount) private {

@@ -129,8 +129,8 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
         vm.stopPrank();
         vm.startPrank(member2);
         group.join(address(token), sourceAction, OWNER_ID, TARGET_PROVIDER_ID, TARGET_AMOUNT, 0, new string[](0));
-        group.addProviderQuota(
-            address(token), sourceAction, OWNER_ID, TARGET_PROVIDER_ID, _single(targetActor), _single(TARGET_AMOUNT)
+        group.addProviderQuotas(
+            address(token), OWNER_ID, TARGET_PROVIDER_ID, _single(targetActor), _single(TARGET_AMOUNT)
         );
         vm.stopPrank();
 
@@ -145,9 +145,7 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
             if (i == 0 || distinctProviders) {
                 group.join(address(token), sourceAction, OWNER_ID, providerId, amount, 0, new string[](0));
             }
-            group.addProviderQuota(
-                address(token), sourceAction, OWNER_ID, providerId, _single(actorId), _single(amount)
-            );
+            group.addProviderQuotas(address(token), OWNER_ID, providerId, _single(actorId), _single(amount));
             group.join(address(token), sourceAction, OWNER_ID, actorId, amount, providerId, new string[](0));
         }
         vm.stopPrank();

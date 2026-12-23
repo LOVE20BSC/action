@@ -82,7 +82,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         uint256[] memory memberIds = _ids(memberId);
         uint256[] memory amounts = _ids(amount);
         vm.prank(memberNFT.ownerOf(providerId));
-        executor.addProviderQuota(address(token), actionId, GROUP_ID, providerId, memberIds, amounts);
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, providerId, memberIds, amounts);
         vm.prank(memberNFT.ownerOf(memberId));
         executor.join(address(token), actionId, GROUP_ID, memberId, amount, providerId, new string[](0));
     }
@@ -596,9 +596,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _assertAttribution(GROUP_ID, GROUP_ID, 0, 0);
         _assertAttribution(GROUP_ID, GROUP_B_ID, GROUP_ID, phase.currentPhase());
         vm.prank(GROUP_OWNER);
-        executor.addProviderQuota(
-            address(token), ACTION_ID, GROUP_ID, GROUP_B_ID, _ids(MEMBER1_ID), _ids(PROVIDER_QUOTA)
-        );
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, GROUP_B_ID, _ids(MEMBER1_ID), _ids(PROVIDER_QUOTA));
         uint256 firstRound = executor.currentJoinRound();
         _join(MEMBER1_ID, 100e18, GROUP_B_ID);
         _quotaRemoveFromSameWallet();
@@ -632,7 +630,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
 
     function _quotaRemoveFromSameWallet() private {
         vm.prank(GROUP_OWNER);
-        executor.removeProviderQuota(address(token), ACTION_ID, GROUP_ID, GROUP_B_ID, _ids(MEMBER1_ID));
+        executor.removeProviderQuotas(address(joinToken), GROUP_ID, GROUP_B_ID, _ids(MEMBER1_ID));
     }
 
     function _indirectReward(uint256 round, uint256 providerId) private view returns (uint256) {

@@ -276,7 +276,7 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         uint256[] memory memberIds = _ids(MEMBER1_ID);
         uint256[] memory amounts = _ids(2e18);
         vm.prank(PROVIDER);
-        executor.addProviderQuota(address(token), ACTION_2, GROUP_B_ID, PROVIDER_ID, memberIds, amounts);
+        executor.addProviderQuotas(address(joinToken), GROUP_B_ID, PROVIDER_ID, memberIds, amounts);
         _join(MEMBER1_ID, 1e18, PROVIDER_ID);
         vm.prank(MEMBER1);
         executor.join(address(token), ACTION_2, GROUP_B_ID, MEMBER1_ID, 1e18, PROVIDER_ID, new string[](0));

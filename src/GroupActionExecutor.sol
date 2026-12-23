@@ -16,7 +16,7 @@ import {ExecutorBase} from "./ExecutorBase.sol";
 import {IGroupActionExecutor, IGroupActionExecutorErrors} from "./interfaces/IGroupActionExecutor.sol";
 import {VerifierElectionStatus, VerifierStakeWithdrawalStatus} from "./interfaces/IGroupActionVerify.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
-import {JoinInfo} from "./interfaces/IGroupActionJoin.sol";
+import {JoinInfo, ProviderQuotaInfo} from "./interfaces/IGroupActionJoin.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
 import {LowLevelCall} from "@openzeppelin/contracts/utils/LowLevelCall.sol";
 
@@ -292,29 +292,6 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         );
     }
 
-    function groupIdsWithQuotaByProviderId(
-        address tokenAddress,
-        uint256 providerId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
-        return GroupActionJoin.groupIdsWithQuotaByProviderId(_layout, tokenAddress, providerId, offset, limit, reverse);
-    }
-
-    function actionIdsWithQuotaByProviderIdByGroupId(
-        address tokenAddress,
-        uint256 providerId,
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory actionIds, uint256 totalCount) {
-        return GroupActionJoin.actionIdsWithQuotaByProviderIdByGroupId(
-            _layout, tokenAddress, providerId, groupId, offset, limit, reverse
-        );
-    }
-
     function totalGeneratedActionRewardByVerifierId(
         address tokenAddress,
         uint256 round,
@@ -424,16 +401,15 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function withdrawProviderQuota(
-        address tokenAddress,
-        uint256 actionId,
+    function withdrawProviderQuotas(
+        address quotaTokenAddress,
         uint256 groupId,
-        uint256 memberId,
         uint256 providerId,
-        uint256 amount
+        uint256[] calldata memberIds,
+        uint256[] calldata amounts
     ) external nonReentrant {
-        GroupActionJoin.withdrawProviderQuota(
-            _layout, _protocol(), tokenAddress, actionId, groupId, memberId, providerId, amount
+        GroupActionJoin.withdrawProviderQuotas(
+            _layout, _protocol(), quotaTokenAddress, groupId, providerId, memberIds, amounts
         );
     }
 
@@ -534,72 +510,105 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function addProviderQuota(
-        address tokenAddress,
-        uint256 actionId,
+    function addProviderQuotas(
+        address quotaTokenAddress,
         uint256 groupId,
         uint256 providerId,
         uint256[] calldata memberIds,
         uint256[] calldata amounts
     ) external nonReentrant {
-        GroupActionJoin.addProviderQuota(
-            _layout, _protocol(), tokenAddress, actionId, groupId, providerId, memberIds, amounts
+        GroupActionJoin.addProviderQuotas(
+            _layout, _protocol(), quotaTokenAddress, groupId, providerId, memberIds, amounts
         );
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function removeProviderQuota(
-        address tokenAddress,
-        uint256 actionId,
+    function removeProviderQuotas(
+        address quotaTokenAddress,
         uint256 groupId,
         uint256 providerId,
         uint256[] calldata memberIds
     ) external nonReentrant {
-        GroupActionJoin.removeProviderQuota(
-            _layout, _protocol(), tokenAddress, actionId, groupId, providerId, memberIds
+        GroupActionJoin.removeProviderQuotas(
+            _layout, _protocol(), quotaTokenAddress, groupId, providerId, memberIds
         );
     }
 
-    function providerQuotas(
-        address tokenAddress,
-        uint256 actionId,
+    function providerQuota(
+        address quotaTokenAddress,
         uint256 groupId,
         uint256 providerId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    )
-        external
-        view
-        returns (
-            uint256[] memory memberIds,
-            uint256[] memory quotaAmounts,
-            uint256[] memory usedAmounts,
-            uint256 totalCount
-        )
-    {
-        return GroupActionJoin.providerQuotas(_layout, tokenAddress, actionId, groupId, providerId, offset, limit, reverse);
+        uint256 memberId
+    ) external view returns (ProviderQuotaInfo memory quota) {
+        return GroupActionJoin.providerQuota(_layout, quotaTokenAddress, groupId, providerId, memberId);
     }
 
-    function providerAmountsByMemberId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
+    function quotaTokenAddressesByMemberId(
         uint256 memberId,
         uint256 offset,
         uint256 limit,
         bool reverse
-    )
-        external
-        view
-        returns (
-            uint256[] memory providerIds,
-            uint256[] memory amounts,
-            uint256 totalCount
-        )
-    {
-        _checkJoinRound(round);
-        return GroupActionJoin.providerAmountsByMemberId(_layout, tokenAddress, round, actionId, memberId, offset, limit, reverse);
+    ) external view returns (address[] memory quotaTokenAddresses, uint256 totalCount) {
+        return GroupActionJoin.quotaTokenAddressesByMemberId(_layout, memberId, offset, limit, reverse);
+    }
+
+    function quotaGroupIdsByMemberId(
+        uint256 memberId,
+        address quotaTokenAddress,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
+        return GroupActionJoin.quotaGroupIdsByMemberId(
+            _layout, memberId, quotaTokenAddress, offset, limit, reverse
+        );
+    }
+
+    function providerQuotasByMemberId(
+        uint256 memberId,
+        address quotaTokenAddress,
+        uint256 groupId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (ProviderQuotaInfo[] memory quotas, uint256 totalCount) {
+        return GroupActionJoin.providerQuotasByMemberId(
+            _layout, memberId, quotaTokenAddress, groupId, offset, limit, reverse
+        );
+    }
+
+    function quotaTokenAddressesByProviderId(
+        uint256 providerId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (address[] memory quotaTokenAddresses, uint256 totalCount) {
+        return GroupActionJoin.quotaTokenAddressesByProviderId(_layout, providerId, offset, limit, reverse);
+    }
+
+    function quotaGroupIdsByProviderId(
+        uint256 providerId,
+        address quotaTokenAddress,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
+        return GroupActionJoin.quotaGroupIdsByProviderId(
+            _layout, providerId, quotaTokenAddress, offset, limit, reverse
+        );
+    }
+
+    function providerQuotasByProviderId(
+        uint256 providerId,
+        address quotaTokenAddress,
+        uint256 groupId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (ProviderQuotaInfo[] memory quotas, uint256 totalCount) {
+        return GroupActionJoin.providerQuotasByProviderId(
+            _layout, providerId, quotaTokenAddress, groupId, offset, limit, reverse
+        );
     }
 
     function joinedGroupIds(

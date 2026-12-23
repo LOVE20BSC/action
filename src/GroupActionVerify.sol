@@ -700,7 +700,7 @@ library GroupActionVerify {
         }
 
         // Load-bearing: own history has no group key. Both histories must be read at the verified round.
-        if (self.groupHistoryByMemberId[submission.tokenAddress][submission.actionId][providerId].value(batch.round)
+        if (self.groupIdHistoryByMemberId[submission.tokenAddress][submission.actionId][providerId].value(batch.round)
             == submission.groupId)
         {
             own = self.ownAmountHistoryByMemberId[submission.tokenAddress][submission.actionId][providerId].value(batch.round);

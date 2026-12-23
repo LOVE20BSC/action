@@ -94,36 +94,37 @@ contract GroupActionEventsTest is
 
         vm.recordLogs();
         vm.prank(PROVIDER);
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, memberIds, amounts);
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, memberIds, amounts);
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
         require(logs.length == 2, "one quota event per member");
         require(logs[0].emitter == address(executor), "quota event emitted by the executor");
         require(
             logs[0].topics[0]
-                == keccak256("ProviderQuotaAdded(address,uint256,uint256,uint256,uint256,uint256,uint256)"),
+                == keccak256("ProviderQuotaAdded(address,uint256,uint256,uint256,uint256,uint256)"),
             "quota event signature"
         );
-        require(logs[0].topics[3] == bytes32(GROUP_ID), "quota group topic");
-        (uint256 providerId, uint256 memberId, uint256 amount, uint256 quotaTotal) =
-            abi.decode(logs[0].data, (uint256, uint256, uint256, uint256));
-        require(providerId == PROVIDER_ID && memberId == MEMBER2_ID && amount == 60e18, "first grant decoded");
-        require(quotaTotal == 60e18, "first grant total");
-        (, memberId, amount, quotaTotal) = abi.decode(logs[1].data, (uint256, uint256, uint256, uint256));
-        require(memberId == MEMBER1_ID && amount == 40e18, "second grant decoded");
-        require(quotaTotal == 40e18, "second grant total");
+        require(logs[0].topics[1] == bytes32(uint256(uint160(address(joinToken)))), "quota token topic");
+        require(logs[0].topics[2] == bytes32(GROUP_ID), "quota group topic");
+        require(logs[0].topics[3] == bytes32(MEMBER2_ID), "first member topic");
+        (uint256 providerId, uint256 amount, uint256 quotaAmount) = abi.decode(logs[0].data, (uint256, uint256, uint256));
+        require(providerId == PROVIDER_ID && amount == 60e18, "first grant decoded");
+        require(quotaAmount == 60e18, "first grant total");
+        (providerId, amount, quotaAmount) = abi.decode(logs[1].data, (uint256, uint256, uint256));
+        require(logs[1].topics[3] == bytes32(MEMBER1_ID), "second member topic");
+        require(providerId == PROVIDER_ID && amount == 40e18, "second grant decoded");
+        require(quotaAmount == 40e18, "second grant total");
 
         vm.prank(PROVIDER);
         vm.expectEmit(true, true, true, true, address(executor));
         emit ProviderQuotaAdded({
-            tokenAddress: address(token),
-            actionId: ACTION_ID,
+            quotaTokenAddress: address(joinToken),
             groupId: GROUP_ID,
-            providerId: PROVIDER_ID,
             memberId: MEMBER2_ID,
+            providerId: PROVIDER_ID,
             amount: 10e18,
-            quotaTotal: 70e18
+            quotaAmount: 70e18
         });
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(10e18));
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(10e18));
 
         vm.expectEmit(true, true, true, true, address(executor));
         emit GroupActionJoined({
@@ -140,13 +141,12 @@ contract GroupActionEventsTest is
 
         vm.expectEmit(true, true, true, true, address(executor));
         emit ProviderQuotaRemoved({
-            tokenAddress: address(token),
-            actionId: ACTION_ID,
+            quotaTokenAddress: address(joinToken),
             groupId: GROUP_ID,
-            providerId: PROVIDER_ID,
             memberId: MEMBER1_ID,
+            providerId: PROVIDER_ID,
             amount: 40e18,
-            quotaTotal: 0
+            quotaAmount: 0
         });
         _quotaRemove(PROVIDER_ID, MEMBER1_ID);
     }
@@ -258,14 +258,14 @@ contract GroupActionEventsTest is
         require(round == 2 && amount == 20e18 && providerId == 0 && groupId == GROUP_ID, "own leg fields");
         require(
             logs[1].topics[0]
-                == keccak256("ProviderQuotaRestored(address,uint256,uint256,uint256,uint256,uint256)"),
+                == keccak256("ProviderQuotaRestored(address,uint256,uint256,uint256,uint256)"),
             "provider restore signature"
         );
-        (uint256 restoredProviderId, uint256 restoredMemberId, uint256 restoredAmount) =
-            abi.decode(logs[1].data, (uint256, uint256, uint256));
-        require(restoredProviderId == PROVIDER_ID && restoredMemberId == MEMBER2_ID, "provider restore parties");
+        (uint256 restoredProviderId, uint256 restoredAmount) = abi.decode(logs[1].data, (uint256, uint256));
+        require(restoredProviderId == PROVIDER_ID && logs[1].topics[3] == bytes32(MEMBER2_ID), "provider restore parties");
         require(restoredAmount == 150e18, "provider restore amount");
-        require(logs[1].topics[3] == bytes32(GROUP_ID), "provider restore group topic");
+        require(logs[1].topics[1] == bytes32(uint256(uint160(address(joinToken)))), "provider restore token topic");
+        require(logs[1].topics[2] == bytes32(GROUP_ID), "provider restore group topic");
         require(
             logs[2].topics[0] == keccak256("GroupActionExited(address,uint256,uint256,uint256,uint256)"),
             "exited signature"
@@ -303,16 +303,15 @@ contract GroupActionEventsTest is
 
         vm.expectEmit(true, true, true, true, address(executor));
         emit ProviderQuotaRemoved({
-            tokenAddress: address(token),
-            actionId: ACTION_ID,
+            quotaTokenAddress: address(joinToken),
             groupId: GROUP_ID,
-            providerId: PROVIDER_ID,
             memberId: MEMBER2_ID,
+            providerId: PROVIDER_ID,
             amount: 50e18,
-            quotaTotal: 100e18
+            quotaAmount: 100e18
         });
         vm.prank(PROVIDER);
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 50e18);
+        executor.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(50e18));
     }
 
     function testProviderQuotaRemoveWithdrawsTheUsedPart() external {
@@ -334,13 +333,12 @@ contract GroupActionEventsTest is
         });
         vm.expectEmit(true, true, true, true, address(executor));
         emit ProviderQuotaRemoved({
-            tokenAddress: address(token),
-            actionId: ACTION_ID,
+            quotaTokenAddress: address(joinToken),
             groupId: GROUP_ID,
-            providerId: PROVIDER_ID,
             memberId: MEMBER2_ID,
+            providerId: PROVIDER_ID,
             amount: 100e18,
-            quotaTotal: 0
+            quotaAmount: 0
         });
         vm.expectEmit(true, true, true, true, address(executor));
         emit GroupActionExited({

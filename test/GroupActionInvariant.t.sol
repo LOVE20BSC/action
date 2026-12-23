@@ -3,7 +3,7 @@ pragma solidity =0.8.37;
 
 import {GroupActionExecutor} from "../src/GroupActionExecutor.sol";
 import {GroupManager} from "../src/GroupManager.sol";
-import {JoinInfo} from "../src/interfaces/IGroupActionJoin.sol";
+import {JoinInfo, ProviderQuotaInfo} from "../src/interfaces/IGroupActionJoin.sol";
 import {MockGroupActionToken} from "./mocks/GroupActionExecutorMocks.sol";
 import {MockGroupActionPhase} from "./mocks/GroupActionMocks.sol";
 import {GroupActionExecutorTestBase, GroupActionExecutorVm} from "./GroupActionExecutorTestBase.sol";
@@ -94,8 +94,9 @@ contract GroupActionHandler {
     }
 
     function joinWithProvider(uint256 seed) external {
-        if (quotaModel < MIN_JOIN_AMOUNT) return;
-        uint256 amount = (seed % (quotaModel - MIN_JOIN_AMOUNT + 1)) + MIN_JOIN_AMOUNT;
+        uint256 minimum = providerModel[MEMBER2_ID] == 0 ? MIN_JOIN_AMOUNT : 1;
+        if (quotaModel < minimum) return;
+        uint256 amount = (seed % (quotaModel - minimum + 1)) + minimum;
         vm.prank(member2);
         try
             GroupActionExecutor(executor).join(
@@ -109,17 +110,9 @@ contract GroupActionHandler {
     }
 
     function grantQuota(uint256 seed) external {
-        uint256 amount = (seed % (1e22 - MIN_JOIN_AMOUNT + 1)) + MIN_JOIN_AMOUNT;
-        uint256[] memory memberIds = new uint256[](1);
-        memberIds[0] = MEMBER2_ID;
-        uint256[] memory amounts = new uint256[](1);
-        amounts[0] = amount;
+        uint256 amount = (seed % 1e22) + 1;
         vm.prank(provider);
-        try
-            GroupActionExecutor(executor).addProviderQuota(
-                token, ACTION_ID, GROUP_ID, PROVIDER_ID, memberIds, amounts
-            )
-        {
+        try GroupActionExecutor(executor).addProviderQuotas(joinToken, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(amount)) {
             quotaModel += amount;
             grantModel += amount;
             grantCalls++;
@@ -128,10 +121,8 @@ contract GroupActionHandler {
 
     function removeQuota() external {
         if (grantModel == 0) return;
-        uint256[] memory memberIds = new uint256[](1);
-        memberIds[0] = MEMBER2_ID;
         vm.prank(provider);
-        GroupActionExecutor(executor).removeProviderQuota(token, ACTION_ID, GROUP_ID, PROVIDER_ID, memberIds);
+        GroupActionExecutor(executor).removeProviderQuotas(joinToken, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID));
         quotaModel = 0;
         grantModel = 0;
         providerModel[MEMBER2_ID] = 0;
@@ -168,18 +159,19 @@ contract GroupActionHandler {
         exitCalls++;
     }
 
-    function withdrawProviderQuota(uint256 seed) external {
+    function withdrawProviderQuotas(uint256 seed) external {
         if (quotaModel == 0) return;
         uint256 amount = (seed % quotaModel) + 1;
-        uint256 quotaAfter = grantModel - amount;
-        if (quotaAfter != 0 && quotaAfter < MIN_JOIN_AMOUNT) {
-            amount = quotaModel;
-        }
         vm.prank(provider);
-        GroupActionExecutor(executor).withdrawProviderQuota(token, ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, amount);
+        GroupActionExecutor(executor).withdrawProviderQuotas(joinToken, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(amount));
         quotaModel -= amount;
         grantModel -= amount;
         quotaWithdrawCalls++;
+    }
+
+    function _ids(uint256 value) private pure returns (uint256[] memory out) {
+        out = new uint256[](1);
+        out[0] = value;
     }
 
     function _fund(address account, uint256 amount) internal {
@@ -218,8 +210,8 @@ contract GroupActionInvariantTest is GroupActionExecutorTestBase {
         handler.grantQuota(0);
         handler.removeQuota();
         handler.grantQuota(0);
-        handler.withdrawProviderQuota(0);
-        handler.grantQuota(0);
+        handler.withdrawProviderQuotas(0);
+        handler.grantQuota(1e18 - 1);
         handler.joinWithProvider(0);
         handler.withdrawOwn(0);
         handler.exitAll(0);
@@ -266,26 +258,22 @@ contract GroupActionInvariantTest is GroupActionExecutorTestBase {
     }
 
     function invariant_ProviderLedgerMatchesModel() public view {
-        (uint256[] memory providerIds, uint256[] memory amounts, uint256 total) =
-            executor.providerAmountsByMemberId(address(token), 2, ACTION_ID, MEMBER2_ID, 0, 10, false);
         uint256 invested = handler.providerModel(MEMBER2_ID);
-        if (invested == 0) {
-            require(total == 0, "no provider entries when uninvested");
-        } else {
-            require(total == 1 && providerIds[0] == PROVIDER_ID && amounts[0] == invested, "ledger matches model");
-        }
+        JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
+        require(info.providerAmount == invested, "ledger matches model");
+        require(info.providerId == (invested == 0 ? 0 : PROVIDER_ID), "provider follows usage");
     }
 
     function invariant_ProviderGrantMatchesModel() public view {
-        (uint256[] memory memberIds, uint256[] memory quotaAmounts, uint256[] memory usedAmounts, uint256 total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
+        (ProviderQuotaInfo[] memory grants, uint256 total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
         uint256 grant = handler.grantModel();
         if (grant == 0) {
             require(total == 0, "no grant entries when ungranted");
         } else {
-            require(total == 1 && memberIds[0] == MEMBER2_ID, "grant listed");
-            require(quotaAmounts[0] == grant, "grant matches model");
-            require(usedAmounts[0] == handler.providerModel(MEMBER2_ID), "used matches model");
+            require(total == 1 && grants[0].memberId == MEMBER2_ID, "grant listed");
+            require(grants[0].quotaAmount == grant, "grant matches model");
+            require(grants[0].usedAmount == handler.providerModel(MEMBER2_ID), "used matches model");
         }
     }
 
@@ -300,17 +288,29 @@ contract GroupActionInvariantTest is GroupActionExecutorTestBase {
                 "member participation below minimum"
             );
 
-            (, uint256[] memory providerAmounts, ) =
-                executor.providerAmountsByMemberId(address(token), 2, ACTION_ID, memberId, 0, 10, false);
-            for (uint256 i = 0; i < providerAmounts.length; i++) {
-                require(providerAmounts[i] == 0 || providerAmounts[i] >= minimum, "provider bucket below minimum");
-            }
+            require(info.providerAmount == 0 || info.providerAmount >= minimum, "provider bucket below minimum");
         }
+    }
 
-        (, uint256[] memory quotaAmounts, , uint256 quotaCount) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
-        for (uint256 i = 0; i < quotaCount; i++) {
-            require(quotaAmounts[i] == 0 || quotaAmounts[i] >= minimum, "quota total below minimum");
-        }
+    function invariant_MemberQuotasMatchUsage() public view {
+        (ProviderQuotaInfo[] memory quotas, uint256 count) =
+            executor.providerQuotasByMemberId(MEMBER2_ID, address(joinToken), GROUP_ID, 0, 10, false);
+        require(count == (handler.grantModel() == 0 ? 0 : 1), "member quota index");
+        (, uint256 memberTokens) = executor.quotaTokenAddressesByMemberId(MEMBER2_ID, 0, 0, false);
+        (, uint256 providerTokens) = executor.quotaTokenAddressesByProviderId(PROVIDER_ID, 0, 0, false);
+        (, uint256 memberGroups) = executor.quotaGroupIdsByMemberId(MEMBER2_ID, address(joinToken), 0, 0, false);
+        (, uint256 providerGroups) = executor.quotaGroupIdsByProviderId(PROVIDER_ID, address(joinToken), 0, 0, false);
+        require(memberTokens == count && providerTokens == count, "token indexes follow grant");
+        require(memberGroups == count && providerGroups == count, "group indexes follow grant");
+        if (count == 0) return;
+        ProviderQuotaInfo memory quota = quotas[0];
+        require(quota.groupId == GROUP_ID && quota.providerId == PROVIDER_ID, "grant parties");
+        require(quota.quotaTokenAddress == address(joinToken), "grant token");
+        require(quota.quotaAmount == handler.grantModel() && quota.unusedAmount == handler.quotaModel(), "grant amount");
+        require(quota.usedAmount == handler.providerModel(MEMBER2_ID), "used amount");
+        require(quota.quotaAmount == quota.usedAmount + quota.unusedAmount, "quota conserved");
+        require((quota.boundTokenAddress != address(0)) == (quota.usedAmount != 0), "binding follows usage");
+        require(quota.boundTokenAddress == (quota.boundTokenAddress != address(0) ? address(token) : address(0)), "bound community");
+        require(quota.boundActionId == (quota.boundTokenAddress != address(0) ? ACTION_ID : 0), "bound action");
     }
 }

@@ -4,7 +4,7 @@ pragma solidity =0.8.37;
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
-import {JoinInfo} from "../src/interfaces/IGroupActionJoin.sol";
+import {JoinInfo, ProviderQuotaInfo} from "../src/interfaces/IGroupActionJoin.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 
 contract GroupActionFuzzTest is GroupActionExecutorTestBase {
@@ -172,10 +172,10 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
         uint256 use = uint256(useSeed) % (grant - 1e18 + 1) + 1e18;
         _join(MEMBER2_ID, use, PROVIDER_ID);
 
-        (uint256[] memory memberIds, uint256[] memory quotaAmounts, uint256[] memory used, uint256 total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 1 && memberIds[0] == MEMBER2_ID, "grant stays listed");
-        require(quotaAmounts[0] == grant && used[0] == use, "quota and used reflected");
+        (ProviderQuotaInfo[] memory grants, uint256 total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
+        require(total == 1 && grants[0].memberId == MEMBER2_ID, "grant stays listed");
+        require(grants[0].quotaAmount == grant && grants[0].usedAmount == use, "quota and used reflected");
 
         uint256 providerBefore = joinToken.balanceOf(PROVIDER);
         _quotaRemove(PROVIDER_ID, MEMBER2_ID);
@@ -228,7 +228,7 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
         vm.expectRevert(expected);
         executor.memberIdsByGroupId(address(token), ahead, ACTION_ID, GROUP_ID, 0, 10, false);
         vm.expectRevert(expected);
-        executor.providerAmountsByMemberId(address(token), ahead, ACTION_ID, MEMBER1_ID, 0, 10, false);
+        executor.joinInfo(address(token), ahead, ACTION_ID, MEMBER1_ID);
         vm.expectRevert(expected);
         executor.verificationInfosByRound(address(token), ahead, ACTION_ID, MEMBER1_ID);
         uint256 aheadPhase = ahead + 1;

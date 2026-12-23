@@ -247,7 +247,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         vm.startPrank(member2);
         groupManager.activateGroup(address(token), sourceA, PROVIDER_ID, config);
         group.join(address(token), sourceA, OWNER_ID, PROVIDER_ID, 2, 0, new string[](0));
-        group.addProviderQuota(address(token), sourceA, OWNER_ID, PROVIDER_ID, _single(actorId), _single(3));
+        group.addProviderQuotas(address(token), OWNER_ID, PROVIDER_ID, _single(actorId), _single(3));
         if (!providerRemainsInGroup) group.exit(address(token), sourceA, PROVIDER_ID);
         group.join(
             address(token), sourceA, PROVIDER_ID, providerRemainsInGroup ? otherGroupActorId : PROVIDER_ID,

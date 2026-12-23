@@ -2,37 +2,41 @@
 pragma solidity =0.8.37;
 
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
-import {IGroupActionJoinErrors, JoinInfo} from "../src/interfaces/IGroupActionJoin.sol";
+import {IGroupActionJoinErrors, JoinInfo, ProviderQuotaInfo} from "../src/interfaces/IGroupActionJoin.sol";
 import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
 import {IERC721Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 
 contract GroupActionJoinTest is GroupActionExecutorTestBase {
-    function testFuzzCommunityJoinTokenNeedsNoReceiptReads(uint8 seed) external {
+    function testFuzzOwnCommunityJoinTokenNeedsNoReceiptReads(bool exitAll) external {
         joinToken = token;
         _deployFreshExecutor();
         _createAction(ACTION_ID);
         _openJoinPhase();
-        uint256 route = seed % 4;
-        address recipient = route < 2 ? MEMBER1 : PROVIDER;
-        if (route >= 2) _establishProvider(GROUP_ID, PROVIDER_ID);
-        _fundJoinTokenFor(recipient, 100e18);
+        _fundJoinTokenFor(MEMBER1, 100e18);
         vm.mockCallRevert(address(token), abi.encodeWithSignature("balanceOf(address)"), bytes("unexpected receipt read"));
-
-        if (route < 2) _join(MEMBER1_ID, 100e18, 0);
-        else _grantQuota(PROVIDER_ID, MEMBER2_ID, 100e18);
-        vm.prank(recipient);
-        if (route == 0) executor.withdraw(address(token), ACTION_ID, MEMBER1_ID, 100e18);
-        else if (route == 1) executor.exit(address(token), ACTION_ID, MEMBER1_ID);
-        else if (route == 2) {
-            executor.removeProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID));
-        } else {
-            executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 100e18);
-        }
-
+        _join(MEMBER1_ID, 100e18, 0);
+        if (exitAll) _exit(MEMBER1_ID);
+        else _withdraw(MEMBER1_ID, 100e18);
         vm.clearMockedCalls();
-        require(token.balanceOf(recipient) == 100e18, "full refund");
+        require(token.balanceOf(MEMBER1) == 100e18, "full refund");
         require(executor.joinedAmountByActionId(address(token), 2, ACTION_ID) == 0, "participation cleared");
+    }
+
+    function testQuotaChecksReceiptsEvenWhenUsingCommunityToken() external {
+        joinToken = token;
+        _fundJoinTokenFor(GROUP_OWNER, 100e18);
+        joinToken.setTransferFeeBps(1000);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.InexactJoinTokenTransfer.selector, 100e18, 90e18));
+        _grantQuota(GROUP_ID, MEMBER1_ID, 100e18);
+        (, uint256 count) = executor.quotaTokenAddressesByMemberId(MEMBER1_ID, 0, 1, false);
+        require(count == 0, "failed deposit rolls back member index");
+        joinToken.setTransferFeeBps(0);
+        _grantQuota(GROUP_ID, MEMBER1_ID, 100e18);
+        joinToken.setTransferFeeBps(1000);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.InexactJoinTokenTransfer.selector, 100e18, 90e18));
+        _quotaRemove(GROUP_ID, MEMBER1_ID);
+        require(executor.providerQuota(address(token), GROUP_ID, GROUP_ID, MEMBER1_ID).unusedAmount == 100e18, "refund rolled back");
     }
 
     function testFuzzRefundRejectsTaxAndPreservesAccounting(uint8 seed) external {
@@ -50,9 +54,9 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         if (route == 0) executor.withdraw(address(token), ACTION_ID, MEMBER1_ID, 100e18);
         else if (route == 1) executor.exit(address(token), ACTION_ID, MEMBER1_ID);
         else if (route == 2) {
-            executor.removeProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID));
+            executor.removeProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID));
         } else {
-            executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 100e18);
+            executor.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(100e18));
         }
 
         require(joinToken.balanceOf(recipient) == 0, "refund rolls back");
@@ -60,9 +64,9 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         if (route < 2) {
             require(executor.joinedAmountByActionId(address(token), 2, ACTION_ID) == 100e18, "participation preserved");
         } else {
-            (, uint256[] memory amounts,, uint256 total) =
-                executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
-            require(total == 1 && amounts[0] == 100e18, "quota preserved");
+            (ProviderQuotaInfo[] memory grants, uint256 total) =
+                executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
+            require(total == 1 && grants[0].quotaAmount == 100e18, "quota preserved");
         }
     }
 
@@ -84,8 +88,8 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         joinToken.setTransferFeeBps(1000);
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.InexactJoinTokenTransfer.selector, 100e18, 90e18));
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(MEMBER1_ID), _ids(100e18));
-        (,,, uint256 total) = executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER1_ID), _ids(100e18));
+        (, uint256 total) = executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
         require(total == 0, "no unbacked quota");
         require(joinToken.balanceOf(PROVIDER) == 100e18, "deposit rolled back");
     }
@@ -232,24 +236,24 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         require(joinToken.balanceOf(address(executor)) == 200e18, "join moves no tokens");
         require(executor.isGroupMember(GROUP_ID, MEMBER2_ID), "member joined");
 
-        (uint256[] memory memberIds, uint256[] memory quotaAmounts, uint256[] memory used, uint256 total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 1 && memberIds[0] == MEMBER2_ID, "grant enumerated");
-        require(quotaAmounts[0] == 200e18 && used[0] == 150e18, "granted and used tracked");
+        (ProviderQuotaInfo[] memory grants, uint256 total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
+        require(total == 1 && grants[0].memberId == MEMBER2_ID, "grant enumerated");
+        require(grants[0].quotaAmount == 200e18 && grants[0].usedAmount == 150e18, "granted and used tracked");
 
         uint256 providerBefore = joinToken.balanceOf(PROVIDER);
         _quotaRemove(PROVIDER_ID, MEMBER2_ID);
         require(joinToken.balanceOf(PROVIDER) - providerBefore == 200e18, "whole grant refunded");
         require(joinToken.balanceOf(address(executor)) == 0, "used part leaves with the grant");
 
-        (memberIds, quotaAmounts, used, total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 0 && quotaAmounts.length == 0, "removed grant leaves the list");
+        (grants, total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
+        require(total == 0 && grants.length == 0, "removed grant leaves the list");
         require(!executor.isGroupMember(GROUP_ID, MEMBER2_ID), "without quota the member exits");
 
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.QuotaNotGranted.selector, GROUP_ID, PROVIDER_ID, MEMBER2_ID));
-        executor.removeProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID));
+        executor.removeProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID));
     }
 
     function testProviderQuotaUsedAmountIsScopedToCurrentGroup() external {
@@ -263,39 +267,55 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 100e18);
         _join(MEMBER2_ID, 60e18, PROVIDER_ID);
         vm.prank(PROVIDER);
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_B_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(100e18));
+        executor.addProviderQuotas(address(joinToken), GROUP_B_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(100e18));
 
         _exit(MEMBER2_ID);
         _joinAt(GROUP_B_ID, MEMBER2_ID, 70e18, PROVIDER_ID);
 
-        (uint256[] memory ids, uint256[] memory quotaAmounts, uint256[] memory used, uint256 total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 1 && ids[0] == MEMBER2_ID, "old group grant kept");
-        require(quotaAmounts[0] == 100e18 && used[0] == 0, "usage not attributed to the old group");
+        (uint256[] memory groups, uint256 groupCount) =
+            executor.quotaGroupIdsByMemberId(MEMBER2_ID, address(joinToken), 0, 2, false);
+        require(groupCount == 2 && groups[0] == GROUP_ID && groups[1] == GROUP_B_ID, "both groups visible");
+        (ProviderQuotaInfo[] memory received, uint256 receivedCount) =
+            executor.providerQuotasByMemberId(MEMBER2_ID, address(joinToken), groups[0], 0, 1, false);
+        require(
+            receivedCount == 1 && received[0].boundTokenAddress == address(0) && received[0].unusedAmount == 100e18,
+            "old group restored"
+        );
+        (received, receivedCount) =
+            executor.providerQuotasByMemberId(MEMBER2_ID, address(joinToken), groups[1], 0, 1, false);
+        require(
+            receivedCount == 1 && received[0].boundTokenAddress == address(token) && received[0].usedAmount == 70e18,
+            "new group usage isolated"
+        );
 
-        (ids, quotaAmounts, used, total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_B_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 1 && ids[0] == MEMBER2_ID, "new group grant listed");
-        require(quotaAmounts[0] == 100e18 && used[0] == 70e18, "usage attributed to the current group");
+        (ProviderQuotaInfo[] memory grants, uint256 total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
+        require(total == 1 && grants[0].memberId == MEMBER2_ID, "old group grant kept");
+        require(grants[0].quotaAmount == 100e18 && grants[0].usedAmount == 0, "usage not attributed to the old group");
+
+        (grants, total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_B_ID, 0, 10, false);
+        require(total == 1 && grants[0].memberId == MEMBER2_ID, "new group grant listed");
+        require(grants[0].quotaAmount == 100e18 && grants[0].usedAmount == 70e18, "usage attributed to the current group");
 
         vm.prank(PROVIDER);
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 60e18);
+        executor.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(60e18));
 
-        (ids, quotaAmounts, used, total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 1 && quotaAmounts[0] == 40e18 && used[0] == 0, "stale group grant shrinks by the withdrawn part");
+        (grants, total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
+        require(total == 1 && grants[0].quotaAmount == 40e18 && grants[0].usedAmount == 0, "stale group grant shrinks by the withdrawn part");
 
-        (ids, quotaAmounts, used, total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_B_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 1 && ids[0] == MEMBER2_ID, "current group grant untouched");
-        require(quotaAmounts[0] == 100e18 && used[0] == 70e18, "current group usage untouched");
+        (grants, total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_B_ID, 0, 10, false);
+        require(total == 1 && grants[0].memberId == MEMBER2_ID, "current group grant untouched");
+        require(grants[0].quotaAmount == 100e18 && grants[0].usedAmount == 70e18, "current group usage untouched");
 
         vm.prank(PROVIDER);
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_B_ID, MEMBER2_ID, PROVIDER_ID, 30e18);
+        executor.withdrawProviderQuotas(address(joinToken), GROUP_B_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(30e18));
 
-        (ids, quotaAmounts, used, total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_B_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 1 && quotaAmounts[0] == 70e18 && used[0] == 70e18, "current group withdraw capped by availability");
+        (grants, total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_B_ID, 0, 10, false);
+        require(total == 1 && grants[0].quotaAmount == 70e18 && grants[0].usedAmount == 70e18, "current group withdraw capped by availability");
 
         JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
         require(
@@ -315,7 +335,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 100e18);
         _join(MEMBER2_ID, 60e18, PROVIDER_ID);
         vm.prank(PROVIDER);
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_B_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(100e18));
+        executor.addProviderQuotas(address(joinToken), GROUP_B_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(100e18));
         _exit(MEMBER2_ID);
         _joinAt(GROUP_B_ID, MEMBER2_ID, 70e18, PROVIDER_ID);
 
@@ -323,14 +343,14 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _quotaRemove(PROVIDER_ID, MEMBER2_ID);
         require(joinToken.balanceOf(PROVIDER) - providerBefore == 100e18, "stale grant refunded in full");
 
-        (uint256[] memory ids, uint256[] memory quotaAmounts, uint256[] memory used, uint256 total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
+        (ProviderQuotaInfo[] memory grants, uint256 total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
         require(total == 0, "released stale grant leaves the list");
 
-        (ids, quotaAmounts, used, total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_B_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 1 && ids[0] == MEMBER2_ID, "current group grant untouched");
-        require(quotaAmounts[0] == 100e18 && used[0] == 70e18, "current group usage untouched");
+        (grants, total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_B_ID, 0, 10, false);
+        require(total == 1 && grants[0].memberId == MEMBER2_ID, "current group grant untouched");
+        require(grants[0].quotaAmount == 100e18 && grants[0].usedAmount == 70e18, "current group usage untouched");
     }
 
     function testProviderQuotaWithdrawIsPartialAndKeepsParticipation() external {
@@ -341,30 +361,30 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _join(MEMBER2_ID, 40e18, PROVIDER_ID);
 
         vm.prank(PROVIDER);
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 40e18);
-        (uint256[] memory ids, uint256[] memory quotaAmounts, uint256[] memory used, uint256 total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 1 && ids[0] == MEMBER2_ID, "partially withdrawn grant stays listed");
-        require(quotaAmounts[0] == 60e18 && used[0] == 40e18, "withdraw only takes the unused part");
+        executor.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(40e18));
+        (ProviderQuotaInfo[] memory grants, uint256 total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
+        require(total == 1 && grants[0].memberId == MEMBER2_ID, "partially withdrawn grant stays listed");
+        require(grants[0].quotaAmount == 60e18 && grants[0].usedAmount == 40e18, "withdraw only takes the unused part");
 
         vm.prank(PROVIDER);
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 20e18);
-        (ids, quotaAmounts, used, total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 1 && quotaAmounts[0] == 40e18 && used[0] == 40e18, "fully used grant stays listed");
+        executor.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(20e18));
+        (grants, total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
+        require(total == 1 && grants[0].quotaAmount == 40e18 && grants[0].usedAmount == 40e18, "fully used grant stays listed");
 
-        (uint256[] memory groupIds, uint256 groupCount) = executor.groupIdsWithQuotaByProviderId(
-            address(token), PROVIDER_ID, 0, 1, false
+        (ProviderQuotaInfo[] memory quotas, uint256 count) =
+            executor.providerQuotasByMemberId(MEMBER2_ID, address(joinToken), GROUP_ID, 0, 1, false);
+        require(count == 1 && quotas[0].unusedAmount == 0, "fully used grant stays in member list");
+        require(quotas[0].usedAmount == 40e18, "used amount retained");
+        require(
+            quotas[0].boundTokenAddress == address(token) && quotas[0].boundActionId == ACTION_ID,
+            "fully used grant keeps its action"
         );
-        require(groupCount == 1 && groupIds[0] == GROUP_ID, "fully used grant keeps its group");
-        (uint256[] memory actionIds, uint256 actionCount) = executor.actionIdsWithQuotaByProviderIdByGroupId(
-            address(token), PROVIDER_ID, GROUP_ID, 0, 1, true
-        );
-        require(actionCount == 1 && actionIds[0] == ACTION_ID, "fully used grant keeps its action");
 
         vm.prank(PROVIDER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.InsufficientProviderQuota.selector, PROVIDER_ID, 1, 0));
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 1);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.InsufficientProviderQuota.selector, PROVIDER_ID, MEMBER2_ID, 1, 0));
+        executor.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(1));
 
         JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
         require(
@@ -379,25 +399,21 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _fundJoinTokenFor(PROVIDER, 50e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 50e18);
 
-        (uint256[] memory groupIds, uint256 groupCount) = executor.groupIdsWithQuotaByProviderId(
-            address(token), PROVIDER_ID, 0, 1, false
-        );
-        require(groupCount == 1 && groupIds[0] == GROUP_ID, "quota indexes its group");
-        (uint256[] memory actionIds, uint256 actionCount) = executor.actionIdsWithQuotaByProviderIdByGroupId(
-            address(token), PROVIDER_ID, GROUP_ID, 0, 1, true
-        );
-        require(actionCount == 1 && actionIds[0] == ACTION_ID, "quota indexes its action");
+        (ProviderQuotaInfo[] memory quotas, uint256 count) =
+            executor.providerQuotasByMemberId(MEMBER2_ID, address(joinToken), GROUP_ID, 0, 1, false);
+        require(count == 1 && quotas[0].groupId == GROUP_ID, "quota indexes its group");
+        require(quotas[0].boundTokenAddress == address(0) && quotas[0].unusedAmount == 50e18, "quota starts unbound");
 
         vm.prank(PROVIDER);
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 50e18);
-        (, , , uint256 total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
+        executor.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(50e18));
+        (, uint256 total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
         require(total == 0, "withdrawn unused grant leaves the list");
-        (, groupCount) = executor.groupIdsWithQuotaByProviderId(address(token), PROVIDER_ID, 0, 0, false);
-        (, actionCount) = executor.actionIdsWithQuotaByProviderIdByGroupId(
-            address(token), PROVIDER_ID, GROUP_ID, 0, 0, false
-        );
-        require(groupCount == 0 && actionCount == 0, "withdrawing the last quota removes both entries");
+        (quotas, count) =
+            executor.providerQuotasByMemberId(MEMBER2_ID, address(joinToken), GROUP_ID, 0, 1, true);
+        require(count == 0 && quotas.length == 0, "withdrawn grant leaves member index");
+        ProviderQuotaInfo memory info = executor.providerQuota(address(joinToken), GROUP_ID, PROVIDER_ID, MEMBER2_ID);
+        require(info.quotaAmount == 0 && info.usedAmount == 0 && info.boundTokenAddress == address(0), "empty lookup");
     }
 
     function testProviderQuotaAddAfterRemoveStartsFromZero() external {
@@ -410,15 +426,15 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _quotaRemove(PROVIDER_ID, MEMBER2_ID);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 25e18);
 
-        (uint256[] memory ids, uint256[] memory quotaAmounts, uint256[] memory used, uint256 total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 1 && ids[0] == MEMBER2_ID, "regrant listed");
-        require(quotaAmounts[0] == 25e18 && used[0] == 0, "regrant starts from zero");
+        (ProviderQuotaInfo[] memory grants, uint256 total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
+        require(total == 1 && grants[0].memberId == MEMBER2_ID, "regrant listed");
+        require(grants[0].quotaAmount == 25e18 && grants[0].usedAmount == 0, "regrant starts from zero");
 
         _join(MEMBER2_ID, 25e18, PROVIDER_ID);
         vm.prank(MEMBER2);
         vm.expectRevert(
-            abi.encodeWithSelector(IGroupActionJoinErrors.InsufficientProviderQuota.selector, PROVIDER_ID, 1, 0)
+            abi.encodeWithSelector(IGroupActionJoinErrors.InsufficientProviderQuota.selector, PROVIDER_ID, MEMBER2_ID, 1, 0)
         );
         executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 1, PROVIDER_ID, new string[](0));
     }
@@ -432,7 +448,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         vm.prank(MEMBER2);
         vm.expectRevert(
             abi.encodeWithSelector(
-                IGroupActionJoinErrors.InsufficientProviderQuota.selector, PROVIDER_ID, 80e18, 50e18
+                IGroupActionJoinErrors.InsufficientProviderQuota.selector, PROVIDER_ID, MEMBER2_ID, 80e18, 50e18
             )
         );
         executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 80e18, PROVIDER_ID, new string[](0));
@@ -455,10 +471,10 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
         require(info.joinedRound == 0 && info.ownAmount + info.providerAmount == 0, "membership cleared");
 
-        (uint256[] memory memberIds, uint256[] memory quotaAmounts, uint256[] memory used, uint256 total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 1 && memberIds[0] == MEMBER2_ID, "grant enumerated");
-        require(quotaAmounts[0] == 150e18 && used[0] == 0, "invested restored as quota");
+        (ProviderQuotaInfo[] memory grants, uint256 total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
+        require(total == 1 && grants[0].memberId == MEMBER2_ID, "grant enumerated");
+        require(grants[0].quotaAmount == 150e18 && grants[0].usedAmount == 0, "invested restored as quota");
 
         _join(MEMBER2_ID, 150e18, PROVIDER_ID);
         require(joinToken.balanceOf(address(executor)) == 150e18, "re-join moves no new tokens");
@@ -503,7 +519,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
         uint256 before = joinToken.balanceOf(PROVIDER);
         vm.prank(PROVIDER);
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 50e18);
+        executor.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(50e18));
         require(joinToken.balanceOf(PROVIDER) - before == 50e18, "unused quota paid out");
         JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
         require(
@@ -613,12 +629,6 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
             "small own top-up keeps an already qualifying bucket"
         );
 
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                IGroupActionJoinErrors.QuotaBelowMinJoinAmount.selector, MEMBER2_ID, 1e18 - 1, 1e18
-            )
-        );
-        _grantQuota(PROVIDER_ID, MEMBER2_ID, 1e18 - 1);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 2e18);
 
         vm.prank(MEMBER2);
@@ -687,55 +697,57 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         require(info.ownAmount == 1e18 && info.providerAmount == 1e18, "own bucket must re-enter at the minimum");
     }
 
-    function testQuotaRevokeKeepsOwnBucketAndMembership() external {
+    function testQuotaRevokeKeepsOwnBucketAndAllowsNewProviderWithoutRewritingHistory() external {
         _openJoinPhase();
         _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(MEMBER2, 1e18);
         _fundJoinTokenFor(PROVIDER, 2e18);
+        _fundJoinTokenFor(GROUP_OWNER, 3e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 2e18);
+        _grantQuota(GROUP_ID, MEMBER2_ID, 3e18);
         _join(MEMBER2_ID, 1e18, 0);
-        _join(MEMBER2_ID, 1e18, PROVIDER_ID);
+        _join(MEMBER2_ID, 2e18, PROVIDER_ID);
 
+        _atPhase(4);
+        vote.setVotesNum(address(token), 3, 1000e18);
+        vote.setVotesNumByProposalId(address(token), 3, ACTION_ID, 1000e18);
+        vm.expectRevert(
+            abi.encodeWithSelector(IGroupActionJoinErrors.ProviderSourceConflict.selector, MEMBER2_ID, PROVIDER_ID, GROUP_ID)
+        );
+        _join(MEMBER2_ID, 1e18, GROUP_ID);
         _quotaRemove(PROVIDER_ID, MEMBER2_ID);
-        JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
+        JoinInfo memory info = executor.joinInfo(address(token), 3, ACTION_ID, MEMBER2_ID);
         require(
-            info.joinedRound == 2 && info.ownAmount == 1e18 && info.providerAmount == 0,
+            info.joinedRound == 2 && info.ownAmount == 1e18 && info.providerId == 0 && info.providerAmount == 0,
             "own floor survives quota revoke"
         );
         require(executor.isJoined(address(token), ACTION_ID, MEMBER2_ID), "not force exited");
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.BelowMinJoinAmount.selector, 1, 1e18));
+        _join(MEMBER2_ID, 1, GROUP_ID);
+        _join(MEMBER2_ID, 1e18, GROUP_ID);
+        info = executor.joinInfo(address(token), 3, ACTION_ID, MEMBER2_ID);
+        require(info.providerId == GROUP_ID && info.providerAmount == 1e18, "replacement provider");
+        require(info.joinedRound == 2 && info.ownAmount == 1e18, "continued membership");
+        info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
+        require(info.providerId == PROVIDER_ID && info.providerAmount == 2e18, "original provider in closed round");
     }
 
-    function testProviderQuotaKeepsMinimumOnGrantAndUnusedWithdraw() external {
+    function testQuotaGrantAndWithdrawalAreIndependentOfActionMinimum() external {
         _openJoinPhase();
         _establishProvider(GROUP_ID, PROVIDER_ID);
-        _fundJoinTokenFor(PROVIDER, 5e18);
-
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                IGroupActionJoinErrors.QuotaBelowMinJoinAmount.selector, MEMBER2_ID, 1e18 - 1, 1e18
-            )
-        );
+        _fundJoinTokenFor(PROVIDER, 2e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 1e18 - 1);
-
-        _grantQuota(PROVIDER_ID, MEMBER2_ID, 1e18);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.BelowMinJoinAmount.selector, 1e18 - 1, 1e18));
+        _join(MEMBER2_ID, 1e18 - 1, PROVIDER_ID);
+        _grantQuota(PROVIDER_ID, MEMBER2_ID, 2);
         vm.prank(PROVIDER);
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(1));
-
-        vm.prank(PROVIDER);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                IGroupActionJoinErrors.QuotaBelowMinJoinAmount.selector, MEMBER2_ID, 1e18 - 1, 1e18
-            )
-        );
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 2);
-
-        vm.prank(PROVIDER);
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 1);
-        vm.prank(PROVIDER);
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 1e18);
-        (, , , uint256 total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 0, "zero quota is allowed");
+        executor.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(2));
+        (ProviderQuotaInfo[] memory quotas, uint256 count) =
+            executor.providerQuotasByMemberId(MEMBER2_ID, address(joinToken), GROUP_ID, 0, 2, false);
+        require(count == 1 && quotas[0].quotaAmount == 1e18 - 1, "small remainder after top-up");
+        _grantQuota(PROVIDER_ID, MEMBER2_ID, 1);
+        _join(MEMBER2_ID, 1e18, PROVIDER_ID);
+        require(executor.isJoined(address(token), ACTION_ID, MEMBER2_ID), "joined at minimum");
     }
 
     function testProviderQuotaWithdrawUsesTotalWhenUsedExists() external {
@@ -746,13 +758,13 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _join(MEMBER2_ID, 2e18, PROVIDER_ID);
 
         vm.prank(PROVIDER);
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 0.5e18);
+        executor.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(0.5e18));
 
-        (uint256[] memory memberIds, uint256[] memory quotaAmounts, uint256[] memory used, uint256 total) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
-        require(total == 1 && memberIds[0] == MEMBER2_ID, "remaining grant stays listed");
-        require(quotaAmounts[0] == 2.5e18 && used[0] == 2e18, "total quota, not unused quota, is checked");
-        require(quotaAmounts[0] - used[0] == 0.5e18, "unused remainder may be below the minimum");
+        (ProviderQuotaInfo[] memory grants, uint256 total) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
+        require(total == 1 && grants[0].memberId == MEMBER2_ID, "remaining grant stays listed");
+        require(grants[0].quotaAmount == 2.5e18 && grants[0].usedAmount == 2e18, "total quota, not unused quota, is checked");
+        require(grants[0].unusedAmount == 0.5e18, "unused remainder may be below the minimum");
         require(
             executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID).providerAmount == 2e18,
             "participation stays"
@@ -783,7 +795,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 1e18);
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.ZeroQuotaAmount.selector, MEMBER2_ID));
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 0);
+        executor.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(0));
     }
 
     function testProviderQuotaWithdrawAmountExceeded() external {
@@ -796,10 +808,10 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         vm.prank(PROVIDER);
         vm.expectRevert(
             abi.encodeWithSelector(
-                IGroupActionJoinErrors.InsufficientProviderQuota.selector, PROVIDER_ID, 1e18 + 1, 1e18
+                IGroupActionJoinErrors.InsufficientProviderQuota.selector, PROVIDER_ID, MEMBER2_ID, 1e18 + 1, 1e18
             )
         );
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 1e18 + 1);
+        executor.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(1e18 + 1));
     }
 
     function testProviderQuotaReverts() external {
@@ -808,55 +820,55 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.ZeroGroupId.selector));
-        executor.addProviderQuota(address(token), ACTION_ID, 0, PROVIDER_ID, _ids(MEMBER2_ID), _ids(1e18));
+        executor.addProviderQuotas(address(joinToken), 0, PROVIDER_ID, _ids(MEMBER2_ID), _ids(1e18));
 
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.ZeroGroupId.selector));
-        executor.removeProviderQuota(address(token), ACTION_ID, 0, PROVIDER_ID, _ids(MEMBER2_ID));
+        executor.removeProviderQuotas(address(joinToken), 0, PROVIDER_ID, _ids(MEMBER2_ID));
 
         uint256[] memory memberIds = new uint256[](2);
         memberIds[0] = MEMBER2_ID;
         memberIds[1] = PROVIDER_ID;
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.QuotaArrayLengthMismatch.selector, 2, 1));
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, memberIds, _ids(1e18));
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, memberIds, _ids(1e18));
 
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.ZeroGroupId.selector));
-        executor.addProviderQuota(address(token), ACTION_ID, 0, PROVIDER_ID, memberIds, _ids(1e18));
+        executor.addProviderQuotas(address(joinToken), 0, PROVIDER_ID, memberIds, _ids(1e18));
 
         vm.prank(PROVIDER);
         vm.expectRevert(
             abi.encodeWithSelector(IGroupActionJoinErrors.QuotaMemberIsProvider.selector, PROVIDER_ID)
         );
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(PROVIDER_ID), _ids(1e18));
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(PROVIDER_ID), _ids(1e18));
 
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.QuotaMemberIsGroupOwner.selector, GROUP_ID));
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(GROUP_ID), _ids(0));
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(GROUP_ID), _ids(0));
 
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.ZeroQuotaAmount.selector, MEMBER2_ID));
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(0));
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(0));
 
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IERC721Errors.ERC721NonexistentToken.selector, uint256(0)));
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(0), _ids(1e18));
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(0), _ids(1e18));
 
         vm.prank(PROVIDER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.ProviderNotInGroup.selector, GROUP_ID, PROVIDER_ID, ACTION_ID));
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(1e18));
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.ProviderNotInGroup.selector, GROUP_ID, PROVIDER_ID, MEMBER2_ID));
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(1e18));
 
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.QuotaNotGranted.selector, GROUP_ID, PROVIDER_ID, MEMBER2_ID));
-        executor.removeProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID));
+        executor.removeProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID));
 
         vm.prank(MEMBER1);
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotMemberOwner.selector, PROVIDER_ID));
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(1e18));
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(1e18));
 
         vm.prank(MEMBER1);
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotMemberOwner.selector, PROVIDER_ID));
-        executor.withdrawProviderQuota(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, PROVIDER_ID, 1e18);
+        executor.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(1e18));
     }
 }

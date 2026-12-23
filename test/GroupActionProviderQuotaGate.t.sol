@@ -41,7 +41,7 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
         vm.prank(GROUP_OWNER);
         executor.join(address(token), ACTION_ID, GROUP_ID, GROUP_B_ID, 1e18, 0, new string[](0));
         vm.prank(GROUP_OWNER);
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, GROUP_B_ID, _ids(MEMBER1_ID), _ids(1e18));
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, GROUP_B_ID, _ids(MEMBER1_ID), _ids(1e18));
         _join(MEMBER1_ID, 1e18, GROUP_B_ID);
         _assertGroupRoot(GROUP_ID);
         _assertAttribution(MEMBER1_ID, GROUP_B_ID);
@@ -50,13 +50,13 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
     function testEmptyQuotaBatchDoesNotRequireAnAttribution() external {
         uint256 balance = joinToken.balanceOf(PROVIDER);
         vm.prank(PROVIDER);
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, new uint256[](0), new uint256[](0));
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, new uint256[](0), new uint256[](0));
         _assertQuotaCount(PROVIDER_ID, 0);
         require(joinToken.balanceOf(PROVIDER) == balance, "no deposit for empty quota batch");
     }
 
     function testFirstAttributionNeedsAProviderThatHasJoinedTheGroup() external {
-        vm.expectRevert(_providerNotInGroup(PROVIDER_ID));
+        vm.expectRevert(_providerNotInGroup(PROVIDER_ID, MEMBER1_ID));
         _grantQuota(PROVIDER_ID, MEMBER1_ID, 1e18);
         _assertQuotaCount(PROVIDER_ID, 0);
     }
@@ -156,7 +156,7 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
         memberNFT.setOwner(GROUP_B_ID, GROUP_OWNER);
         _activateGroupWith(GROUP_B_ID, "group");
         _joinAt(GROUP_B_ID, PROVIDER_ID, 1e18, 0);
-        vm.expectRevert(_providerNotInGroup(PROVIDER_ID));
+        vm.expectRevert(_providerNotInGroup(PROVIDER_ID, MEMBER1_ID));
         _grantQuota(PROVIDER_ID, MEMBER1_ID, 1e18);
     }
 
@@ -192,23 +192,23 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
 
         vm.prank(MEMBER1);
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotMemberOwner.selector, PROVIDER_ID));
-        executor.addProviderQuota(address(token), ACTION_ID, 0, PROVIDER_ID, ids, empty);
+        executor.addProviderQuotas(address(joinToken), 0, PROVIDER_ID, ids, empty);
 
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.ZeroGroupId.selector));
-        executor.addProviderQuota(address(token), ACTION_ID, 0, PROVIDER_ID, ids, empty);
+        executor.addProviderQuotas(address(joinToken), 0, PROVIDER_ID, ids, empty);
 
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.GroupNotExist.selector, unmintedGroup));
-        executor.addProviderQuota(address(token), ACTION_ID, unmintedGroup, PROVIDER_ID, ids, empty);
-
-        vm.prank(PROVIDER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.GroupNotActive.selector, GROUP_B_ID));
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_B_ID, PROVIDER_ID, ids, empty);
+        executor.addProviderQuotas(address(joinToken), unmintedGroup, PROVIDER_ID, ids, empty);
 
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.QuotaArrayLengthMismatch.selector, 1, 0));
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, ids, empty);
+        executor.addProviderQuotas(address(joinToken), GROUP_B_ID, PROVIDER_ID, ids, empty);
+
+        vm.prank(PROVIDER);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.QuotaArrayLengthMismatch.selector, 1, 0));
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, ids, empty);
     }
 
     function testQuotaElementFailuresPrecedeEligibility() external {
@@ -222,7 +222,7 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
         _grantQuota(PROVIDER_ID, 99, 0);
         vm.expectRevert(abi.encodeWithSelector(IERC721Errors.ERC721NonexistentToken.selector, 99));
         _grantQuota(PROVIDER_ID, 99, 1e18);
-        vm.expectRevert(_providerNotInGroup(PROVIDER_ID));
+        vm.expectRevert(_providerNotInGroup(PROVIDER_ID, MEMBER1_ID));
         _grantQuota(PROVIDER_ID, MEMBER1_ID, 1e18);
     }
 
@@ -236,16 +236,16 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
         amounts[1] = 1e18;
         uint256 balance = joinToken.balanceOf(PROVIDER);
         vm.prank(PROVIDER);
-        vm.expectRevert(_providerNotInGroup(PROVIDER_ID));
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, ids, amounts);
+        vm.expectRevert(_providerNotInGroup(PROVIDER_ID, MEMBER2_ID));
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, ids, amounts);
         _assertQuotaCount(PROVIDER_ID, 0);
         require(joinToken.balanceOf(PROVIDER) == balance, "prior recipient deposit rolled back");
     }
 
     function testFirstJoinsCannotFormTwoMemberCycle() external {
-        vm.expectRevert(_providerNotInGroup(MEMBER2_ID));
+        vm.expectRevert(_providerNotInGroup(MEMBER2_ID, MEMBER1_ID));
         _grantQuota(MEMBER2_ID, MEMBER1_ID, 1e18);
-        vm.expectRevert(_providerNotInGroup(MEMBER1_ID));
+        vm.expectRevert(_providerNotInGroup(MEMBER1_ID, MEMBER2_ID));
         _grantQuota(MEMBER1_ID, MEMBER2_ID, 1e18);
 
         _join(MEMBER2_ID, 1e18, 0);
@@ -258,11 +258,11 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
     }
 
     function testFirstJoinsCannotFormThreeMemberCycle() external {
-        vm.expectRevert(_providerNotInGroup(MEMBER2_ID));
+        vm.expectRevert(_providerNotInGroup(MEMBER2_ID, MEMBER1_ID));
         _grantQuota(MEMBER2_ID, MEMBER1_ID, 1e18);
-        vm.expectRevert(_providerNotInGroup(PROVIDER_ID));
+        vm.expectRevert(_providerNotInGroup(PROVIDER_ID, MEMBER2_ID));
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 1e18);
-        vm.expectRevert(_providerNotInGroup(MEMBER1_ID));
+        vm.expectRevert(_providerNotInGroup(MEMBER1_ID, PROVIDER_ID));
         _grantQuota(MEMBER1_ID, PROVIDER_ID, 1e18);
 
         _join(PROVIDER_ID, 1e18, 0);
@@ -277,12 +277,12 @@ contract GroupActionProviderQuotaGateTest is GroupActionExecutorTestBase {
         _assertAttribution(PROVIDER_ID, GROUP_ID);
     }
 
-    function _providerNotInGroup(uint256 providerId) private pure returns (bytes memory) {
-        return abi.encodeWithSelector(IGroupActionJoinErrors.ProviderNotInGroup.selector, GROUP_ID, providerId, ACTION_ID);
+    function _providerNotInGroup(uint256 providerId, uint256 memberId) private pure returns (bytes memory) {
+        return abi.encodeWithSelector(IGroupActionJoinErrors.ProviderNotInGroup.selector, GROUP_ID, providerId, memberId);
     }
 
     function _assertQuotaCount(uint256 providerId, uint256 expected) private view {
-        (,,, uint256 total) = executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, providerId, 0, 0, false);
+        (, uint256 total) = executor.providerQuotasByProviderId(providerId, address(joinToken), GROUP_ID, 0, 0, false);
         require(total == expected, "quota count");
     }
 

@@ -212,21 +212,4 @@ interface IGroupActionExecutor is
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory providerIds, uint256 totalCount);
-
-    function groupIdsWithQuotaByProviderId(
-        address tokenAddress,
-        uint256 providerId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory groupIds, uint256 totalCount);
-
-    function actionIdsWithQuotaByProviderIdByGroupId(
-        address tokenAddress,
-        uint256 providerId,
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory actionIds, uint256 totalCount);
 }

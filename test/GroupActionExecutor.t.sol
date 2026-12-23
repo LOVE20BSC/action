@@ -3,6 +3,7 @@ pragma solidity =0.8.37;
 
 import {GroupActionExecutor} from "../src/GroupActionExecutor.sol";
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
+import {IGroupActionJoinErrors, JoinInfo, ProviderQuotaInfo} from "../src/interfaces/IGroupActionJoin.sol";
 import {IGroupActionExecutorErrors} from "../src/interfaces/IGroupActionExecutor.sol";
 import {IMemberRewardExecutor, MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
@@ -309,46 +310,55 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         require(executor.currentVoteRound() == 3, "vote round getter");
     }
 
-    function testProviderQuotaAndAmountsConsistency() external {
+    function testProviderQuotaAndJoinInfoConsistency() external {
         _openJoinPhase();
         _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 250e18);
-
-        uint256 secondProviderId = 11;
-        address secondProvider = address(0x1008);
-        memberNFT.setOwner(secondProviderId, secondProvider);
-        _fundJoinTokenFor(secondProvider, 100e18);
 
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 200e18);
         _grantQuota(PROVIDER_ID, MEMBER1_ID, 50e18);
 
         vm.prank(MEMBER2);
         executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 120e18, PROVIDER_ID, new string[](0));
-        vm.prank(secondProvider);
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, secondProviderId, _ids(MEMBER2_ID), _ids(100e18));
-        vm.prank(MEMBER2);
-        executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 80e18, secondProviderId, new string[](0));
         _join(MEMBER1_ID, 50e18, PROVIDER_ID);
 
-        (uint256[] memory providerIds, uint256[] memory amounts, uint256 total) =
-            executor.providerAmountsByMemberId(address(token), 2, ACTION_ID, MEMBER2_ID, 0, 10, false);
-        require(total == 2, "two sources");
-        require(providerIds[0] == PROVIDER_ID && amounts[0] == 120e18, "first source");
-        require(providerIds[1] == secondProviderId && amounts[1] == 80e18, "second source");
-        require(
-            amounts[0] + amounts[1] == executor.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER2_ID),
-            "sources sum to join amount"
-        );
+        JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
+        require(info.providerId == PROVIDER_ID && info.providerAmount == 120e18, "single provider source");
 
-        (uint256[] memory memberIds, uint256[] memory quotaAmounts, uint256[] memory used, uint256 quotaTotal) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, PROVIDER_ID, 0, 10, false);
-        require(quotaTotal == 2, "fully used grant stays listed");
-        require(memberIds[0] == MEMBER2_ID && quotaAmounts[0] == 200e18 && used[0] == 120e18, "partially used row");
-        require(memberIds[1] == MEMBER1_ID && quotaAmounts[1] == 50e18 && used[1] == 50e18, "fully used row");
-        (memberIds, quotaAmounts, used, quotaTotal) =
-            executor.providerQuotas(address(token), ACTION_ID, GROUP_ID, secondProviderId, 0, 10, false);
-        require(quotaTotal == 1 && memberIds[0] == MEMBER2_ID, "second quota table");
-        require(quotaAmounts[0] == 100e18 && used[0] == 80e18, "second grant tracked");
+        (ProviderQuotaInfo[] memory grants, uint256 totalCount) =
+            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
+        require(totalCount == 2, "fully used grant stays listed");
+        require(grants[0].memberId == MEMBER2_ID && grants[0].quotaAmount == 200e18 && grants[0].usedAmount == 120e18, "partially used row");
+        require(grants[1].memberId == MEMBER1_ID && grants[1].quotaAmount == 50e18 && grants[1].usedAmount == 50e18, "fully used row");
+        require(info.ownAmount + info.providerAmount == executor.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER2_ID), "join info totals");
+    }
+
+    function testOneProviderSourcePerAction() external {
+        _openJoinPhase();
+        _establishProvider(GROUP_ID, PROVIDER_ID);
+        uint256 secondProviderId = 11;
+        address secondProvider = address(0x1008);
+        memberNFT.setOwner(secondProviderId, secondProvider);
+        _establishProvider(GROUP_ID, secondProviderId);
+        _fundJoinTokenFor(PROVIDER, 2e18);
+        _fundJoinTokenFor(secondProvider, 2e18);
+        _grantQuota(PROVIDER_ID, MEMBER2_ID, 2e18);
+        vm.prank(secondProvider);
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, secondProviderId, _ids(MEMBER2_ID), _ids(2e18));
+
+        _join(MEMBER2_ID, 1e18, PROVIDER_ID);
+        vm.prank(MEMBER2);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IGroupActionJoinErrors.ProviderSourceConflict.selector, MEMBER2_ID, PROVIDER_ID, secondProviderId
+            )
+        );
+        executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 1e18, secondProviderId, new string[](0));
+
+        _exit(MEMBER2_ID);
+        _join(MEMBER2_ID, 1e18, secondProviderId);
+        JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
+        require(info.providerId == secondProviderId && info.providerAmount == 1e18, "provider can replace after exit");
     }
 
     function testRoundGettersAndGuards() external {

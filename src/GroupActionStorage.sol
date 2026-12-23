@@ -51,6 +51,19 @@ library GroupActionStorage {
         mapping(uint256 => ProviderActionRewardStats) byProviderId;
     }
 
+    struct ProviderQuotaState {
+        uint256 quotaAmount;
+        address boundTokenAddress;
+        uint256 boundActionId;
+    }
+
+    struct QuotaIndexState {
+        AddressSet.Storage quotaTokenAddresses;
+        mapping(address => Uint256Set.Storage) groupIdsByQuotaTokenAddress;
+        // Quota token => group => providers for a member, or members for a provider.
+        mapping(address => mapping(uint256 => Uint256Set.Storage)) counterpartyIdsByQuotaTokenAddressByGroupId;
+    }
+
     struct VerifierCandidate {
         // First vote round covered by the outstanding stake. Zero means no stake to settle, even for a zero deposit.
         uint256 stakeStartRound;
@@ -78,34 +91,29 @@ library GroupActionStorage {
         // tokenAddress => actionId => verification schema descriptions
         mapping(address => mapping(uint256 => string[])) verificationDescriptionsByActionId;
 
-        // tokenAddress => actionId => groupId => group info
-        // tokenAddress => actionId => groupId => description history by round
-
         // tokenAddress => actionId => memberId => joined round history
         mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) joinedRoundHistoryByMemberId;
         // tokenAddress => actionId => memberId => group id history
-        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) groupHistoryByMemberId;
+        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) groupIdHistoryByMemberId;
         // tokenAddress => actionId => memberId => own amount history (providerId 0)
         mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) ownAmountHistoryByMemberId;
-        // tokenAddress => actionId => memberId => aggregate provider amount history
+        // tokenAddress => actionId => memberId => amount used from the active provider
         mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) providerAmountHistoryByMemberId;
-        // tokenAddress => actionId => memberId => provider ids with balance, per round
-        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256Set.Storage))) providerIdsByMemberId;
-        // tokenAddress => actionId => memberId => providerId => provider amount history
-        mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History)))) providerAmountByMemberIdByProviderId;
+        // tokenAddress => actionId => memberId => provider id history
+        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) providerIdHistoryByMemberId;
         // tokenAddress => actionId => groupId => member ids per round
         mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256Set.Storage))) memberIdsByGroupId;
         // tokenAddress => actionId => group ids per round
         mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) groupIdsByRound;
         // tokenAddress => actionId => groupId => total joined amount history
-        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) joinedAmountByGroupId;
+        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) joinedAmountHistoryByGroupId;
         // tokenAddress => actionId => total joined amount history
-        mapping(address => mapping(uint256 => RoundHistoryUint256.History)) joinedAmountByActionId;
+        mapping(address => mapping(uint256 => RoundHistoryUint256.History)) joinedAmountHistoryByActionId;
 
-        // tokenAddress => actionId => groupId => providerId => member ids with an outstanding grant
-        mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => Uint256Set.Storage)))) quotaMemberIdsByGroupIdByProviderId;
-        // tokenAddress => actionId => groupId => providerId => memberId => granted quota amount
-        mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256))))) quotaAmountByGroupIdByProviderIdByMemberId;
+        // Quota token => group => provider => member => outstanding grant.
+        mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => ProviderQuotaState)))) providerQuotas;
+        mapping(uint256 => QuotaIndexState) quotaIndexByMemberId;
+        mapping(uint256 => QuotaIndexState) quotaIndexByProviderId;
 
         // groupId => memberId => count of actions the member currently joins in the group
         mapping(uint256 => mapping(uint256 => uint256)) membershipCountByGroupIdByMemberId;
@@ -191,12 +199,6 @@ library GroupActionStorage {
         // tokenAddress => round => actionId => groupId => positive-score Provider ids across layers
         mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256[]))))
             providerIdsByGroupIdByActionId;
-        // tokenAddress => providerId => group ids with outstanding quota grants
-        mapping(address => mapping(uint256 => Uint256Set.Storage)) quotaGroupIdsByProviderId;
-        // tokenAddress => providerId => groupId => action ids with outstanding quota grants
-        mapping(address => mapping(uint256 => mapping(uint256 => Uint256Set.Storage)))
-            quotaActionIdsByProviderIdByGroupId;
-
         // tokenAddress => total outstanding verifier collateral across actions, by join round
         mapping(address => RoundHistoryUint256.History) totalVerifierStakeHistory;
         // tokenAddress => verifierId => outstanding verifier collateral across actions, by join round
@@ -253,7 +255,7 @@ library GroupActionStorage {
         uint256 actionId,
         uint256 memberId
     ) internal view returns (uint256 score, bool verified) {
-        uint256 groupId = self.groupHistoryByMemberId[tokenAddress][actionId][memberId].value(round);
+        uint256 groupId = self.groupIdHistoryByMemberId[tokenAddress][actionId][memberId].value(round);
         if (groupId == 0) {
             return (0, false);
         }

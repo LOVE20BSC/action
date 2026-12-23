@@ -160,7 +160,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
         for (uint256 providerId = topProviderId; providerId > FIRST_PROVIDER_ID; --providerId) {
             uint256 memberId = providerId - 1;
             vm.prank(_participant(providerId));
-            group.addProviderQuota(address(token), actionId, OWNER_ID, providerId, _one(memberId), _one(1));
+            group.addProviderQuotas(address(token), OWNER_ID, providerId, _one(memberId), _one(1));
             vm.prank(_participant(memberId));
             group.join(address(token), actionId, OWNER_ID, memberId, 1, providerId, new string[](0));
         }
@@ -171,7 +171,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
         for (uint256 offset; offset < SPONSORED_COUNT; offset += BATCH_SIZE) {
             for (uint256 i; i < BATCH_SIZE; ++i) ids[i] = FIRST_SPONSORED_ID + offset + i;
             vm.prank(_participant(FIRST_PROVIDER_ID));
-            group.addProviderQuota(address(token), actionId, OWNER_ID, FIRST_PROVIDER_ID, ids, amounts);
+            group.addProviderQuotas(address(token), OWNER_ID, FIRST_PROVIDER_ID, ids, amounts);
         }
     }
 

@@ -192,11 +192,11 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
         groupManager.activateGroup(address(token), sourceActionId, GROUP_ID, "Group");
         _join(upstreamId, 5, 0);
         vm.prank(member1);
-        group.addProviderQuota(address(token), sourceActionId, GROUP_ID, upstreamId, _single(PROVIDER_ID), _single(2));
+        group.addProviderQuotas(address(token), GROUP_ID, upstreamId, _single(PROVIDER_ID), _single(2));
         _join(PROVIDER_ID, 2, upstreamId);
         _join(PROVIDER_ID, 3, 0);
         vm.prank(member2);
-        group.addProviderQuota(address(token), sourceActionId, GROUP_ID, PROVIDER_ID, _single(actorId), _single(3));
+        group.addProviderQuotas(address(token), GROUP_ID, PROVIDER_ID, _single(actorId), _single(3));
         _join(actorId, 3, PROVIDER_ID);
         _join(GROUP_ID, 2, 0);
     }

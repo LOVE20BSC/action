@@ -191,7 +191,7 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
     function test_MemberOutsideMemberSetReturnsZero() external {
         _bindVerifier();
         _submit(GROUP_A, 0, _scores(100));
-        _layout.groupHistoryByMemberId[TOKEN][ACTION_ID][9].record(ROUND, GROUP_A);
+        _layout.groupIdHistoryByMemberId[TOKEN][ACTION_ID][9].record(ROUND, GROUP_A);
 
         (uint256 score, bool verified) = GroupActionVerify.originScore(_layout, TOKEN, ROUND, ACTION_ID, 9);
         require(score == 0 && !verified, "absent from member set is unverified");
@@ -290,9 +290,9 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
         _bindVerifier();
         // Member 2 leaves and re-joins within the round: the round keeps the final arrangement [1, 3, 2].
         _layout.memberIdsByGroupId[TOKEN][ACTION_ID][GROUP_A].remove(ROUND, 2);
-        _layout.groupHistoryByMemberId[TOKEN][ACTION_ID][2].record(ROUND, 0);
+        _layout.groupIdHistoryByMemberId[TOKEN][ACTION_ID][2].record(ROUND, 0);
         _layout.memberIdsByGroupId[TOKEN][ACTION_ID][GROUP_A].add(ROUND, 2);
-        _layout.groupHistoryByMemberId[TOKEN][ACTION_ID][2].record(ROUND, GROUP_A);
+        _layout.groupIdHistoryByMemberId[TOKEN][ACTION_ID][2].record(ROUND, GROUP_A);
 
         _submit(GROUP_A, 0, _scores(100, 90, 80));
 
@@ -374,7 +374,7 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
 
     function _seedMember(uint256 memberId, uint256 groupId, uint256 amount) internal {
         _layout.memberIdsByGroupId[TOKEN][ACTION_ID][groupId].add(ROUND, memberId);
-        _layout.groupHistoryByMemberId[TOKEN][ACTION_ID][memberId].record(ROUND, groupId);
+        _layout.groupIdHistoryByMemberId[TOKEN][ACTION_ID][memberId].record(ROUND, groupId);
         _layout.ownAmountHistoryByMemberId[TOKEN][ACTION_ID][memberId].record(ROUND, amount);
     }
 

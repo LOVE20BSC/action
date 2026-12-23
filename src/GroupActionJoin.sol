@@ -6,8 +6,7 @@ import {ActionRoundAxis} from "./ActionRoundAxis.sol";
 import {GroupActionManager} from "./GroupActionManager.sol";
 import {ParticipationIndexes} from "./ParticipationIndexes.sol";
 import {IGroupActionExecutorErrors} from "./interfaces/IGroupActionExecutor.sol";
-import {IGroupActionJoinEvents, IGroupActionJoinErrors, JoinInfo} from "./interfaces/IGroupActionJoin.sol";
-import {IGroupActionManagerErrors} from "./interfaces/IGroupActionManager.sol";
+import {IGroupActionJoinEvents, IGroupActionJoinErrors, JoinInfo, ProviderQuotaInfo} from "./interfaces/IGroupActionJoin.sol";
 import {IMemberNFT} from "@core/interfaces/IMemberNFT.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -30,8 +29,14 @@ library GroupActionJoin {
     using SafeERC20 for IERC20;
     using Uint256Set for Uint256Set.Storage;
 
+    struct QuotaRemoval {
+        uint256 refundAmount;
+        address tokenAddress;
+        uint256 actionId;
+        bool membershipEnds;
+    }
+
     modifier onlyMemberOwner(
-        GroupActionStorage.Layout storage self,
         GroupActionStorage.Protocol memory protocol,
         uint256 memberId
     ) {
@@ -52,7 +57,7 @@ library GroupActionJoin {
         uint256 amount,
         uint256 providerId,
         string[] calldata verificationValues
-    ) external onlyMemberOwner(self, protocol, memberId) {
+    ) external onlyMemberOwner(protocol, memberId) {
         _join(self, protocol, tokenAddress, actionId, groupId, memberId, amount, providerId, verificationValues);
     }
 
@@ -73,17 +78,17 @@ library GroupActionJoin {
         if (groupId == 0) {
             revert IGroupActionJoinErrors.ZeroGroupId();
         }
-        uint256 createdRound = self.createdRoundByActionId[tokenAddress][actionId];
-        if (createdRound == 0) {
+        uint256 createdPhase = self.createdRoundByActionId[tokenAddress][actionId];
+        if (createdPhase == 0) {
             revert IActionExecutorErrors.ActionNotCreated(tokenAddress, actionId);
         }
         uint256 currentPhase = IPhase(protocol.phaseAddress).currentPhase();
-        if (currentPhase <= createdRound) {
-            revert IGroupActionJoinErrors.JoinNotOpen(tokenAddress, actionId, currentPhase, createdRound);
+        if (currentPhase <= createdPhase) {
+            revert IGroupActionJoinErrors.JoinNotOpen(tokenAddress, actionId, currentPhase, createdPhase);
         }
         GroupActionManager.groupOwnerOrRevert(protocol, groupId);
 
-        uint256 joinedGroupId = self.groupHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
+        uint256 joinedGroupId = self.groupIdHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
         if (joinedGroupId != 0 && joinedGroupId != groupId) {
             revert IGroupActionJoinErrors.AlreadyInOtherGroup(memberId, joinedGroupId, groupId);
         }
@@ -139,9 +144,13 @@ library GroupActionJoin {
             joinToken.safeTransferFrom(msg.sender, address(this), amount);
             return;
         }
-        uint256 balanceBefore = joinToken.balanceOf(address(this));
-        joinToken.safeTransferFrom(msg.sender, address(this), amount);
-        uint256 received = joinToken.balanceOf(address(this)) - balanceBefore;
+        _pullToken(joinToken, amount);
+    }
+
+    function _pullToken(IERC20 token, uint256 amount) private {
+        uint256 balanceBefore = token.balanceOf(address(this));
+        token.safeTransferFrom(msg.sender, address(this), amount);
+        uint256 received = token.balanceOf(address(this)) - balanceBefore;
         if (received != amount) {
             revert IGroupActionJoinErrors.InexactJoinTokenTransfer(amount, received);
         }
@@ -158,9 +167,13 @@ library GroupActionJoin {
             joinToken.safeTransfer(msg.sender, amount);
             return;
         }
-        uint256 balanceBefore = joinToken.balanceOf(msg.sender);
-        joinToken.safeTransfer(msg.sender, amount);
-        uint256 received = joinToken.balanceOf(msg.sender) - balanceBefore;
+        _pushToken(joinToken, amount);
+    }
+
+    function _pushToken(IERC20 token, uint256 amount) private {
+        uint256 balanceBefore = token.balanceOf(msg.sender);
+        token.safeTransfer(msg.sender, amount);
+        uint256 received = token.balanceOf(msg.sender) - balanceBefore;
         if (received != amount) {
             revert IGroupActionJoinErrors.InexactJoinTokenTransfer(amount, received);
         }
@@ -174,7 +187,7 @@ library GroupActionJoin {
         uint256 actionId,
         uint256 memberId,
         uint256 amount
-    ) external onlyMemberOwner(self, protocol, memberId) {
+    ) external onlyMemberOwner(protocol, memberId) {
         if (amount == 0) {
             revert IGroupActionJoinErrors.ZeroParticipationAmount();
         }
@@ -184,7 +197,7 @@ library GroupActionJoin {
         if (amount > ownAmount) {
             revert IGroupActionJoinErrors.WithdrawAmountExceeded(amount, ownAmount);
         }
-        uint256 groupId = self.groupHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
+        uint256 groupId = self.groupIdHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
 
         if (
             _withdrawOwnAmount(self, tokenAddress, round, actionId, groupId, memberId, ownAmount, amount)
@@ -194,24 +207,64 @@ library GroupActionJoin {
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function withdrawProviderQuota(
+    function withdrawProviderQuotas(
         GroupActionStorage.Layout storage self,
         GroupActionStorage.Protocol memory protocol,
-        address tokenAddress,
-        uint256 actionId,
+        address quotaTokenAddress,
         uint256 groupId,
-        uint256 memberId,
         uint256 providerId,
-        uint256 amount
-    ) external onlyMemberOwner(self, protocol, providerId) {
-        if (amount == 0) {
-            revert IGroupActionJoinErrors.ZeroQuotaAmount(memberId);
-        }
+        uint256[] calldata memberIds,
+        uint256[] calldata amounts
+    ) external onlyMemberOwner(protocol, providerId) {
         if (groupId == 0) {
             revert IGroupActionJoinErrors.ZeroGroupId();
         }
         GroupActionManager.groupOwnerOrRevert(protocol, groupId);
-        _withdrawProviderQuota(self, tokenAddress, actionId, groupId, memberId, providerId, amount);
+        if (memberIds.length != amounts.length) {
+            revert IGroupActionJoinErrors.QuotaArrayLengthMismatch(memberIds.length, amounts.length);
+        }
+        if (memberIds.length == 0) return;
+        uint256 totalRefundAmount = 0;
+        // forge-lint: disable-next-item(require-revert-in-loop)
+        for (uint256 i = 0; i < memberIds.length; ++i) {
+            totalRefundAmount += _withdrawProviderQuota(
+                self, quotaTokenAddress, groupId, providerId, memberIds[i], amounts[i]
+            );
+        }
+        _pushToken(IERC20(quotaTokenAddress), totalRefundAmount);
+    }
+
+    // forge-lint: disable-next-item(require-revert-in-loop)
+    function _withdrawProviderQuota(
+        GroupActionStorage.Layout storage self,
+        address quotaTokenAddress,
+        uint256 groupId,
+        uint256 providerId,
+        uint256 memberId,
+        uint256 amount
+    ) private returns (uint256 refundAmount) {
+        if (amount == 0) revert IGroupActionJoinErrors.ZeroQuotaAmount(memberId);
+        GroupActionStorage.ProviderQuotaState storage quota =
+            self.providerQuotas[quotaTokenAddress][groupId][providerId][memberId];
+        uint256 available = quota.quotaAmount - _usedAmount(self, quota, memberId);
+        if (amount > available) {
+            revert IGroupActionJoinErrors.InsufficientProviderQuota(providerId, memberId, amount, available);
+        }
+        uint256 quotaAmountAfter = quota.quotaAmount - amount;
+        if (quotaAmountAfter == 0) {
+            _deleteQuotaRecord(self, quotaTokenAddress, groupId, providerId, memberId);
+        } else {
+            quota.quotaAmount = quotaAmountAfter;
+        }
+        emit IGroupActionJoinEvents.ProviderQuotaRemoved({
+            quotaTokenAddress: quotaTokenAddress,
+            groupId: groupId,
+            memberId: memberId,
+            providerId: providerId,
+            amount: amount,
+            quotaAmount: quotaAmountAfter
+        });
+        return amount;
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
@@ -221,9 +274,9 @@ library GroupActionJoin {
         address tokenAddress,
         uint256 actionId,
         uint256 memberId
-    ) external onlyMemberOwner(self, protocol, memberId) {
+    ) external onlyMemberOwner(protocol, memberId) {
         uint256 round = ActionRoundAxis.currentJoinRound(protocol.phaseAddress);
-        uint256 groupId = self.groupHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
+        uint256 groupId = self.groupIdHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
         uint256 ownAmount = self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
         if (ownAmount == 0 && self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() == 0) {
             revert IGroupActionJoinErrors.NotJoined(tokenAddress, actionId, memberId);
@@ -243,13 +296,13 @@ library GroupActionJoin {
             );
         }
         if (!membershipCleared) {
-            _restoreProviders(self, tokenAddress, round, actionId, groupId, memberId);
+            _restoreProviderQuota(self, tokenAddress, round, actionId, groupId, memberId);
             _clearMembership(self, tokenAddress, round, actionId, groupId, memberId);
         }
         _emitGroupActionExited(tokenAddress, round, actionId, groupId, memberId);
     }
 
-    function _restoreProviders(
+    function _restoreProviderQuota(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
         uint256 round,
@@ -257,30 +310,21 @@ library GroupActionJoin {
         uint256 groupId,
         uint256 memberId
     ) private {
-        uint256 providerCount = self.providerIdsByMemberId[tokenAddress][actionId][memberId].count();
-        if (providerCount == 0) {
-            return;
-        }
+        uint256 providerId = self.providerIdHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
+        address joinTokenAddress = self.joinTokenAddressByActionId[tokenAddress][actionId];
+        uint256 usedAmount = _clearProviderAmount(self, tokenAddress, round, actionId, groupId, memberId);
 
-        (uint256[] memory providerIds, ) =
-            self.providerIdsByMemberId[tokenAddress][actionId][memberId].values(0, providerCount, false);
-        for (uint256 i = 0; i < providerIds.length; i++) {
-            uint256 invested =
-                self.providerAmountByMemberIdByProviderId[tokenAddress][actionId][memberId][providerIds[i]].latestValue();
-            if (invested == 0) {
-                continue;
-            }
-            _decreaseProviderAmount(self, tokenAddress, round, actionId, groupId, memberId, providerIds[i], invested);
-
-            emit IGroupActionJoinEvents.ProviderQuotaRestored({
-                tokenAddress: tokenAddress,
-                actionId: actionId,
-                groupId: groupId,
-                providerId: providerIds[i],
-                memberId: memberId,
-                amount: invested
-            });
-        }
+        GroupActionStorage.ProviderQuotaState storage quota =
+            self.providerQuotas[joinTokenAddress][groupId][providerId][memberId];
+        quota.boundTokenAddress = address(0);
+        quota.boundActionId = 0;
+        emit IGroupActionJoinEvents.ProviderQuotaRestored({
+            quotaTokenAddress: joinTokenAddress,
+            groupId: groupId,
+            memberId: memberId,
+            providerId: providerId,
+            amount: usedAmount
+        });
     }
 
     function joinInfo(
@@ -296,7 +340,8 @@ library GroupActionJoin {
             return info;
         }
         info.joinedRound = self.joinedRoundHistoryByMemberId[tokenAddress][actionId][memberId].value(round);
-        info.groupId = self.groupHistoryByMemberId[tokenAddress][actionId][memberId].value(round);
+        info.groupId = self.groupIdHistoryByMemberId[tokenAddress][actionId][memberId].value(round);
+        info.providerId = self.providerIdHistoryByMemberId[tokenAddress][actionId][memberId].value(round);
     }
 
     function joinedAmountByGroupId(
@@ -306,7 +351,7 @@ library GroupActionJoin {
         uint256 actionId,
         uint256 groupId
     ) external view returns (uint256) {
-        return self.joinedAmountByGroupId[tokenAddress][actionId][groupId].value(round);
+        return self.joinedAmountHistoryByGroupId[tokenAddress][actionId][groupId].value(round);
     }
 
     function joinedAmountByMemberId(
@@ -325,7 +370,7 @@ library GroupActionJoin {
         uint256 round,
         uint256 actionId
     ) external view returns (uint256) {
-        return self.joinedAmountByActionId[tokenAddress][actionId].value(round);
+        return self.joinedAmountHistoryByActionId[tokenAddress][actionId].value(round);
     }
 
     function groupIdsByRound(
@@ -393,36 +438,24 @@ library GroupActionJoin {
     }
 
     // forge-lint: disable-next-item(missing-events-access-control, require-revert-in-loop)
-    function addProviderQuota(
+    function addProviderQuotas(
         GroupActionStorage.Layout storage self,
         GroupActionStorage.Protocol memory protocol,
-        address tokenAddress,
-        uint256 actionId,
+        address quotaTokenAddress,
         uint256 groupId,
         uint256 providerId,
         uint256[] calldata memberIds,
         uint256[] calldata amounts
-    ) external onlyMemberOwner(self, protocol, providerId) {
-        _addProviderQuota(self, protocol, tokenAddress, actionId, groupId, providerId, memberIds, amounts);
-    }
-
-    // forge-lint: disable-next-item(require-revert-in-loop)
-    function _addProviderQuota(
-        GroupActionStorage.Layout storage self,
-        GroupActionStorage.Protocol memory protocol,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId,
-        uint256 providerId,
-        uint256[] calldata memberIds,
-        uint256[] calldata amounts
-    ) private {
+    ) external onlyMemberOwner(protocol, providerId) {
         if (groupId == 0) {
             revert IGroupActionJoinErrors.ZeroGroupId();
         }
         GroupActionManager.groupOwnerOrRevert(protocol, groupId);
-        if (!IGroupManager(protocol.groupManagerAddress).isGroupActive(tokenAddress, actionId, groupId)) {
-            revert IGroupManagerErrors.GroupNotActive(groupId);
+        if (quotaTokenAddress == address(0)) {
+            revert IGroupActionJoinErrors.ZeroQuotaTokenAddress();
+        }
+        if (!GroupActionManager.hasReadableTotalSupply(quotaTokenAddress)) {
+            revert IGroupActionJoinErrors.InvalidQuotaTokenAddress(quotaTokenAddress);
         }
         if (memberIds.length != amounts.length) {
             revert IGroupActionJoinErrors.QuotaArrayLengthMismatch(memberIds.length, amounts.length);
@@ -452,39 +485,97 @@ library GroupActionJoin {
                 providerId != groupId && !relation.hasRelation(groupId, memberId)
                     && !relation.hasRelation(groupId, providerId)
             ) {
-                revert IGroupActionJoinErrors.ProviderNotInGroup(groupId, providerId, actionId);
+                revert IGroupActionJoinErrors.ProviderNotInGroup(groupId, providerId, memberId);
             }
 
-            uint256 quotaTotal = self.quotaAmountByGroupIdByProviderIdByMemberId[tokenAddress][actionId][groupId][providerId][memberId] + amounts[i];
-            _checkQuotaMinAmount(self, tokenAddress, actionId, memberId, quotaTotal);
-            self.quotaAmountByGroupIdByProviderIdByMemberId[tokenAddress][actionId][groupId][providerId][memberId] = quotaTotal;
-            _addQuotaIndex(self, tokenAddress, actionId, groupId, providerId, memberId);
+            _addProviderQuota(self, quotaTokenAddress, groupId, providerId, memberId, amounts[i]);
             totalAmount += amounts[i];
-
-            emit IGroupActionJoinEvents.ProviderQuotaAdded({
-                tokenAddress: tokenAddress,
-                actionId: actionId,
-                groupId: groupId,
-                providerId: providerId,
-                memberId: memberId,
-                amount: amounts[i],
-                quotaTotal: quotaTotal
-            });
         }
+        _pullToken(IERC20(quotaTokenAddress), totalAmount);
+    }
 
-        _pullJoinToken(self, tokenAddress, actionId, totalAmount);
+    function _addProviderQuota(
+        GroupActionStorage.Layout storage self,
+        address quotaTokenAddress,
+        uint256 groupId,
+        uint256 providerId,
+        uint256 memberId,
+        uint256 amount
+    ) private {
+        GroupActionStorage.ProviderQuotaState storage quota =
+            self.providerQuotas[quotaTokenAddress][groupId][providerId][memberId];
+        if (quota.quotaAmount == 0) {
+            _indexQuota(self.quotaIndexByMemberId[memberId], quotaTokenAddress, groupId, providerId);
+            _indexQuota(self.quotaIndexByProviderId[providerId], quotaTokenAddress, groupId, memberId);
+        }
+        quota.quotaAmount += amount;
+        emit IGroupActionJoinEvents.ProviderQuotaAdded({
+            quotaTokenAddress: quotaTokenAddress,
+            groupId: groupId,
+            memberId: memberId,
+            providerId: providerId,
+            amount: amount,
+            quotaAmount: quota.quotaAmount
+        });
+    }
+
+    function _indexQuota(
+        GroupActionStorage.QuotaIndexState storage index,
+        address quotaTokenAddress,
+        uint256 groupId,
+        uint256 counterpartyId
+    ) private {
+        Uint256Set.Storage storage counterpartyIds =
+            index.counterpartyIdsByQuotaTokenAddressByGroupId[quotaTokenAddress][groupId];
+        counterpartyIds.add(counterpartyId);
+        if (counterpartyIds.count() == 1) {
+            Uint256Set.Storage storage groupIds = index.groupIdsByQuotaTokenAddress[quotaTokenAddress];
+            groupIds.add(groupId);
+            if (groupIds.count() == 1) {
+                index.quotaTokenAddresses.add(quotaTokenAddress);
+            }
+        }
+    }
+
+    function _deleteQuotaRecord(
+        GroupActionStorage.Layout storage self,
+        address quotaTokenAddress,
+        uint256 groupId,
+        uint256 providerId,
+        uint256 memberId
+    ) private {
+        delete self.providerQuotas[quotaTokenAddress][groupId][providerId][memberId];
+        _unindexQuota(self.quotaIndexByMemberId[memberId], quotaTokenAddress, groupId, providerId);
+        _unindexQuota(self.quotaIndexByProviderId[providerId], quotaTokenAddress, groupId, memberId);
+    }
+
+    function _unindexQuota(
+        GroupActionStorage.QuotaIndexState storage index,
+        address quotaTokenAddress,
+        uint256 groupId,
+        uint256 counterpartyId
+    ) private {
+        Uint256Set.Storage storage counterpartyIds =
+            index.counterpartyIdsByQuotaTokenAddressByGroupId[quotaTokenAddress][groupId];
+        counterpartyIds.remove(counterpartyId);
+        if (counterpartyIds.count() == 0) {
+            Uint256Set.Storage storage groupIds = index.groupIdsByQuotaTokenAddress[quotaTokenAddress];
+            groupIds.remove(groupId);
+            if (groupIds.count() == 0) {
+                index.quotaTokenAddresses.remove(quotaTokenAddress);
+            }
+        }
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
-    function removeProviderQuota(
+    function removeProviderQuotas(
         GroupActionStorage.Layout storage self,
         GroupActionStorage.Protocol memory protocol,
-        address tokenAddress,
-        uint256 actionId,
+        address quotaTokenAddress,
         uint256 groupId,
         uint256 providerId,
         uint256[] calldata memberIds
-    ) external onlyMemberOwner(self, protocol, providerId) {
+    ) external onlyMemberOwner(protocol, providerId) {
         if (groupId == 0) {
             revert IGroupActionJoinErrors.ZeroGroupId();
         }
@@ -493,57 +584,52 @@ library GroupActionJoin {
             return;
         }
 
-        uint256 round = ActionRoundAxis.currentJoinRound(protocol.phaseAddress);
-        _removeProviderQuota(self, tokenAddress, round, actionId, groupId, providerId, memberIds);
-    }
-
-    function _removeProviderQuota(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 groupId,
-        uint256 providerId,
-        uint256[] calldata memberIds
-    ) private {
-        uint256[] memory exitedMemberIds = new uint256[](memberIds.length);
-        uint256 exitedCount = 0;
-        uint256 totalRefund = 0;
-        for (uint256 i = 0; i < memberIds.length; i++) {
-            uint256 memberId = memberIds[i];
-            (uint256 refundable, bool membershipEnds) =
-                _revokeQuota(self, tokenAddress, round, actionId, groupId, providerId, memberId);
-            totalRefund += refundable;
-            if (membershipEnds) {
-                exitedMemberIds[exitedCount] = memberId;
-                exitedCount++;
+        // Before the first join round every quota is unused, so no round history is written.
+        uint256 round = ActionRoundAxis.joinRound(protocol.phaseAddress);
+        QuotaRemoval[] memory removals = new QuotaRemoval[](memberIds.length);
+        uint256 totalRefundAmount = 0;
+        for (uint256 i = 0; i < memberIds.length; ++i) {
+            removals[i] = _removeProviderQuota(self, quotaTokenAddress, round, groupId, providerId, memberIds[i]);
+            totalRefundAmount += removals[i].refundAmount;
+        }
+        // Publish all membership changes before transferring the batch refund.
+        for (uint256 i = 0; i < memberIds.length; ++i) {
+            QuotaRemoval memory removal = removals[i];
+            if (removal.membershipEnds) {
+                _clearMembership(self, removal.tokenAddress, round, removal.actionId, groupId, memberIds[i]);
             }
         }
-
-        for (uint256 i = 0; i < exitedCount; i++) {
-            _clearMembership(self, tokenAddress, round, actionId, groupId, exitedMemberIds[i]);
-        }
-
-        _pushJoinToken(self, tokenAddress, actionId, totalRefund);
-
-        for (uint256 i = 0; i < exitedCount; i++) {
-            _emitGroupActionExited(tokenAddress, round, actionId, groupId, exitedMemberIds[i]);
+        _pushToken(IERC20(quotaTokenAddress), totalRefundAmount);
+        for (uint256 i = 0; i < memberIds.length; ++i) {
+            QuotaRemoval memory removal = removals[i];
+            if (removal.membershipEnds) {
+                _emitGroupActionExited(removal.tokenAddress, round, removal.actionId, groupId, memberIds[i]);
+            }
         }
     }
 
-    function _revokeQuota(
+    // forge-lint: disable-next-item(require-revert-in-loop)
+    function _removeProviderQuota(
         GroupActionStorage.Layout storage self,
-        address tokenAddress,
+        address quotaTokenAddress,
         uint256 round,
-        uint256 actionId,
         uint256 groupId,
         uint256 providerId,
         uint256 memberId
-    ) private returns (uint256 refundable, bool membershipEnds) {
-        uint256 used;
-        (refundable, used) = _removeQuota(self, tokenAddress, round, actionId, groupId, providerId, memberId);
-
-        if (used != 0) {
+    ) private returns (QuotaRemoval memory removal) {
+        GroupActionStorage.ProviderQuotaState storage quota =
+            self.providerQuotas[quotaTokenAddress][groupId][providerId][memberId];
+        removal.refundAmount = quota.quotaAmount;
+        if (removal.refundAmount == 0) {
+            revert IGroupActionJoinErrors.QuotaNotGranted(groupId, providerId, memberId);
+        }
+        if (quota.boundTokenAddress != address(0)) {
+            address tokenAddress = quota.boundTokenAddress;
+            uint256 actionId = quota.boundActionId;
+            uint256 usedAmount = _clearProviderAmount(self, tokenAddress, round, actionId, groupId, memberId);
+            removal.tokenAddress = tokenAddress;
+            removal.actionId = actionId;
+            removal.membershipEnds = self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() == 0;
             emit IGroupActionJoinEvents.GroupActionWithdrawn({
                 tokenAddress: tokenAddress,
                 actionId: actionId,
@@ -551,101 +637,133 @@ library GroupActionJoin {
                 round: round,
                 groupId: groupId,
                 providerId: providerId,
-                amount: used
+                amount: usedAmount
             });
         }
-
+        _deleteQuotaRecord(self, quotaTokenAddress, groupId, providerId, memberId);
         emit IGroupActionJoinEvents.ProviderQuotaRemoved({
-            tokenAddress: tokenAddress,
-            actionId: actionId,
+            quotaTokenAddress: quotaTokenAddress,
             groupId: groupId,
-            providerId: providerId,
             memberId: memberId,
-            amount: refundable,
-            quotaTotal: 0
+            providerId: providerId,
+            amount: removal.refundAmount,
+            quotaAmount: 0
         });
-
-        if (
-            used != 0 && self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() == 0
-                && self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() == 0
-        ) {
-            membershipEnds = true;
-        }
     }
 
-    // forge-lint: disable-next-item(require-revert-in-loop)
-    function _removeQuota(
+    function _usedAmount(
         GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
+        GroupActionStorage.ProviderQuotaState storage quota,
+        uint256 memberId
+    ) private view returns (uint256) {
+        if (quota.boundTokenAddress == address(0)) {
+            return 0;
+        }
+        return self.providerAmountHistoryByMemberId[quota.boundTokenAddress][quota.boundActionId][memberId]
+            .latestValue();
+    }
+
+    function providerQuota(
+        GroupActionStorage.Layout storage self,
+        address quotaTokenAddress,
         uint256 groupId,
         uint256 providerId,
         uint256 memberId
-    ) private returns (uint256 refundable, uint256 used) {
-        refundable = self.quotaAmountByGroupIdByProviderIdByMemberId[tokenAddress][actionId][groupId][providerId][memberId];
-        if (refundable == 0) {
-            revert IGroupActionJoinErrors.QuotaNotGranted(groupId, providerId, memberId);
-        }
-        used = _quotaUsedAt(self, tokenAddress, actionId, groupId, providerId, memberId);
-        if (used != 0) {
-            _decreaseProviderAmount(self, tokenAddress, round, actionId, groupId, memberId, providerId, used);
-        }
-        self.quotaAmountByGroupIdByProviderIdByMemberId[tokenAddress][actionId][groupId][providerId][memberId] = 0;
-        _removeQuotaIndex(self, tokenAddress, actionId, groupId, providerId, memberId);
+    ) public view returns (ProviderQuotaInfo memory quota) {
+        GroupActionStorage.ProviderQuotaState storage quotaState =
+            self.providerQuotas[quotaTokenAddress][groupId][providerId][memberId];
+        uint256 usedAmount = _usedAmount(self, quotaState, memberId);
+        quota = ProviderQuotaInfo({
+            memberId: memberId,
+            groupId: groupId,
+            providerId: providerId,
+            quotaTokenAddress: quotaTokenAddress,
+            quotaAmount: quotaState.quotaAmount,
+            usedAmount: usedAmount,
+            unusedAmount: quotaState.quotaAmount - usedAmount,
+            boundTokenAddress: quotaState.boundTokenAddress,
+            boundActionId: quotaState.boundActionId
+        });
     }
 
-    function providerQuotas(
+    function quotaTokenAddressesByMemberId(
         GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId,
-        uint256 providerId,
+        uint256 memberId,
         uint256 offset,
         uint256 limit,
         bool reverse
-    )
-        external
-        view
-        returns (
-            uint256[] memory memberIds,
-            uint256[] memory quotaAmounts,
-            uint256[] memory usedAmounts,
-            uint256 totalCount
-        )
-    {
-        Uint256Set.Storage storage quotaSet = self.quotaMemberIdsByGroupIdByProviderId[tokenAddress][actionId][groupId][providerId];
-        (memberIds, totalCount) = quotaSet.values(offset, limit, reverse);
-        quotaAmounts = new uint256[](memberIds.length);
-        usedAmounts = new uint256[](memberIds.length);
-        for (uint256 i = 0; i < memberIds.length; i++) {
-            quotaAmounts[i] = self.quotaAmountByGroupIdByProviderIdByMemberId[tokenAddress][actionId][groupId][providerId][memberIds[i]];
-            usedAmounts[i] = _quotaUsedAt(self, tokenAddress, actionId, groupId, providerId, memberIds[i]);
-        }
+    ) external view returns (address[] memory quotaTokenAddresses, uint256 totalCount) {
+        return self.quotaIndexByMemberId[memberId].quotaTokenAddresses.values(offset, limit, reverse);
     }
 
-    function groupIdsWithQuotaByProviderId(
+    function quotaGroupIdsByMemberId(
         GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 providerId,
+        uint256 memberId,
+        address quotaTokenAddress,
         uint256 offset,
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
-        return self.quotaGroupIdsByProviderId[tokenAddress][providerId].values(offset, limit, reverse);
+        return self.quotaIndexByMemberId[memberId].groupIdsByQuotaTokenAddress[quotaTokenAddress].values(offset, limit, reverse);
     }
 
-    function actionIdsWithQuotaByProviderIdByGroupId(
+    function providerQuotasByMemberId(
         GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 providerId,
+        uint256 memberId,
+        address quotaTokenAddress,
         uint256 groupId,
         uint256 offset,
         uint256 limit,
         bool reverse
-    ) external view returns (uint256[] memory actionIds, uint256 totalCount) {
-        return self.quotaActionIdsByProviderIdByGroupId[tokenAddress][providerId][groupId]
-            .values(offset, limit, reverse);
+    ) external view returns (ProviderQuotaInfo[] memory quotas, uint256 totalCount) {
+        uint256[] memory providerIds;
+        (providerIds, totalCount) =
+            self.quotaIndexByMemberId[memberId].counterpartyIdsByQuotaTokenAddressByGroupId[quotaTokenAddress][groupId]
+                .values(offset, limit, reverse);
+        quotas = new ProviderQuotaInfo[](providerIds.length);
+        for (uint256 i = 0; i < providerIds.length; ++i) {
+            quotas[i] = providerQuota(self, quotaTokenAddress, groupId, providerIds[i], memberId);
+        }
+    }
+
+    function quotaTokenAddressesByProviderId(
+        GroupActionStorage.Layout storage self,
+        uint256 providerId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (address[] memory quotaTokenAddresses, uint256 totalCount) {
+        return self.quotaIndexByProviderId[providerId].quotaTokenAddresses.values(offset, limit, reverse);
+    }
+
+    function quotaGroupIdsByProviderId(
+        GroupActionStorage.Layout storage self,
+        uint256 providerId,
+        address quotaTokenAddress,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
+        return self.quotaIndexByProviderId[providerId].groupIdsByQuotaTokenAddress[quotaTokenAddress].values(offset, limit, reverse);
+    }
+
+    function providerQuotasByProviderId(
+        GroupActionStorage.Layout storage self,
+        uint256 providerId,
+        address quotaTokenAddress,
+        uint256 groupId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (ProviderQuotaInfo[] memory quotas, uint256 totalCount) {
+        uint256[] memory memberIds;
+        (memberIds, totalCount) =
+            self.quotaIndexByProviderId[providerId].counterpartyIdsByQuotaTokenAddressByGroupId[quotaTokenAddress][groupId]
+                .values(offset, limit, reverse);
+        quotas = new ProviderQuotaInfo[](memberIds.length);
+        for (uint256 i = 0; i < memberIds.length; ++i) {
+            quotas[i] = providerQuota(self, quotaTokenAddress, groupId, providerId, memberIds[i]);
+        }
     }
 
     function groupIdsWithAttributionByProviderId(
@@ -681,74 +799,6 @@ library GroupActionJoin {
         return IGroupMemberRelation(protocol.groupMemberRelationAddress).memberIdsByParentId(
             groupId, providerId, offset, limit, reverse
         );
-    }
-
-    // Invested amounts are tracked without a group, while grants are per group: a member who
-    // left a group (their investment restored) and now uses the same provider elsewhere must
-    // not report that usage against the old group's grant.
-    function _quotaUsedAt(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId,
-        uint256 providerId,
-        uint256 memberId
-    ) private view returns (uint256) {
-        if (self.groupHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() != groupId) {
-            return 0;
-        }
-        return self.providerAmountByMemberIdByProviderId[tokenAddress][actionId][memberId][providerId].latestValue();
-    }
-
-    function providerAmountsByMemberId(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    )
-        external
-        view
-        returns (
-            uint256[] memory providerIds,
-            uint256[] memory amounts,
-            uint256 totalCount
-        )
-    {
-        (providerIds, totalCount) =
-            _providerIds(self, tokenAddress, round, actionId, memberId, offset, limit, reverse);
-        amounts = new uint256[](providerIds.length);
-        for (uint256 i = 0; i < providerIds.length; i++) {
-            amounts[i] = _providerAmountAt(self, tokenAddress, round, actionId, memberId, providerIds[i]);
-        }
-    }
-
-    function _providerIds(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) internal view returns (uint256[] memory providerIds, uint256 total) {
-        RoundHistoryUint256Set.Storage storage providerSet = self.providerIdsByMemberId[tokenAddress][actionId][memberId];
-        return providerSet.valuesByRound(round, offset, limit, reverse);
-    }
-
-    function _providerAmountAt(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId,
-        uint256 providerId
-    ) internal view returns (uint256) {
-        return self.providerAmountByMemberIdByProviderId[tokenAddress][actionId][memberId][providerId].value(round);
     }
 
     function joinedGroupIds(
@@ -800,25 +850,19 @@ library GroupActionJoin {
         return self.joinedMemberIdsByGroupId[groupId].values(offset, limit, reverse);
     }
 
-    function _decreaseProviderAmount(
+    function _clearProviderAmount(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 groupId,
-        uint256 memberId,
-        uint256 providerId,
-        uint256 amount
-    ) internal {
-        uint256 invested = self.providerAmountByMemberIdByProviderId[tokenAddress][actionId][memberId][providerId].latestValue();
-        uint256 remaining = invested - amount;
-        self.providerAmountByMemberIdByProviderId[tokenAddress][actionId][memberId][providerId].record(round, remaining);
-        if (remaining == 0) {
-            self.providerIdsByMemberId[tokenAddress][actionId][memberId].remove(round, providerId);
-        }
-        self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].decrease(round, amount);
-        self.joinedAmountByGroupId[tokenAddress][actionId][groupId].decrease(round, amount);
-        self.joinedAmountByActionId[tokenAddress][actionId].decrease(round, amount);
+        uint256 memberId
+    ) private returns (uint256 amount) {
+        amount = self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
+        self.providerIdHistoryByMemberId[tokenAddress][actionId][memberId].record(round, 0);
+        self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].record(round, 0);
+        self.joinedAmountHistoryByGroupId[tokenAddress][actionId][groupId].decrease(round, amount);
+        self.joinedAmountHistoryByActionId[tokenAddress][actionId].decrease(round, amount);
     }
 
     function _checkJoinConstraints(
@@ -837,7 +881,7 @@ library GroupActionJoin {
 
         uint256 sourceAmountAfter = providerId == 0
             ? self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() + amount
-            : self.providerAmountByMemberIdByProviderId[tokenAddress][actionId][memberId][providerId].latestValue()
+            : self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue()
                 + amount;
         uint256 minimum = self.minJoinAmountByActionId[tokenAddress][actionId];
         if (sourceAmountAfter < minimum) {
@@ -862,7 +906,7 @@ library GroupActionJoin {
         uint256 memberId
     ) internal {
         self.joinedRoundHistoryByMemberId[tokenAddress][actionId][memberId].record(round, round);
-        self.groupHistoryByMemberId[tokenAddress][actionId][memberId].record(round, groupId);
+        self.groupIdHistoryByMemberId[tokenAddress][actionId][memberId].record(round, groupId);
         self.participationIndexes.add(tokenAddress, round, actionId, memberId);
         self.memberIdsByGroupId[tokenAddress][actionId][groupId].add(round, memberId);
         if (self.groupIdsByRound[tokenAddress][actionId].add(round, groupId)) {
@@ -928,21 +972,62 @@ library GroupActionJoin {
         if (providerId == 0) {
             self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].increase(round, amount);
         } else {
-            uint256 invested = self.providerAmountByMemberIdByProviderId[tokenAddress][actionId][memberId][providerId].latestValue();
-            uint256 available = self.quotaAmountByGroupIdByProviderIdByMemberId[tokenAddress][actionId][groupId][providerId][memberId] - invested;
-            if (amount > available) {
-                revert IGroupActionJoinErrors.InsufficientProviderQuota(providerId, amount, available);
+            uint256 usedAmount = self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
+            _checkProviderSource(self, tokenAddress, actionId, groupId, memberId, providerId, amount, usedAmount);
+            if (usedAmount == 0) {
+                _bindProviderQuota(self, tokenAddress, round, actionId, groupId, memberId, providerId);
             }
-
-            if (invested == 0) {
-                self.providerIdsByMemberId[tokenAddress][actionId][memberId].add(round, providerId);
-            }
-            self.providerAmountByMemberIdByProviderId[tokenAddress][actionId][memberId][providerId].increase(round, amount);
             self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].increase(round, amount);
         }
 
-        self.joinedAmountByGroupId[tokenAddress][actionId][groupId].increase(round, amount);
-        self.joinedAmountByActionId[tokenAddress][actionId].increase(round, amount);
+        self.joinedAmountHistoryByGroupId[tokenAddress][actionId][groupId].increase(round, amount);
+        self.joinedAmountHistoryByActionId[tokenAddress][actionId].increase(round, amount);
+    }
+
+    function _checkProviderSource(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 memberId,
+        uint256 providerId,
+        uint256 amount,
+        uint256 usedAmount
+    ) private view {
+        uint256 existingProviderId = self.providerIdHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
+        if (existingProviderId != 0 && existingProviderId != providerId) {
+            revert IGroupActionJoinErrors.ProviderSourceConflict(memberId, existingProviderId, providerId);
+        }
+        address joinTokenAddress = self.joinTokenAddressByActionId[tokenAddress][actionId];
+        GroupActionStorage.ProviderQuotaState storage quota =
+            self.providerQuotas[joinTokenAddress][groupId][providerId][memberId];
+        if (
+            quota.boundTokenAddress != address(0)
+                && (quota.boundTokenAddress != tokenAddress || quota.boundActionId != actionId)
+        ) {
+            revert IGroupActionJoinErrors.ProviderQuotaInUse(providerId, quota.boundTokenAddress, quota.boundActionId);
+        }
+        uint256 available = quota.quotaAmount - usedAmount;
+        if (amount > available) {
+            revert IGroupActionJoinErrors.InsufficientProviderQuota(providerId, memberId, amount, available);
+        }
+    }
+
+    function _bindProviderQuota(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 memberId,
+        uint256 providerId
+    ) private {
+        address joinTokenAddress = self.joinTokenAddressByActionId[tokenAddress][actionId];
+        GroupActionStorage.ProviderQuotaState storage quota =
+            self.providerQuotas[joinTokenAddress][groupId][providerId][memberId];
+        quota.boundTokenAddress = tokenAddress;
+        quota.boundActionId = actionId;
+        self.providerIdHistoryByMemberId[tokenAddress][actionId][memberId].record(round, providerId);
     }
 
     function _withdrawOwnAmount(
@@ -963,8 +1048,8 @@ library GroupActionJoin {
             }
         }
         self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].record(round, ownAmountAfter);
-        self.joinedAmountByGroupId[tokenAddress][actionId][groupId].decrease(round, amount);
-        self.joinedAmountByActionId[tokenAddress][actionId].decrease(round, amount);
+        self.joinedAmountHistoryByGroupId[tokenAddress][actionId][groupId].decrease(round, amount);
+        self.joinedAmountHistoryByActionId[tokenAddress][actionId].decrease(round, amount);
 
         // Load-bearing: refund-token views may run during _pushJoinToken, so a fully zero own branch
         // must publish cleared action and group relations before the external transfer.
@@ -997,7 +1082,7 @@ library GroupActionJoin {
         uint256 memberId
     ) internal {
         self.joinedRoundHistoryByMemberId[tokenAddress][actionId][memberId].record(round, 0);
-        self.groupHistoryByMemberId[tokenAddress][actionId][memberId].record(round, 0);
+        self.groupIdHistoryByMemberId[tokenAddress][actionId][memberId].record(round, 0);
         self.participationIndexes.remove(tokenAddress, round, actionId, memberId);
         self.memberIdsByGroupId[tokenAddress][actionId][groupId].remove(round, memberId);
         if (self.memberIdsByGroupId[tokenAddress][actionId][groupId].count() == 0) {
@@ -1037,95 +1122,4 @@ library GroupActionJoin {
             groupId: groupId
         });
     }
-
-    // forge-lint: disable-next-item(require-revert-in-loop)
-    function _checkQuotaMinAmount(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 memberId,
-        uint256 quotaAmount
-    ) private view {
-        if (quotaAmount == 0) {
-            return;
-        }
-        uint256 minimum = self.minJoinAmountByActionId[tokenAddress][actionId];
-        if (quotaAmount < minimum) {
-            revert IGroupActionJoinErrors.QuotaBelowMinJoinAmount(memberId, quotaAmount, minimum);
-        }
-    }
-
-    function _withdrawProviderQuota(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId,
-        uint256 memberId,
-        uint256 providerId,
-        uint256 amount
-    ) private {
-        uint256 quota = self.quotaAmountByGroupIdByProviderIdByMemberId[tokenAddress][actionId][groupId][providerId][memberId];
-        uint256 available = quota - _quotaUsedAt(self, tokenAddress, actionId, groupId, providerId, memberId);
-        if (amount > available) {
-            revert IGroupActionJoinErrors.InsufficientProviderQuota(providerId, amount, available);
-        }
-        uint256 quotaAfter = quota - amount;
-        _checkQuotaMinAmount(self, tokenAddress, actionId, memberId, quotaAfter);
-        self.quotaAmountByGroupIdByProviderIdByMemberId[tokenAddress][actionId][groupId][providerId][memberId] = quotaAfter;
-        if (quotaAfter == 0) {
-            _removeQuotaIndex(self, tokenAddress, actionId, groupId, providerId, memberId);
-        }
-
-        _pushJoinToken(self, tokenAddress, actionId, amount);
-
-        emit IGroupActionJoinEvents.ProviderQuotaRemoved({
-            tokenAddress: tokenAddress,
-            actionId: actionId,
-            groupId: groupId,
-            providerId: providerId,
-            memberId: memberId,
-            amount: amount,
-            quotaTotal: quotaAfter
-        });
-    }
-
-    function _removeQuotaIndex(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId,
-        uint256 providerId,
-        uint256 memberId
-    ) private {
-        Uint256Set.Storage storage quotaMembers =
-            self.quotaMemberIdsByGroupIdByProviderId[tokenAddress][actionId][groupId][providerId];
-        quotaMembers.remove(memberId);
-        if (quotaMembers.count() != 0) return;
-
-        Uint256Set.Storage storage quotaActions =
-            self.quotaActionIdsByProviderIdByGroupId[tokenAddress][providerId][groupId];
-        quotaActions.remove(actionId);
-        if (quotaActions.count() == 0) {
-            self.quotaGroupIdsByProviderId[tokenAddress][providerId].remove(groupId);
-        }
-    }
-
-    function _addQuotaIndex(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId,
-        uint256 providerId,
-        uint256 memberId
-    ) private {
-        Uint256Set.Storage storage quotaMembers =
-            self.quotaMemberIdsByGroupIdByProviderId[tokenAddress][actionId][groupId][providerId];
-        if (!quotaMembers.add(memberId) || quotaMembers.count() != 1) return;
-
-        Uint256Set.Storage storage quotaActions = self.quotaActionIdsByProviderIdByGroupId[tokenAddress][providerId][groupId];
-        if (quotaActions.add(actionId) && quotaActions.count() == 1) {
-            self.quotaGroupIdsByProviderId[tokenAddress][providerId].add(groupId);
-        }
-    }
-
 }

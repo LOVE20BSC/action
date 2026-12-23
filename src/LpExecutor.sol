@@ -161,13 +161,13 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         address tokenAddress,
         uint256 actionId
     ) private view returns (uint256 joinRound) {
-        uint256 createdRound = _createdRoundByActionId[tokenAddress][actionId];
-        if (createdRound == 0) {
+        uint256 createdPhase = _createdRoundByActionId[tokenAddress][actionId];
+        if (createdPhase == 0) {
             revert ActionNotCreated(tokenAddress, actionId);
         }
         uint256 currentPhase = IPhase(PHASE_ADDRESS).currentPhase();
-        if (currentPhase <= createdRound) {
-            revert JoinNotOpen(tokenAddress, actionId, currentPhase, createdRound);
+        if (currentPhase <= createdPhase) {
+            revert JoinNotOpen(tokenAddress, actionId, currentPhase, createdPhase);
         }
         return currentJoinRound();
     }

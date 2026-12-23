@@ -499,18 +499,20 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         actorIds[0] = actorId;
         uint256[] memory amounts = new uint256[](1);
         amounts[0] = 1;
-        for (uint256 i; i < sourceActionIds.length; ++i) {
+        vm.startPrank(member2);
+        group.addProviderQuotas(address(sourceToken), MEMBER_ID, PROVIDER_ID, actorIds, amounts);
+        group.join(address(sourceToken), sourceActionIds[0], MEMBER_ID, actorId, 1, PROVIDER_ID, new string[](0));
+        vm.stopPrank();
+
+        // The first action establishes the whole path. Later actions reuse it with self-funded participation.
+        for (uint256 i = 1; i < sourceActionIds.length; ++i) {
             uint256 sourceActionId = sourceActionIds[i];
-            if (i != 0) {
-                for (uint256 layer = MAX_PROVIDER_LAYERS; layer != 0; --layer) {
-                    vm.prank(layer == 1 ? member2 : member1);
-                    group.join(address(sourceToken), sourceActionId, MEMBER_ID, providers[layer - 1], 1, 0, new string[](0));
-                }
+            for (uint256 layer = MAX_PROVIDER_LAYERS; layer != 0; --layer) {
+                vm.prank(layer == 1 ? member2 : member1);
+                group.join(address(sourceToken), sourceActionId, MEMBER_ID, providers[layer - 1], 1, 0, new string[](0));
             }
-            vm.startPrank(member2);
-            group.addProviderQuota(address(sourceToken), sourceActionId, MEMBER_ID, PROVIDER_ID, actorIds, amounts);
-            group.join(address(sourceToken), sourceActionId, MEMBER_ID, actorId, 1, PROVIDER_ID, new string[](0));
-            vm.stopPrank();
+            vm.prank(member2);
+            group.join(address(sourceToken), sourceActionId, MEMBER_ID, actorId, 1, 0, new string[](0));
         }
     }
 
@@ -523,7 +525,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         for (uint256 layer = MAX_PROVIDER_LAYERS - 1; layer != 0; --layer) {
             memberIds[0] = providers[layer - 1];
             vm.prank(member1);
-            group.addProviderQuota(address(sourceToken), sourceActionId, MEMBER_ID, providers[layer], memberIds, amounts);
+            group.addProviderQuotas(address(sourceToken), MEMBER_ID, providers[layer], memberIds, amounts);
             vm.startPrank(layer == 1 ? member2 : member1);
             group.join(address(sourceToken), sourceActionId, MEMBER_ID, memberIds[0], 1, providers[layer], new string[](0));
             group.join(address(sourceToken), sourceActionId, MEMBER_ID, memberIds[0], 1, 0, new string[](0));

@@ -191,7 +191,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
 
     function _grantAndSpend(uint256 providerId, uint256 memberId) private {
         vm.prank(GROUP_OWNER);
-        executor.addProviderQuota(address(token), ACTION_ID, GROUP_ID, providerId, _ids(memberId), _ids(PROVIDER_OWN));
+        executor.addProviderQuotas(address(joinToken), GROUP_ID, providerId, _ids(memberId), _ids(PROVIDER_OWN));
         vm.prank(GROUP_OWNER);
         executor.join(address(token), ACTION_ID, GROUP_ID, memberId, PROVIDER_OWN, providerId, new string[](0));
     }
