@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {IGroupActionExecutorErrors} from "../src/interfaces/IGroupActionExecutor.sol";
-
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupJoinErrors, JoinInfo, ProviderQuotaInfo} from "../src/interfaces/IGroupJoin.sol";
 import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
@@ -584,7 +582,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
         _fundJoinTokenFor(MEMBER1, 10e18);
         vm.prank(MEMBER1);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.BelowMinJoinAmount.selector, 5e17, 1e18));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.BelowMinJoinAmount.selector, 5e17, 1e18));
         groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 5e17, 0, new string[](0));
 
         _join(MEMBER1_ID, 1e18, 0);
@@ -607,7 +605,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _fundJoinTokenFor(PROVIDER, 60e18);
         require(executor.minJoinAmount(address(token), ACTION_ID) == 1e18, "action minimum");
         vm.prank(MEMBER2);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.BelowMinJoinAmount.selector, 1e18 - 1, 1e18));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.BelowMinJoinAmount.selector, 1e18 - 1, 1e18));
         groupJoin.join(address(token), ACTION_ID, GROUP_B_ID, MEMBER2_ID, 1e18 - 1, 0, new string[](0));
 
         _joinAt(GROUP_B_ID, MEMBER2_ID, 1e18, 0);
@@ -634,7 +632,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 2e18);
 
         vm.prank(MEMBER2);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.BelowMinJoinAmount.selector, 1e18 - 1, 1e18));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.BelowMinJoinAmount.selector, 1e18 - 1, 1e18));
         groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 1e18 - 1, PROVIDER_ID, new string[](0));
 
         _join(MEMBER2_ID, 1e18, PROVIDER_ID);
@@ -645,7 +643,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         );
 
         vm.prank(MEMBER2);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.BelowMinJoinAmount.selector, 1, 1e18));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.BelowMinJoinAmount.selector, 1, 1e18));
         groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 1, 0, new string[](0));
     }
 
@@ -656,7 +654,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
 
         vm.prank(MEMBER1);
         vm.expectRevert(
-            abi.encodeWithSelector(IGroupActionExecutorErrors.WithdrawBelowMinJoinAmount.selector, 1e18 - 1, 1e18)
+            abi.encodeWithSelector(IGroupJoinErrors.WithdrawBelowMinJoinAmount.selector, 1e18 - 1, 1e18)
         );
         groupJoin.withdraw(address(token), ACTION_ID, MEMBER1_ID, 2e18 + 1);
         require(
@@ -691,7 +689,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         require(executor.isJoined(address(token), ACTION_ID, MEMBER2_ID), "still joined");
 
         vm.prank(MEMBER2);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.BelowMinJoinAmount.selector, 1, 1e18));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.BelowMinJoinAmount.selector, 1, 1e18));
         groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 1, 0, new string[](0));
 
         _join(MEMBER2_ID, 1e18, 0);
@@ -724,7 +722,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
             "own floor survives quota revoke"
         );
         require(executor.isJoined(address(token), ACTION_ID, MEMBER2_ID), "not force exited");
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.BelowMinJoinAmount.selector, 1, 1e18));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.BelowMinJoinAmount.selector, 1, 1e18));
         _join(MEMBER2_ID, 1, GROUP_ID);
         _join(MEMBER2_ID, 1e18, GROUP_ID);
         info = groupJoin.joinInfo(address(token), 3, ACTION_ID, MEMBER2_ID);
@@ -739,7 +737,7 @@ contract GroupActionJoinTest is GroupActionExecutorTestBase {
         _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, 2e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 1e18 - 1);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.BelowMinJoinAmount.selector, 1e18 - 1, 1e18));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.BelowMinJoinAmount.selector, 1e18 - 1, 1e18));
         _join(MEMBER2_ID, 1e18 - 1, PROVIDER_ID);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 2);
         vm.prank(PROVIDER);

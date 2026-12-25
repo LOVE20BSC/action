@@ -135,6 +135,10 @@ interface IGroupActionVerifyErrors {
         uint256 groupId,
         uint256 round
     );
+    error GroupVerificationNotRequired(
+        uint256 groupId,
+        uint256 round
+    );
     error StartIndexMismatch(
         uint256 expected,
         uint256 actual
@@ -176,6 +180,7 @@ interface IGroupActionVerify is IGroupActionVerifyEvents, IGroupActionVerifyErro
         bool reverse
     ) external view returns (uint256[] memory actionIds, uint256 totalCount);
 
+    // A listed group with no members is completed once with startIndex 0 and an empty array.
     function submitOriginScores(
         address tokenAddress,
         uint256 actionId,
@@ -211,12 +216,30 @@ interface IGroupActionVerify is IGroupActionVerifyEvents, IGroupActionVerifyErro
         uint256 actionId
     ) external view returns (uint256 score);
 
+    // Frozen after the join phase. Includes completed groups and any listed empty groups.
+    function verificationGroupIdsByActionId(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory groupIds, uint256 totalCount);
+
     function verifiedMemberCount(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 groupId
     ) external view returns (uint256);
+
+    // Includes a listed empty group once its empty submission has been accepted.
+    function isGroupVerified(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId
+    ) external view returns (bool verified);
 
     function isRoundVerified(
         address tokenAddress,

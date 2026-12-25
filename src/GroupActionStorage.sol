@@ -29,6 +29,8 @@ library GroupActionStorage {
         uint256 verifiedMemberCount;
         // The frozen roster packs 32 deductions per slot. Only the verified prefix has scores.
         mapping(uint256 => uint8[SCORES_PER_SLOT]) deductionsBySlot;
+        // An empty submission completes a listed group without advancing its member count.
+        bool emptyGroupVerified;
     }
 
     struct ProviderScores {
@@ -67,8 +69,6 @@ library GroupActionStorage {
         mapping(address => mapping(uint256 => uint256)) requiredGroupActivationStakeAmountByActionId;
         // tokenAddress => actionId => max join amount ratio (1e18 precision)
         mapping(address => mapping(uint256 => uint256)) maxJoinAmountRatioByActionId;
-        // tokenAddress => actionId => minimum amount for each source in this action.
-        mapping(address => mapping(uint256 => uint256)) minJoinAmountByActionId;
         // tokenAddress => actionId => fixed verifier stake required to apply
         mapping(address => mapping(uint256 => uint256)) requiredVerifierStakeByActionId;
         // Core proposals start at round 1. Zero means the action has not been created.
@@ -80,12 +80,14 @@ library GroupActionStorage {
         // would shift the prefix and silently misreport scores.
         // tokenAddress => actionId => round => groupId => verification progress and deductions
         mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => GroupVerification)))) verificationByGroupId;
-        // Load-bearing: the count only reaches the group count because a completed group cannot submit
-        // again (`GroupVerificationAlreadyComplete`) and the GroupJoin roster never holds a zero-member group;
-        // otherwise the round stays unverified forever with no revert.
-        // tokenAddress => actionId => round => number of groups whose cursor reached its member count
+        // tokenAddress => actionId => verification roster by join round. The roster
+        // is the verification authority and may contain a stale group after a failed notification.
+        mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) verificationGroupIdsByActionId;
+        // Load-bearing: the roster freezes when joining closes. Completed groups cannot
+        // submit again, so this count reaches the roster count exactly once.
+        // tokenAddress => actionId => round => completed groups, including confirmed empty groups
         mapping(address => mapping(uint256 => mapping(uint256 => uint256))) verifiedGroupCountByRound;
-        // tokenAddress => actionId => round => every group in the round is fully verified
+        // tokenAddress => actionId => round => every listed group is processed
         mapping(address => mapping(uint256 => mapping(uint256 => bool))) roundVerified;
         // tokenAddress => actionId => round => groupId => accumulated final score
         mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256)))) finalScoreByGroupId;

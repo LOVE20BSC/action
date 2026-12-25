@@ -11,6 +11,8 @@ import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
 import {GroupActionCreationParams, IGroupActionExecutor} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {IGroupJoinErrors, JoinInfo} from "../../src/interfaces/IGroupJoin.sol";
+import {IGroupExitCallback} from "../../src/interfaces/IGroupJoinExecutor.sol";
+import {IGroupManagerExecutor} from "../../src/interfaces/IGroupManagerExecutor.sol";
 import {IGroupActionVerifyErrors, VerifierElectionStatus} from "../../src/interfaces/IGroupActionVerify.sol";
 import {GroupServiceCreationParams, ServiceActionInfo} from "../../src/interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
@@ -547,25 +549,14 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         require(group.verifierStake(address(token), actionId, 2) == candidateStake, "the resumed candidate has a fresh stake");
     }
 
-    function testGroupActionVerificationDefersMintUntilFirstClaim() external {
-        GroupActionExecutor group = _newGroupActionExecutor();
-        GroupServiceExecutor service = new GroupServiceExecutor(address(group));
-        uint256 round = phase.currentPhase();
-
-        GroupActionCreationParams memory groupParams = GroupActionCreationParams({
-            joinTokenAddress: address(token),
-            activationStakeAmount: 0,
-            minJoinAmount: 1,
-            maxJoinAmountRatio: 1e18,
-            verifierStakeAmount: 0,
-            verifierPunishmentRatio: 9e17,
-            providerTraceDepth: 2,
-            verificationKeys: new string[](0),
-            verificationDescriptions: new string[](0)
-        });
-        uint256 sourceActionId =
-            _submitActionProposal(1, "Source group action", address(group), abi.encode(groupParams));
-        uint256 serviceActionId = _submitActionProposal(
+    function _createGroupAndServiceProposals(GroupActionExecutor group, GroupServiceExecutor service)
+        private
+        returns (uint256 sourceActionId, uint256 serviceActionId)
+    {
+        sourceActionId = _submitActionProposal(
+            1, "Source group action", address(group), abi.encode(_groupActionParams(address(token)))
+        );
+        serviceActionId = _submitActionProposal(
             2,
             "Service action",
             address(service),
@@ -576,35 +567,61 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         group.joinVerifierCandidate(address(token), sourceActionId, 2, "verifier");
         _voteOne(1, sourceActionId, 100, abi.encode(uint256(2)));
         _voteOne(2, serviceActionId, 100, "");
+    }
 
+    function testServiceSettlementUsesFrozenRosterAfterFailedNotifications() external {
+        GroupActionExecutor group = _newGroupActionExecutor();
+        GroupServiceExecutor service = new GroupServiceExecutor(address(group));
+        uint256 round = phase.currentPhase();
+        (uint256 sourceActionId, uint256 serviceActionId) = _createGroupAndServiceProposals(group, service);
+        vm.prank(member1);
+        groupManager.activateGroup(address(token), sourceActionId, 1, "Alice group");
         _advancePhase();
+
+        // The first group stays listed with its member, the second stays listed empty.
+        vm.mockCallRevert(address(group), abi.encodePacked(IGroupManagerExecutor.onGroupDeactivated.selector), hex"01");
+        vm.mockCallRevert(address(group), abi.encodePacked(IGroupExitCallback.onGroupActionExited.selector), hex"02");
         vm.startPrank(member1);
-        token.approve(address(group), type(uint256).max);
-        token.approve(address(groupJoin), type(uint256).max);
-        token.approve(address(groupManager), type(uint256).max);
-        groupManager.activateGroup(
-            address(token),
-            sourceActionId,
-            1,
-            "Alice group"
-        );
-        groupJoin.join(
-            address(token),
-            sourceActionId,
-            1,
-            1,
-            100,
-            0,
-            new string[](0)
-        );
+        token.approve(address(groupJoin), 100);
+        groupJoin.join(address(token), sourceActionId, 1, 1, 100, 0, new string[](0));
+        groupManager.deactivateGroup(address(token), sourceActionId, 1);
         vm.stopPrank();
+        vm.startPrank(member2);
+        groupManager.activateGroup(address(token), sourceActionId, 2, "Bob group");
+        token.approve(address(groupJoin), 100);
+        groupJoin.join(address(token), sourceActionId, 2, 2, 100, 0, new string[](0));
+        groupJoin.exit(address(token), sourceActionId, 2);
+        vm.stopPrank();
+        vm.clearMockedCalls();
 
         _advancePhase();
-        uint256[] memory scores = new uint256[](1);
-        scores[0] = 100;
+        _submitScore(group, address(token), sourceActionId, 2, 1, 100);
+        require(group.generatedActionReward(address(token), round, sourceActionId) == 0, "empty group still pending");
         vm.prank(member2);
-        group.submitOriginScores(address(token), sourceActionId, 2, 1, 0, scores);
+        group.submitOriginScores(address(token), sourceActionId, 2, 2, 0, new uint256[](0));
+        _advancePhase();
 
+        uint256 sourceReward = _unsettledShare(address(token), round, sourceActionId);
+        require(group.generatedActionRewardByGroupId(address(token), round, sourceActionId, 1) == sourceReward);
+        require(group.generatedActionRewardByGroupId(address(token), round, sourceActionId, 2) == 0);
+        uint256 half = _unsettledShare(address(token), round, serviceActionId) / 2;
+        (uint256 emptyBudget,) = service.groupOwnerRewardBudget(address(token), round, serviceActionId, 2);
+        require(emptyBudget == 0 && half > 0, "empty group receives no budget");
+        vm.prank(member1);
+        require(service.mintGroupOwnerReward(address(token), round, serviceActionId, 1) == half, "sole contributing group");
+        vm.prank(member2);
+        require(service.mintVerifierReward(address(token), round, serviceActionId, 2) == half, "verifier share");
+    }
+
+    function testGroupActionVerificationDefersMintUntilFirstClaim() external {
+        GroupActionExecutor group = _newGroupActionExecutor();
+        GroupServiceExecutor service = new GroupServiceExecutor(address(group));
+        uint256 round = phase.currentPhase();
+        (uint256 sourceActionId, uint256 serviceActionId) = _createGroupAndServiceProposals(group, service);
+        _advancePhase();
+        _activateAndJoin(group, address(token), sourceActionId);
+        _advancePhase();
+        _submitScore(group, address(token), sourceActionId, 2, 1, 100);
         _advancePhase();
         (uint256 sourceReward, ProposalRewardStatus sourceStatus) =
             mint.proposalRewardSettlement(address(token), round, sourceActionId);

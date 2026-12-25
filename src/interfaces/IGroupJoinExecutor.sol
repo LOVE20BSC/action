@@ -21,11 +21,19 @@ interface IGroupJoinExecutorErrors {
 
 interface IGroupJoinExecutor is IGroupJoinExecutorErrors {
     function GROUP_JOIN_ADDRESS() external view returns (address groupJoinAddress);
+
+    // Cap on a member's combined balance after a join or append. Zero blocks new deposits.
+    function maxJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256 amount);
 }
 
 interface IGroupJoinCallback {
-    // Reverting rejects the join or append. An append carries an empty array.
-    function onGroupActionJoined(GroupJoinContext calldata context, string[] calldata verificationValues) external;
+    // firstMember marks a 0 -> 1 transition in this community, action and group.
+    // Reverting rejects the join or append. An append carries an empty array and firstMember is false.
+    function onGroupActionJoined(
+        GroupJoinContext calldata context,
+        bool firstMember,
+        string[] calldata verificationValues
+    ) external;
 }
 
 interface IGroupWithdrawCallback {
@@ -35,7 +43,8 @@ interface IGroupWithdrawCallback {
 
 interface IGroupExitCallback {
     // Notification-only, after membership ends and any used quota has been released.
-    function onGroupActionExited(GroupJoinContext calldata context) external;
+    // lastMember marks the 1 -> 0 transition for this action in batch input order.
+    function onGroupActionExited(GroupJoinContext calldata context, bool lastMember) external;
 }
 
 interface IVerificationInfoCallback {

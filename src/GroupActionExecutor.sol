@@ -3,10 +3,11 @@ pragma solidity =0.8.37;
 
 import {MAX_PROVIDER_LAYERS as PROVIDER_LAYER_LIMIT} from "./ProviderIncentives.sol";
 import {GroupActionStorage} from "./GroupActionStorage.sol";
+import {ActionRoundAxis} from "./ActionRoundAxis.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
 import {GroupActionRewards} from "./GroupActionRewards.sol";
 import {GroupJoinCallbacks} from "./GroupJoinCallbacks.sol";
-import {IGroupJoin, JoinInfo} from "./interfaces/IGroupJoin.sol";
+import {IGroupJoin} from "./interfaces/IGroupJoin.sol";
 import {GroupJoinContext} from "./interfaces/IGroupJoinExecutor.sol";
 import {GroupActionVerify} from "./GroupActionVerify.sol";
 import {ProposalReward} from "./ProposalReward.sol";
@@ -73,20 +74,30 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return _layout.requiredGroupActivationStakeAmountByActionId[tokenAddress][actionId];
     }
 
-    function onGroupActivated(address, uint256, uint256, uint256, uint256)
-        external
-        view
-        override
-        onlyGroupManager
-    {}
+    function onGroupActivated(
+        address tokenAddress,
+        uint256 phase,
+        uint256 actionId,
+        uint256 groupId,
+        uint256
+    ) external override onlyGroupManager {
+        uint256 round = ActionRoundAxis.joinRoundAtPhase(phase);
+        if (round != 0 && _layout.GROUP_JOIN.joinedAmountByGroupId(tokenAddress, round, actionId, groupId) != 0) {
+            GroupActionVerify.addVerificationGroup(_layout, tokenAddress, round, actionId, groupId);
+        }
+    }
 
     function onGroupDeactivated(
-        address,
-        uint256,
-        uint256,
-        uint256,
+        address tokenAddress,
+        uint256 phase,
+        uint256 actionId,
+        uint256 groupId,
         uint256
-    ) external view override onlyGroupManager {}
+    ) external override onlyGroupManager {
+        GroupActionVerify.removeVerificationGroup(
+            _layout, tokenAddress, ActionRoundAxis.joinRoundAtPhase(phase), actionId, groupId
+        );
+    }
 
     function maxJoinAmountRatio(address tokenAddress, uint256 actionId) external view returns (uint256) {
         return _layout.maxJoinAmountRatioByActionId[tokenAddress][actionId];
@@ -351,7 +362,6 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         }
 
         if (params.minJoinAmount == 0) revert ZeroMinJoinAmount();
-        _layout.minJoinAmountByActionId[tokenAddress][actionId] = params.minJoinAmount;
         _layout.joinTokenAddressByActionId[tokenAddress][actionId] = params.joinTokenAddress;
         // Fixed at action creation. GroupManager records the amount paid by each group for its refund.
         _layout.requiredGroupActivationStakeAmountByActionId[tokenAddress][actionId] = params.activationStakeAmount;
@@ -365,9 +375,11 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
             tokenAddress,
             actionId,
             params.joinTokenAddress,
+            params.minJoinAmount,
             params.verificationKeys,
             params.verificationDescriptions,
-            GroupJoinCallbacks.JOIN | GroupJoinCallbacks.WITHDRAW
+            // Load-bearing: the roster callbacks assume only first joins and last exits reach them.
+            GroupJoinCallbacks.FIRST_MEMBER_JOIN | GroupJoinCallbacks.LAST_MEMBER_EXIT
         );
         emit GroupActionCreated({
             tokenAddress: tokenAddress,
@@ -404,30 +416,16 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
             && _layout.GROUP_JOIN.isJoined(tokenAddress, actionId, memberId);
     }
 
-    function onGroupActionJoined(GroupJoinContext calldata context, string[] calldata)
-        external
-        view
-        onlyGroupJoin
-    {
-        uint256 minimum = _layout.minJoinAmountByActionId[context.tokenAddress][context.actionId];
-        JoinInfo memory info = _layout.GROUP_JOIN.joinInfo(
-            context.tokenAddress, context.round, context.actionId, context.memberId
+    function onGroupActionJoined(GroupJoinContext calldata context, bool, string[] calldata) external onlyGroupJoin {
+        GroupActionVerify.addVerificationGroup(
+            _layout, context.tokenAddress, context.round, context.actionId, context.groupId
         );
-        uint256 sourceAmount = context.providerId == 0 ? info.ownAmount : info.providerAmount;
-        if (sourceAmount < minimum) revert BelowMinJoinAmount(sourceAmount, minimum);
-        uint256 total = info.ownAmount + info.providerAmount;
-        uint256 maximum = maxJoinAmount(context.tokenAddress, context.actionId);
-        if (total > maximum) revert ActionMaxJoinAmountExceeded(context.memberId, total, maximum);
     }
 
-    function onGroupActionWithdrawn(GroupJoinContext calldata context) external view onlyGroupJoin {
-        uint256 minimum = _layout.minJoinAmountByActionId[context.tokenAddress][context.actionId];
-        uint256 ownAmount = _layout.GROUP_JOIN.ownAmountByMemberId(
-            context.tokenAddress, context.round, context.actionId, context.groupId, context.memberId
+    function onGroupActionExited(GroupJoinContext calldata context, bool) external onlyGroupJoin {
+        GroupActionVerify.removeVerificationGroup(
+            _layout, context.tokenAddress, context.round, context.actionId, context.groupId
         );
-        if (ownAmount != 0 && ownAmount < minimum) {
-            revert WithdrawBelowMinJoinAmount(ownAmount, minimum);
-        }
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
@@ -477,6 +475,20 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return _layout.totalActionFinalScore[tokenAddress][actionId][round];
     }
 
+    function verificationGroupIdsByActionId(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
+        _checkJoinRound(round);
+        return GroupActionVerify.verificationGroupIdsByActionId(
+            _layout, tokenAddress, round, actionId, offset, limit, reverse
+        );
+    }
+
     function verifiedMemberCount(
         address tokenAddress,
         uint256 round,
@@ -484,6 +496,21 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 groupId
     ) external view returns (uint256) {
         return _layout.verificationByGroupId[tokenAddress][actionId][round][groupId].verifiedMemberCount;
+    }
+
+    function isGroupVerified(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId
+    ) external view returns (bool verified) {
+        GroupActionStorage.GroupVerification storage verification =
+            _layout.verificationByGroupId[tokenAddress][actionId][round][groupId];
+        uint256 verifiedCount = verification.verifiedMemberCount;
+        if (verifiedCount == 0) return verification.emptyGroupVerified;
+        (, uint256 memberCount) =
+            _layout.GROUP_JOIN.memberIdsByGroupId(tokenAddress, round, actionId, groupId, 0, 0, false);
+        return verifiedCount == memberCount;
     }
 
     function isRoundVerified(
@@ -642,11 +669,12 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return GroupActionVerify.voterIdsByVerifierId(_layout, tokenAddress, round, actionId, verifierId, offset, limit, reverse);
     }
 
-    function minJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256) {
-        return _layout.minJoinAmountByActionId[tokenAddress][actionId];
+    function minJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256 amount) {
+        if (_layout.joinTokenAddressByActionId[tokenAddress][actionId] == address(0)) return 0;
+        return _layout.GROUP_JOIN.minJoinAmount(tokenAddress, actionId);
     }
 
-    function maxJoinAmount(address tokenAddress, uint256 actionId) public view returns (uint256) {
+    function maxJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256 amount) {
         uint256 round = _joinRound();
         if (round == 0) {
             return 0;

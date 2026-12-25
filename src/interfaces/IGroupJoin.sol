@@ -33,6 +33,7 @@ interface IGroupJoinEvents {
         uint256 indexed actionId,
         address indexed executor,
         address joinTokenAddress,
+        uint256 minJoinAmount,
         uint8 callbackFlags,
         uint256 createdPhase
     );
@@ -106,7 +107,24 @@ interface IGroupJoinEvents {
 interface IGroupJoinErrors {
     error ZeroJoinTokenAddress();
     error InvalidJoinTokenAddress(address joinTokenAddress);
+    error ActionMaxJoinAmountExceeded(
+        uint256 memberId,
+        uint256 actual,
+        uint256 limit
+    );
+    error BelowMinJoinAmount(
+        uint256 actual,
+        uint256 minAmount
+    );
+    error WithdrawBelowMinJoinAmount(
+        uint256 actual,
+        uint256 minAmount
+    );
     error InvalidGroupJoinCallbackFlags(uint8 callbackFlags);
+    error InsufficientCallbackGas(
+        uint256 requiredGas,
+        uint256 availableGas
+    );
     error NoVerificationFields(
         address tokenAddress,
         uint256 actionId
@@ -231,14 +249,18 @@ interface IGroupJoin is
     function PHASE_ADDRESS() external view returns (address);
     function SUBMIT_ADDRESS() external view returns (address);
 
+    // The minimum is fixed per action and applies to each positive funding balance separately.
     function registerAction(
         address tokenAddress,
         uint256 actionId,
         address participationTokenAddress,
+        uint256 minimumJoinAmount,
         string[] calldata verificationKeys,
         string[] calldata verificationDescriptions,
         uint8 callbackFlags
     ) external;
+
+    function minJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256 amount);
 
     function currentJoinRound() external view returns (uint256 round);
 

@@ -3,6 +3,7 @@ pragma solidity =0.8.37;
 
 import {IGroupManager, IGroupManagerErrors, IGroupManagerEvents} from "./interfaces/IGroupManager.sol";
 import {IGroupManagerExecutor} from "./interfaces/IGroupManagerExecutor.sol";
+import {MIN_NOTIFICATION_GAS, NOTIFICATION_GAS_RESERVE} from "./GroupCallbackGas.sol";
 import {ExecutorMode, ISubmit} from "@core/interfaces/ISubmit.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
 import {IMemberNFT} from "@core/interfaces/IMemberNFT.sol";
@@ -18,7 +19,6 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 contract GroupManager is IGroupManager, ReentrancyGuard {
-    uint256 private constant DEACTIVATION_CALLBACK_GAS = 2_500_000;
     uint256 private constant MAX_CALLBACK_ERROR_BYTES = 256;
     uint256 private constant MAX_DESCRIPTION_BYTES = 1024;
 
@@ -194,6 +194,7 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
         }
         _recordStakeSnapshot(tokenAddress, groupId, phase);
 
+        _refundStake(tokenAddress, recipient, stakeAmount);
         (bool callbackSucceeded, bytes memory reason) =
             _callDeactivationCallback(executor, tokenAddress, phase, actionId, groupId, stakeAmount);
         if (!callbackSucceeded) {
@@ -205,8 +206,6 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
                 reason: reason
             });
         }
-
-        _refundStake(tokenAddress, recipient, stakeAmount);
         emit IGroupManagerEvents.GroupDeactivated({
             tokenAddress: tokenAddress,
             actionId: actionId,
@@ -393,8 +392,9 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
             IGroupManagerExecutor.onGroupDeactivated, (tokenAddress, phase, actionId, groupId, stakeAmount)
         );
         uint256 returnDataSize;
+        uint256 callbackGas = _deactivationCallbackGasOrRevert();
         assembly {
-            success := call(DEACTIVATION_CALLBACK_GAS, executor, 0, add(callData, 0x20), mload(callData), 0, 0)
+            success := call(callbackGas, executor, 0, add(callData, 0x20), mload(callData), 0, 0)
             returnDataSize := returndatasize()
         }
         if (!success) {
@@ -404,5 +404,12 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
                 returndatacopy(add(reason, 0x20), 0, reasonLength)
             }
         }
+    }
+
+    function _deactivationCallbackGasOrRevert() private view returns (uint256) {
+        uint256 requiredGas = MIN_NOTIFICATION_GAS + NOTIFICATION_GAS_RESERVE;
+        uint256 availableGas = gasleft();
+        if (availableGas < requiredGas) revert InsufficientCallbackGas(requiredGas, availableGas);
+        return availableGas - NOTIFICATION_GAS_RESERVE;
     }
 }

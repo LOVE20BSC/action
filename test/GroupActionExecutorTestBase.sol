@@ -28,6 +28,8 @@ interface GroupActionExecutorVm {
     function expectRevert(bytes calldata data) external;
     function expectRevert() external;
     function expectCall(address callee, bytes calldata data) external;
+    function expectCall(address callee, bytes calldata data, uint64 count) external;
+    function expectCallMinGas(address callee, uint256 msgValue, uint64 minGas, bytes calldata data) external;
     function roll(uint256 blockNumber) external;
     function expectEmit(bool checkTopic1, bool checkTopic2, bool checkTopic3, bool checkData) external;
     function expectEmit(bool checkTopic1, bool checkTopic2, bool checkTopic3, bool checkData, address emitter) external;
@@ -35,6 +37,7 @@ interface GroupActionExecutorVm {
     function getRecordedLogs() external returns (Log[] memory logs);
     function mockCallRevert(address callee, bytes calldata data, bytes calldata revertData) external;
     function clearMockedCalls() external;
+    function etch(address target, bytes calldata bytecode) external;
 }
 
 /// @dev Executor-level suite: deploys the real Executor with thin mocks for the

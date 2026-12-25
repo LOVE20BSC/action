@@ -24,6 +24,9 @@ contract VerificationRoster is GroupJoin {
     using RoundHistoryUint256 for RoundHistoryUint256.History;
     using RoundHistoryUint256Set for RoundHistoryUint256Set.Storage;
 
+    // This fixture adds test-only roster mutations to the deployed GroupJoin implementation.
+    bool public constant IS_TEST = true;
+
     constructor(address manager) GroupJoin(manager) {}
 
     function seed(address token, uint256 actionId, uint256 groupId, uint256 memberId, uint256 amount) external {
@@ -444,6 +447,7 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
 
     function _seedMember(uint256 memberId, uint256 groupId, uint256 amount) internal {
         roster.seed(TOKEN, ACTION_ID, groupId, memberId, amount);
+        GroupActionVerify.addVerificationGroup(_layout, TOKEN, ROUND, ACTION_ID, groupId);
     }
 
     function _bindVerifier() internal {

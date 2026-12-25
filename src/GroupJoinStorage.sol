@@ -26,6 +26,7 @@ library GroupJoinStorage {
         uint8 callbackFlags;
         address executor;
         uint256 createdPhase;
+        uint256 minJoinAmount;
         string[] verificationKeys;
         string[] verificationDescriptions;
         mapping(uint256 memberId => RoundHistoryStringArray.History) verificationValuesHistoryByMemberId;
@@ -109,12 +110,13 @@ library GroupJoinStorage {
         uint256 actionId,
         uint256 groupId,
         uint256 memberId
-    ) external {
+    ) external returns (bool firstMember) {
         self.joinedRoundHistoryByMemberId[tokenAddress][actionId][memberId].record(round, round);
         self.groupIdHistoryByMemberId[tokenAddress][actionId][memberId].record(round, groupId);
         self.participationIndexes.add(tokenAddress, round, actionId, memberId);
         self.memberIdsByGroupId[tokenAddress][actionId][groupId].add(round, memberId);
-        if (self.groupIdsByActionId[tokenAddress][actionId].add(round, groupId)) {
+        firstMember = self.groupIdsByActionId[tokenAddress][actionId].add(round, groupId);
+        if (firstMember) {
             self.actionIdsByGroupId[tokenAddress][groupId].add(round, actionId);
         }
 
@@ -138,12 +140,13 @@ library GroupJoinStorage {
         uint256 actionId,
         uint256 groupId,
         uint256 memberId
-    ) external {
+    ) external returns (bool lastMember) {
         self.joinedRoundHistoryByMemberId[tokenAddress][actionId][memberId].record(round, 0);
         self.groupIdHistoryByMemberId[tokenAddress][actionId][memberId].record(round, 0);
         self.participationIndexes.remove(tokenAddress, round, actionId, memberId);
         self.memberIdsByGroupId[tokenAddress][actionId][groupId].remove(round, memberId);
-        if (self.memberIdsByGroupId[tokenAddress][actionId][groupId].count() == 0) {
+        lastMember = self.memberIdsByGroupId[tokenAddress][actionId][groupId].count() == 0;
+        if (lastMember) {
             self.groupIdsByActionId[tokenAddress][actionId].remove(round, groupId);
             self.actionIdsByGroupId[tokenAddress][groupId].remove(round, actionId);
         }
@@ -168,6 +171,7 @@ library GroupJoinStorage {
     function registerAction(
         ActionState storage self,
         address participationTokenAddress,
+        uint256 minimumJoinAmount,
         uint256 createdPhase,
         string[] memory verificationKeys,
         string[] memory verificationDescriptions,
@@ -175,6 +179,7 @@ library GroupJoinStorage {
     ) external {
         _checkVerificationSchema(verificationKeys, verificationDescriptions);
         self.joinTokenAddress = participationTokenAddress;
+        self.minJoinAmount = minimumJoinAmount;
         self.createdPhase = createdPhase;
         self.executor = msg.sender;
         self.callbackFlags = callbackFlags;
@@ -206,12 +211,15 @@ library GroupJoinStorage {
         uint256 memberId,
         string[] calldata verificationValues
     ) external {
-        self.verificationValuesHistoryByMemberId[memberId].record(round, verificationValues);
+        _checkVerificationValues(self, verificationValues);
+        if (verificationValues.length != 0) {
+            self.verificationValuesHistoryByMemberId[memberId].record(round, verificationValues);
+        }
     }
 
     // forge-lint: disable-next-item(require-revert-in-loop)
-    function checkVerificationValues(ActionState storage self, string[] calldata verificationValues)
-        external
+    function _checkVerificationValues(ActionState storage self, string[] calldata verificationValues)
+        private
         view
     {
         if (verificationValues.length > MAX_VERIFICATION_ENTRIES) {

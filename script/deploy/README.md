@@ -1,6 +1,6 @@
 # Action 合约部署指南
 
-Action 维护 `GroupManager`、`GroupMemberRelation`、`GroupJoin`，以及 `LpExecutor`、`GroupActionExecutor`、`GroupServiceExecutor` 三类提案执行合约，依赖 `core`。Proposal 直接绑定一个 Executor，由 Executor 自己维护业务状态和分阶段逻辑。部署前须先在目标网络按 `dex → core` 顺序完成被依赖方的部署与验收。
+先在目标网络按 `Dex → Core` 顺序部署并验收，再部署 Action 的 3 个共享合约和 3 个提案执行器。每个提案直接绑定一个执行器。
 
 ## 目录结构
 
@@ -85,7 +85,7 @@ ETHERSCAN_API_KEY=  # 实际开源验证时必填，本地跳过无需填写
 
 ### 4. 构造参数与行动参数
 
-部署图如下：
+`DeployAction.run()` 用 5 笔主合约部署交易创建 6 个合约。
 
 ```solidity
 new LpExecutor(MINT_ADDRESS)
@@ -95,7 +95,9 @@ new GroupActionExecutor(MINT_ADDRESS, GROUP_JOIN_ADDRESS)
 new GroupServiceExecutor(GROUP_ACTION_EXECUTOR_ADDRESS)
 ```
 
-部署脚本从 `GroupJoin.GROUP_MEMBER_RELATION_ADDRESS()` 读取成员关系合约地址。成员和提供者向 `GroupJoin` 授权参与代币，验证者向 `GroupActionExecutor` 授权质押代币。三个内置 Executor 可以复用共同实现与链接库，其他提案执行类型可以按自己的业务状态、参与方式和退出规则独立实现。链群行动每轮只有最终最高票验证者，不配置候补开放时段。部署入口为 `DeployAction.run()`，不需要 `action.params` 或 `GROUP_ACTION_SPLITS`。参与代币、质押数量、治理占比、最高扣罚比例等行动业务参数，在提案创建回调传入，规则见 [行动开发规格](../../docs/specs/README.md)。
+脚本从 `GroupJoin.GROUP_MEMBER_RELATION_ADDRESS()` 读取成员关系合约地址。成员和提供者向 `GroupJoin` 授权参与代币，验证者向 `GroupActionExecutor` 授权质押代币。
+
+参与代币、质押量、治理占比和扣罚比例等[行动参数](../../docs/specs/README.md)在提案创建回调中传入。部署无需 `action.params` 或 `GROUP_ACTION_SPLITS`。
 
 ## 设计约定：自包含步骤
 
@@ -119,26 +121,7 @@ new GroupServiceExecutor(GROUP_ACTION_EXECUTOR_ADDRESS)
 
 缺失合约、地址无代码或任一派生关系不一致时，预检会在广播前失败。`11_deploy.sh` 只做文件、链、账户与密码编排，不重复这些校验。
 
-广播后 `_validateDeployment` 核对三个 Executor 的共享绑定：
-
-- `MINT_ADDRESS()`
-- `SUBMIT_ADDRESS()`
-- `VOTE_ADDRESS()`
-- `STAKE_ADDRESS()`
-- `MEMBER_NFT_ADDRESS()`
-- `PHASE_ADDRESS()`
-- `GroupServiceExecutor.GROUP_ACTION_EXECUTOR_ADDRESS()` 指向本次部署的 `GroupActionExecutor`
-
-`21_check.sh` 再独立读取链上状态，并额外核对：
-
-- `Stake` 的 `MEMBER_NFT_ADDRESS()`、`PHASE_ADDRESS()`、`VOTE_ADDRESS()`、`LAUNCH_ADDRESS()`、`PAIR_FACTORY_ADDRESS()`、`ROUTER_ADDRESS()`
-- `Vote.MINT_ADDRESS()` 与 `Launch.MINT_ADDRESS()` 都指向 `addresses.core.params` 中的 Mint
-- `Launch.PAIR_FACTORY_ADDRESS()` 与 Stake 的配对工厂一致
-- `GroupJoin` 与 `GroupMemberRelation` 双向绑定，二者指向同一链群管理器和 Core 依赖，`GroupActionExecutor` 指向本次部署的 `GroupJoin`
-- 三个 Executor 的六个共享 getter
-- `LpExecutor.PAIR_FACTORY_ADDRESS()` 与 Stake 的配对工厂一致
-- `GroupServiceExecutor.LAUNCH_ADDRESS()` 与 Stake 的 Launch 一致
-- `GroupServiceExecutor.GROUP_ACTION_EXECUTOR_ADDRESS()` 指向本次部署的 `GroupActionExecutor`
+广播后，`_validateDeployment` 核对三个执行器共用的 Mint、Submit、Vote、Stake、MemberNFT 和 Phase，以及链群相关合约的绑定关系。`21_check.sh` 独立读取链上状态，详见[校验内容](#校验内容)。
 
 ## 部署流程
 
@@ -218,21 +201,19 @@ GROUP_SERVICE_MEMBER_REWARDS_LIBRARY_ADDRESS=0x...
 GROUP_SERVICE_PARTNERS_LIBRARY_ADDRESS=0x...
 ```
 
-后 5 项是 `GroupJoin`、`GroupActionExecutor` 与 `GroupServiceExecutor` 通过 `delegatecall` 调用的外部库，由 Foundry 在广播阶段自动以 CREATE2 部署。它们通常不出现在部署摘要中，`11_deploy.sh` 从本次运行写出的 `broadcast/DeployAction.s.sol/<chain-id>/run-latest.json` 的 `libraries` 字段提取。broadcast 产物须由本次运行生成，Executor 返回值须与部署摘要一致，5 个库须完整且无额外条目；任一检查失败时不写入地址文件。
-
-`DeployAction.s.sol` 按上方部署图依次创建各合约。五笔主合约部署交易产生六个合约地址，各合约在构造时绑定依赖。
+后 5 个库由 Foundry 在广播时用 CREATE2 部署，供合约通过 `delegatecall` 调用。`11_deploy.sh` 从本次 `broadcast/DeployAction.s.sol/<chain-id>/run-latest.json` 的 `libraries` 提取地址。仅当返回的合约地址与部署摘要一致、库清单无缺漏或多余条目时，脚本才写入地址文件。
 
 ## 校验内容
 
 `21_check.sh` 只读链上状态并核对本地构建产物。`forge inspect` 会在本地编译并刷新 `out` 与 `cache`，但不会写地址文件。
 
-- 6 个 Action 合约均已部署（`cast code` 非空），运行时代码与构建产物在 immutable 槽回填后逐字节一致
+- 地址文件恰含上列 6 个合约和 5 个库。链上代码非空，回填 immutable 和地址后与本地运行时代码逐字节一致
+- `GroupJoin` 与 `GroupMemberRelation` 双向绑定，共用链群管理器、成员身份合约和阶段时钟。`GroupActionExecutor` 指向本次部署的三份链群合约
+- `GroupJoin`、`GroupActionExecutor`、`GroupServiceExecutor` 分别按地址簿链接 1、2、2 个库
+- 三个执行器的六项共享依赖与 Core 一致。LP 行动使用 Stake 的配对工厂，链群服务使用 Stake 的 Launch，并绑定本次部署的链群行动执行器
 - Stake 的 `MEMBER_NFT_ADDRESS()`、`PHASE_ADDRESS()`、`VOTE_ADDRESS()`、`LAUNCH_ADDRESS()` 与 core 地址记录一致
 - Stake 引用的 Vote 与 Launch 都通过各自的 `MINT_ADDRESS()` 指回 core 地址记录中的 Mint
 - Stake 的 `PAIR_FACTORY_ADDRESS()`、`ROUTER_ADDRESS()` 有代码，且 `Launch.PAIR_FACTORY_ADDRESS()` 与 Stake 的配对工厂一致
-- 5 个链接库地址均已入账、链上有代码，运行时字节码与构建产物一致
-- `GroupJoin`、`GroupActionExecutor` 与 `GroupServiceExecutor` 的运行时比对分别使用 1 个、2 个与 2 个入账库地址
-- 地址文件键集合恰好是 6 个 Action 合约与 5 个链接库
 
 部署后若修改过源码，`forge inspect` 会用当前产物比对，校验会失败。这时链上代码与工作区源码不一致，需要重新构建并确认是否重新部署。
 

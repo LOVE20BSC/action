@@ -14,7 +14,7 @@ GroupJoin.GroupActionJoined(tokenAddress:address indexed,actionId:uint256 indexe
 GroupJoin.GroupActionVerificationInfoUpdated(tokenAddress:address indexed,actionId:uint256 indexed,memberId:uint256 indexed,round:uint256,verificationValues:string[])
 GroupJoin.GroupActionWithdrawn(tokenAddress:address indexed,actionId:uint256 indexed,memberId:uint256 indexed,round:uint256,groupId:uint256,providerId:uint256,amount:uint256)
 GroupJoin.GroupJoinCallbackFailed(tokenAddress:address indexed,actionId:uint256 indexed,memberId:uint256 indexed,round:uint256,callbackSelector:bytes4,errorLength:uint256,errorPrefix:bytes32)
-GroupJoin.GroupJoinRegistered(tokenAddress:address indexed,actionId:uint256 indexed,executor:address indexed,joinTokenAddress:address,callbackFlags:uint8,createdPhase:uint256)
+GroupJoin.GroupJoinRegistered(tokenAddress:address indexed,actionId:uint256 indexed,executor:address indexed,joinTokenAddress:address,minJoinAmount:uint256,callbackFlags:uint8,createdPhase:uint256)
 GroupJoin.ProviderQuotaAdded(quotaTokenAddress:address indexed,groupId:uint256 indexed,memberId:uint256 indexed,providerId:uint256,amount:uint256,quotaAmount:uint256)
 GroupJoin.ProviderQuotaRemoved(quotaTokenAddress:address indexed,groupId:uint256 indexed,memberId:uint256 indexed,providerId:uint256,amount:uint256,quotaAmount:uint256)
 GroupJoin.ProviderQuotaRestored(quotaTokenAddress:address indexed,groupId:uint256 indexed,memberId:uint256 indexed,providerId:uint256,amount:uint256)

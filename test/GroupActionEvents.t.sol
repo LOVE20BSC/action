@@ -31,8 +31,11 @@ contract GroupActionEventsTest is
         require(logs[0].emitter == address(groupJoin), "registration emitter");
         require(logs[0].topics[0] == GroupJoinRegistered.selector, "registration signature");
         require(logs[0].topics[3] == bytes32(uint256(uint160(address(executor)))), "registered executor");
-        uint8 flags = GroupJoinCallbacks.JOIN | GroupJoinCallbacks.WITHDRAW;
-        require(keccak256(logs[0].data) == keccak256(abi.encode(address(joinToken), flags, CREATION_PHASE)), "registration data");
+        uint8 flags = GroupJoinCallbacks.FIRST_MEMBER_JOIN | GroupJoinCallbacks.LAST_MEMBER_EXIT;
+        require(
+            keccak256(logs[0].data) == keccak256(abi.encode(address(joinToken), 1e18, flags, CREATION_PHASE)),
+            "registration data"
+        );
         require(logs[1].emitter == address(executor), "emitter is the executor");
         require(
             logs[1].topics[0]

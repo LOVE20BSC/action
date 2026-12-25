@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {IGroupActionExecutorErrors} from "../src/interfaces/IGroupActionExecutor.sol";
-
 import {IGroupJoinErrors} from "../src/interfaces/IGroupJoin.sol";
 import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
@@ -33,7 +31,7 @@ contract GroupActionEdgeCasesTest is GroupActionExecutorTestBase {
         require(executor.maxJoinAmount(address(token), ACTION_ID) == 10e18, "cap derived");
 
         vm.prank(MEMBER1);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.ActionMaxJoinAmountExceeded.selector, MEMBER1_ID, 10e18 + 1, 10e18));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.ActionMaxJoinAmountExceeded.selector, MEMBER1_ID, 10e18 + 1, 10e18));
         groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 1, 0, new string[](0));
         require(joinToken.balanceOf(MEMBER1) == 10e18, "over-limit deposit refunded");
     }

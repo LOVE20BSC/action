@@ -3,6 +3,15 @@ pragma solidity =0.8.37;
 
 import {IPhase} from "@core/interfaces/IPhase.sol";
 
+// Simulates an executor callback that consumes all gas forwarded to it.
+contract ExhaustedGroupCallbacks {
+    fallback() external {
+        assembly ("memory-safe") {
+            invalid()
+        }
+    }
+}
+
 contract MockGroupActionExecutorStake {
     address public memberNFTAddress;
     address public phaseAddress;

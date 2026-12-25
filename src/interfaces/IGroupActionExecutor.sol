@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {IGroupJoinExecutor, IGroupJoinCallback, IGroupWithdrawCallback} from "./IGroupJoinExecutor.sol";
+import {IGroupJoinExecutor, IGroupJoinCallback, IGroupExitCallback} from "./IGroupJoinExecutor.sol";
 import {IGroupActionVerify} from "./IGroupActionVerify.sol";
 import {IActionExecutor} from "./IActionExecutor.sol";
 import {IMemberRewardExecutor} from "./IMemberRewardExecutor.sol";
@@ -45,19 +45,6 @@ interface IGroupActionExecutorEvents {
 
 interface IGroupActionExecutorErrors {
     error ZeroMinJoinAmount();
-    error ActionMaxJoinAmountExceeded(
-        uint256 memberId,
-        uint256 actual,
-        uint256 limit
-    );
-    error BelowMinJoinAmount(
-        uint256 actual,
-        uint256 minAmount
-    );
-    error WithdrawBelowMinJoinAmount(
-        uint256 actual,
-        uint256 minAmount
-    );
     error InvalidMaxJoinAmountRatio(uint256 value);
     error InvalidVerifierPunishmentRatio(uint256 value);
     error ProviderTraceDepthExceeded(
@@ -79,7 +66,7 @@ interface IGroupActionExecutor is
     IGroupJoinExecutor,
     IGroupActionVerify,
     IGroupJoinCallback,
-    IGroupWithdrawCallback,
+    IGroupExitCallback,
     IActionExecutor,
     IMemberRewardExecutor,
     IGroupManagerExecutor,
@@ -98,8 +85,7 @@ interface IGroupActionExecutor is
     function isGroupMember(uint256 groupId, uint256 memberId) external view returns (bool);
     function isJoined(address tokenAddress, uint256 actionId, uint256 memberId) external view returns (bool joined);
     function joinTokenAddress(address tokenAddress, uint256 actionId) external view returns (address joinedTokenAddress);
-    function minJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256);
-    function maxJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256);
+    function minJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256 amount);
     function maxJoinAmountRatio(address tokenAddress, uint256 actionId) external view returns (uint256);
 
     function requiredVerifierStake(address tokenAddress, uint256 actionId) external view returns (uint256);

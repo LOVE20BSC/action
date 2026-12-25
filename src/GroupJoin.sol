@@ -36,10 +36,8 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
 
     struct QuotaRemoval {
         uint256 refundAmount;
-        address tokenAddress;
-        uint256 actionId;
-        uint256 usedAmount;
-        bool membershipEnds;
+        GroupJoinContext context;
+        bool lastMember;
     }
 
     struct ProviderQuotaState {
@@ -106,11 +104,12 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         address tokenAddress,
         uint256 actionId,
         address participationTokenAddress,
+        uint256 minimumJoinAmount,
         string[] calldata verificationKeys,
         string[] calldata verificationDescriptions,
         uint8 callbackFlags
     ) external nonReentrant onlyProposalExecutor(tokenAddress, actionId) {
-        GroupJoinStorage.ActionState storage action = _actionStateByActionId[tokenAddress][actionId];
+        GroupJoinStorage.ActionState storage action = _actionState(tokenAddress, actionId);
         if (action.joinTokenAddress != address(0)) revert IActionExecutorErrors.AlreadyCreated(tokenAddress, actionId);
         if (participationTokenAddress == address(0)) revert ZeroJoinTokenAddress();
         if (!_hasReadableTotalSupply(participationTokenAddress)) {
@@ -121,6 +120,7 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         }
         action.registerAction(
             participationTokenAddress,
+            minimumJoinAmount,
             IPhase(PHASE_ADDRESS).currentPhase(),
             verificationKeys,
             verificationDescriptions,
@@ -131,13 +131,18 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
             actionId: actionId,
             executor: msg.sender,
             joinTokenAddress: participationTokenAddress,
+            minJoinAmount: minimumJoinAmount,
             callbackFlags: callbackFlags,
             createdPhase: action.createdPhase
         });
     }
 
     function joinTokenAddress(address tokenAddress, uint256 actionId) external view returns (address joinedTokenAddress) {
-        return _actionStateByActionId[tokenAddress][actionId].joinTokenAddress;
+        return _actionState(tokenAddress, actionId).joinTokenAddress;
+    }
+
+    function minJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256 amount) {
+        return _actionState(tokenAddress, actionId).minJoinAmount;
     }
 
     function verificationSchema(address tokenAddress, uint256 actionId)
@@ -145,7 +150,7 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         view
         returns (string[] memory keys, string[] memory descriptions)
     {
-        return _actionStateByActionId[tokenAddress][actionId].verificationSchema();
+        return _actionState(tokenAddress, actionId).verificationSchema();
     }
 
     function verificationInfosByRound(address tokenAddress, uint256 round, uint256 actionId, uint256 memberId)
@@ -154,7 +159,7 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         returns (string[] memory keys, string[] memory values)
     {
         _checkJoinRound(round);
-        return _actionStateByActionId[tokenAddress][actionId].verificationInfosByRound(round, memberId);
+        return _actionState(tokenAddress, actionId).verificationInfosByRound(round, memberId);
     }
 
     function currentJoinRound() external view returns (uint256 round) {
@@ -217,7 +222,7 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         }
         GroupJoinContext memory context = _groupJoinContext(tokenAddress, actionId, memberId);
         _checkJoinConstraints(context, groupId, providerId);
-        _prepareJoin(context, groupId, verificationValues);
+        bool firstMember = _prepareJoin(context, groupId, verificationValues);
         context.groupId = groupId;
         _increaseAmount(context, amount, providerId);
         // The callback identifies this deposit, including self-funding alongside a grant.
@@ -227,12 +232,20 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
             relation.setParent(groupId, memberId, providerId == 0 ? groupId : providerId);
         }
         if (providerId == 0) _pullJoinToken(tokenAddress, actionId, amount);
-        _completeJoin(context, amount, verificationValues);
+        _completeJoin(context, amount, firstMember, verificationValues);
     }
 
-    function _completeJoin(GroupJoinContext memory context, uint256 amount, string[] calldata verificationValues) private {
-        _actionStateByActionId[context.tokenAddress][context.actionId].dispatchJoin(context, verificationValues);
-        _checkJoinStillAllowed(context.tokenAddress, context.actionId, context.groupId, context.memberId);
+    function _completeJoin(
+        GroupJoinContext memory context,
+        uint256 amount,
+        bool firstMember,
+        string[] calldata verificationValues
+    ) private {
+        GroupJoinStorage.ActionState storage action = _actionState(context.tokenAddress, context.actionId);
+        _checkJoinAmounts(action, context, amount);
+        action.dispatchJoin(context, firstMember, verificationValues);
+        if (!_isMemberOwner(context.memberId)) revert IActionExecutorErrors.NotMemberOwner(context.memberId);
+        _checkGroupActive(context.tokenAddress, context.actionId, context.groupId);
         emit GroupActionJoined({
             tokenAddress: context.tokenAddress,
             actionId: context.actionId,
@@ -245,21 +258,35 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         });
     }
 
+    function _checkJoinAmounts(
+        GroupJoinStorage.ActionState storage action,
+        GroupJoinContext memory context,
+        uint256 amount
+    ) private view {
+        // A positive balance already meets the fixed minimum for this source.
+        uint256 sourceBefore = context.providerId == 0 ? context.ownAmountBefore : context.providerAmountBefore;
+        if (sourceBefore == 0) {
+            uint256 minimum = action.minJoinAmount;
+            if (amount < minimum) revert BelowMinJoinAmount(amount, minimum);
+        }
+
+        uint256 total = context.ownAmountBefore + context.providerAmountBefore + amount;
+        uint256 maximum = IGroupJoinExecutor(action.executor).maxJoinAmount(context.tokenAddress, context.actionId);
+        if (total > maximum) revert ActionMaxJoinAmountExceeded(context.memberId, total, maximum);
+    }
+
     function _prepareJoin(
         GroupJoinContext memory context,
         uint256 groupId,
         string[] calldata verificationValues
-    ) private {
+    ) private returns (bool firstMember) {
         if (context.groupId != 0) {
             if (verificationValues.length != 0) revert VerificationValuesNotAllowedOnAppend();
-            return;
+            return false;
         }
-        GroupJoinStorage.ActionState storage action = _actionStateByActionId[context.tokenAddress][context.actionId];
-        action.checkVerificationValues(verificationValues);
-        if (verificationValues.length != 0) {
-            action.recordVerificationInfo(context.round, context.memberId, verificationValues);
-        }
-        _membership.registerMembership(
+        GroupJoinStorage.ActionState storage action = _actionState(context.tokenAddress, context.actionId);
+        action.recordVerificationInfo(context.round, context.memberId, verificationValues);
+        return _membership.registerMembership(
             context.tokenAddress, context.round, context.actionId, groupId, context.memberId
         );
     }
@@ -272,9 +299,8 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
     ) external nonReentrant onlyMemberOwner(memberId) {
         GroupJoinContext memory context = _groupJoinContext(tokenAddress, actionId, memberId);
         if (context.groupId == 0) revert NotJoined(tokenAddress, actionId, memberId);
-        GroupJoinStorage.ActionState storage action = _actionStateByActionId[tokenAddress][actionId];
+        GroupJoinStorage.ActionState storage action = _actionState(tokenAddress, actionId);
         if (action.verificationKeys.length == 0) revert NoVerificationFields(tokenAddress, actionId);
-        action.checkVerificationValues(verificationValues);
         action.recordVerificationInfo(context.round, memberId, verificationValues);
         action.dispatchVerificationInfoUpdate(context, verificationValues);
         // A verification callback may transfer the NFT before returning.
@@ -288,11 +314,7 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         });
     }
 
-    function _checkJoinStillAllowed(address tokenAddress, uint256 actionId, uint256 groupId, uint256 memberId)
-        private
-        view
-        onlyMemberOwner(memberId)
-    {
+    function _checkGroupActive(address tokenAddress, uint256 actionId, uint256 groupId) private view {
         if (!IGroupManager(GROUP_MANAGER_ADDRESS).isGroupActive(tokenAddress, actionId, groupId)) {
             revert IGroupManagerErrors.GroupNotActive(groupId);
         }
@@ -303,7 +325,7 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         uint256 actionId,
         uint256 amount
     ) internal {
-        IERC20 joinToken = IERC20(_actionStateByActionId[tokenAddress][actionId].joinTokenAddress);
+        IERC20 joinToken = IERC20(_actionState(tokenAddress, actionId).joinTokenAddress);
         if (address(joinToken) == tokenAddress) {
             joinToken.safeTransferFrom(msg.sender, address(this), amount);
             return;
@@ -325,7 +347,7 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         uint256 actionId,
         uint256 amount
     ) private {
-        IERC20 joinToken = IERC20(_actionStateByActionId[tokenAddress][actionId].joinTokenAddress);
+        IERC20 joinToken = IERC20(_actionState(tokenAddress, actionId).joinTokenAddress);
         if (address(joinToken) == tokenAddress) {
             joinToken.safeTransfer(msg.sender, amount);
             return;
@@ -356,11 +378,10 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         GroupJoinContext memory context = _groupJoinContext(tokenAddress, actionId, memberId);
         if (context.round == 0) revert IActionExecutorErrors.RoundNotStarted(1, 0);
         if (amount > context.ownAmountBefore) revert WithdrawAmountExceeded(amount, context.ownAmountBefore);
-        bool exited = _withdrawOwnAmount(context, amount);
-        _actionStateByActionId[tokenAddress][actionId].dispatchWithdrawal(context, amount == context.ownAmountBefore);
-        if (exited) {
-            _emitGroupActionExited(context);
-        }
+        bool lastMember = _withdrawOwnAmount(context, amount);
+        bool fullWithdrawal = amount == context.ownAmountBefore;
+        _actionState(tokenAddress, actionId).dispatchWithdrawal(context, fullWithdrawal, lastMember);
+        if (fullWithdrawal && context.providerAmountBefore == 0) _completeExit(context, lastMember);
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
@@ -434,20 +455,21 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         GroupJoinContext memory context = _groupJoinContext(tokenAddress, actionId, memberId);
         if (context.round == 0) revert IActionExecutorErrors.RoundNotStarted(1, 0);
         if (context.groupId == 0) revert NotJoined(tokenAddress, actionId, memberId);
+        bool lastMember = false;
         if (context.ownAmountBefore != 0) {
-            _withdrawOwnAmount(context, context.ownAmountBefore);
+            lastMember = _withdrawOwnAmount(context, context.ownAmountBefore);
         }
         if (context.providerAmountBefore != 0) {
             _restoreProviderQuota(context);
-            _membership.clearMembership(tokenAddress, context.round, actionId, context.groupId, memberId);
+            lastMember = _clearMembership(context);
         }
-        _emitGroupActionExited(context);
+        _completeExit(context, lastMember);
     }
 
     function _restoreProviderQuota(GroupJoinContext memory context) private {
         address tokenAddress = context.tokenAddress;
         uint256 actionId = context.actionId;
-        address participationTokenAddress = _actionStateByActionId[tokenAddress][actionId].joinTokenAddress;
+        address participationTokenAddress = _actionState(tokenAddress, actionId).joinTokenAddress;
         _clearProviderAmount(
             tokenAddress, context.round, actionId, context.groupId, context.memberId, context.providerAmountBefore
         );
@@ -712,40 +734,47 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
             return;
         }
 
-        // Before the first join round every quota is unused, so no round history is written.
-        uint256 round = ActionRoundAxis.joinRound(PHASE_ADDRESS);
         QuotaRemoval[] memory removals = new QuotaRemoval[](memberIds.length);
         uint256 totalRefundAmount = 0;
         for (uint256 i = 0; i < memberIds.length; ++i) {
-            removals[i] = _removeProviderQuota(quotaTokenAddress, round, groupId, providerId, memberIds[i]);
+            removals[i] = _removeProviderQuota(quotaTokenAddress, groupId, providerId, memberIds[i]);
             totalRefundAmount += removals[i].refundAmount;
         }
-        // Publish all membership changes before transferring the batch refund.
+        // Only the member who empties a group in input order gets the last-member flag.
         for (uint256 i = 0; i < memberIds.length; ++i) {
-            QuotaRemoval memory removal = removals[i];
-            if (removal.membershipEnds) {
-                _membership.clearMembership(removal.tokenAddress, round, removal.actionId, groupId, memberIds[i]);
+            GroupJoinContext memory context = removals[i].context;
+            if (context.providerAmountBefore != 0 && context.ownAmountBefore == 0) {
+                removals[i].lastMember = _clearMembership(context);
             }
         }
         _pushToken(IERC20(quotaTokenAddress), totalRefundAmount);
-        for (uint256 i = 0; i < memberIds.length; ++i) {
-            QuotaRemoval memory removal = removals[i];
-            if (removal.usedAmount == 0) continue;
-            GroupJoinContext memory context = _groupJoinContext(removal.tokenAddress, removal.actionId, memberIds[i]);
-            context.groupId = groupId;
-            context.providerId = providerId;
-            context.providerAmountBefore = removal.usedAmount;
-            _actionStateByActionId[removal.tokenAddress][removal.actionId].notifyProviderQuotaChange(
-                context, removal.refundAmount, 0
-            );
-            if (removal.membershipEnds) _emitGroupActionExited(context);
+        _notifyQuotaRemovals(removals);
+    }
+
+    function _notifyQuotaRemovals(QuotaRemoval[] memory removals) private {
+        GroupJoinCallbacks.Notification[] memory notifications =
+            new GroupJoinCallbacks.Notification[](2 * removals.length);
+        uint256 count = 0;
+        for (uint256 i = 0; i < removals.length; ++i) {
+            GroupJoinContext memory context = removals[i].context;
+            if (context.providerAmountBefore == 0) continue;
+            GroupJoinStorage.ActionState storage action = _actionState(context.tokenAddress, context.actionId);
+            if (action.callbackFlags & GroupJoinCallbacks.PROVIDER_QUOTA != 0) {
+                notifications[count++] = action.quotaNotification(context, removals[i].refundAmount, 0);
+            }
+            if (context.ownAmountBefore == 0) {
+                _emitGroupActionExited(context);
+                if (action.shouldNotifyExit(removals[i].lastMember)) {
+                    notifications[count++] = action.exitNotification(context, removals[i].lastMember);
+                }
+            }
         }
+        GroupJoinCallbacks.notifyBatch(notifications, count);
     }
 
     // forge-lint: disable-next-item(require-revert-in-loop)
     function _removeProviderQuota(
         address quotaTokenAddress,
-        uint256 round,
         uint256 groupId,
         uint256 providerId,
         uint256 memberId
@@ -759,20 +788,18 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         if (quota.boundTokenAddress != address(0)) {
             address tokenAddress = quota.boundTokenAddress;
             uint256 actionId = quota.boundActionId;
-            uint256 usedAmount = _providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue();
-            _clearProviderAmount(tokenAddress, round, actionId, groupId, memberId, usedAmount);
-            removal.usedAmount = usedAmount;
-            removal.tokenAddress = tokenAddress;
-            removal.actionId = actionId;
-            removal.membershipEnds = _ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].latestValue() == 0;
+            // Preserve the pre-removal amounts for notifications after the aggregate refund.
+            GroupJoinContext memory context = _groupJoinContext(tokenAddress, actionId, memberId);
+            removal.context = context;
+            _clearProviderAmount(tokenAddress, context.round, actionId, groupId, memberId, context.providerAmountBefore);
             emit GroupActionWithdrawn({
                 tokenAddress: tokenAddress,
                 actionId: actionId,
                 memberId: memberId,
-                round: round,
+                round: context.round,
                 groupId: groupId,
                 providerId: providerId,
-                amount: usedAmount
+                amount: context.providerAmountBefore
             });
         }
         _deleteQuotaRecord(quotaTokenAddress, groupId, providerId, memberId);
@@ -794,16 +821,18 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         uint256[] memory quotaAmountsAfter,
         bool added
     ) private {
+        GroupJoinCallbacks.Notification[] memory notifications = new GroupJoinCallbacks.Notification[](memberIds.length);
+        uint256 count = 0;
         for (uint256 i = 0; i < memberIds.length; ++i) {
             ProviderQuotaState storage quota = quotas[memberIds[i]];
             if (quota.boundTokenAddress == address(0)) continue;
-            GroupJoinStorage.ActionState storage action = _actionStateByActionId[quota.boundTokenAddress][quota.boundActionId];
+            GroupJoinStorage.ActionState storage action = _actionState(quota.boundTokenAddress, quota.boundActionId);
             if (action.callbackFlags & GroupJoinCallbacks.PROVIDER_QUOTA == 0) continue;
             GroupJoinContext memory context = _groupJoinContext(quota.boundTokenAddress, quota.boundActionId, memberIds[i]);
-            uint256 quotaAmountAfter = quotaAmountsAfter[i];
-            uint256 quotaAmountBefore = added ? quotaAmountAfter - amounts[i] : quotaAmountAfter + amounts[i];
-            action.notifyProviderQuotaChange(context, quotaAmountBefore, quotaAmountAfter);
+            uint256 quotaAmountBefore = added ? quotaAmountsAfter[i] - amounts[i] : quotaAmountsAfter[i] + amounts[i];
+            notifications[count++] = action.quotaNotification(context, quotaAmountBefore, quotaAmountsAfter[i]);
         }
+        GroupJoinCallbacks.notifyBatch(notifications, count);
     }
 
     function _usedAmount(
@@ -981,6 +1010,14 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         _decreaseJoinedAmount(tokenAddress, round, actionId, groupId, amount);
     }
 
+    function _actionState(address tokenAddress, uint256 actionId)
+        private
+        view
+        returns (GroupJoinStorage.ActionState storage)
+    {
+        return _actionStateByActionId[tokenAddress][actionId];
+    }
+
     function _groupJoinContext(address tokenAddress, uint256 actionId, uint256 memberId)
         private
         view
@@ -999,7 +1036,7 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
     function _checkJoinConstraints(GroupJoinContext memory context, uint256 groupId, uint256 providerId) private view {
         address tokenAddress = context.tokenAddress;
         uint256 actionId = context.actionId;
-        uint256 createdPhase = _actionStateByActionId[tokenAddress][actionId].createdPhase;
+        uint256 createdPhase = _actionState(tokenAddress, actionId).createdPhase;
         if (createdPhase == 0) revert IActionExecutorErrors.ActionNotCreated(tokenAddress, actionId);
         uint256 currentPhase = IPhase(PHASE_ADDRESS).currentPhase();
         if (currentPhase <= createdPhase) revert JoinNotOpen(tokenAddress, actionId, currentPhase, createdPhase);
@@ -1007,9 +1044,7 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         if (context.groupId != 0 && context.groupId != groupId) {
             revert AlreadyInOtherGroup(context.memberId, context.groupId, groupId);
         }
-        if (!IGroupManager(GROUP_MANAGER_ADDRESS).isGroupActive(tokenAddress, actionId, groupId)) {
-            revert IGroupManagerErrors.GroupNotActive(groupId);
-        }
+        _checkGroupActive(tokenAddress, actionId, groupId);
         if (context.memberId == groupId && providerId != 0) {
             revert GroupOwnerExternalQuotaRejected(groupId, providerId);
         }
@@ -1037,7 +1072,7 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         if (context.providerId != 0 && context.providerId != providerId) {
             revert ProviderSourceConflict(context.memberId, context.providerId, providerId);
         }
-        address participationTokenAddress = _actionStateByActionId[context.tokenAddress][context.actionId].joinTokenAddress;
+        address participationTokenAddress = _actionState(context.tokenAddress, context.actionId).joinTokenAddress;
         ProviderQuotaState storage quota =
             _providerQuotas[participationTokenAddress][context.groupId][providerId][context.memberId];
         if (
@@ -1057,20 +1092,23 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         }
     }
 
-    function _withdrawOwnAmount(GroupJoinContext memory context, uint256 amount) private returns (bool membershipCleared) {
+    function _withdrawOwnAmount(GroupJoinContext memory context, uint256 amount) private returns (bool lastMember) {
         address tokenAddress = context.tokenAddress;
         uint256 actionId = context.actionId;
         uint256 memberId = context.memberId;
         uint256 groupId = context.groupId;
         uint256 round = context.round;
         uint256 ownAmountAfter = context.ownAmountBefore - amount;
+        if (ownAmountAfter != 0) {
+            uint256 minimum = _actionState(tokenAddress, actionId).minJoinAmount;
+            if (ownAmountAfter < minimum) revert WithdrawBelowMinJoinAmount(ownAmountAfter, minimum);
+        }
         _ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].record(round, ownAmountAfter);
         _decreaseJoinedAmount(tokenAddress, round, actionId, groupId, amount);
 
         // The refund token can read membership during transfer. Clear the last position first.
         if (ownAmountAfter == 0 && context.providerAmountBefore == 0) {
-            _membership.clearMembership(tokenAddress, round, actionId, groupId, memberId);
-            membershipCleared = true;
+            lastMember = _clearMembership(context);
         }
         _pushJoinToken(tokenAddress, actionId, amount);
 
@@ -1085,8 +1123,18 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         });
     }
 
+    function _clearMembership(GroupJoinContext memory context) private returns (bool lastMember) {
+        return _membership.clearMembership(
+            context.tokenAddress, context.round, context.actionId, context.groupId, context.memberId
+        );
+    }
+
+    function _completeExit(GroupJoinContext memory context, bool lastMember) private {
+        _actionState(context.tokenAddress, context.actionId).notifyExit(context, lastMember);
+        _emitGroupActionExited(context);
+    }
+
     function _emitGroupActionExited(GroupJoinContext memory context) private {
-        _actionStateByActionId[context.tokenAddress][context.actionId].notifyExit(context);
         emit GroupActionExited({
             tokenAddress: context.tokenAddress,
             actionId: context.actionId,

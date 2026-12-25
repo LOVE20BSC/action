@@ -209,6 +209,8 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         _assertProviderRefundTransfer(logs[4], refundToken, FIRST_MEMBER_QUOTA + SECOND_MEMBER_QUOTA);
         _assertBatchExitEvent(logs[5], MEMBER2_ID);
         _assertBatchExitEvent(logs[6], MEMBER1_ID);
+        _assertVerificationGroup(2, true);
+        _assertVerificationGroup(3, false);
     }
 
     function testProviderQuotaRemovalEmitsExitOnlyForMembershipThatEnds() external {
@@ -246,6 +248,14 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         (uint256[] memory ids, uint256 count) =
             _indexes().memberIdsByActionId(address(token), 3, SECOND_ACTION_ID, 0, 2, false);
         require(count == 1 && ids[0] == MEMBER1_ID, "only the member with participation remains indexed");
+        _assertVerificationGroup(3, true);
+    }
+
+    function _assertVerificationGroup(uint256 round, bool expected) private view {
+        (uint256[] memory groups, uint256 count) =
+            executor.verificationGroupIdsByActionId(address(token), round, SECOND_ACTION_ID, 0, 1, false);
+        if (expected) require(count == 1 && groups[0] == GROUP_ID, "group still requires verification");
+        else require(count == 0 && groups.length == 0, "empty group removed from verification");
     }
 
     function testProviderQuotaRefundFailureRollsBackBatch() external {

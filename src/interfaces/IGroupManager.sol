@@ -72,6 +72,10 @@ interface IGroupManagerErrors {
         uint256 required,
         uint256 available
     );
+    error InsufficientCallbackGas(
+        uint256 requiredGas,
+        uint256 availableGas
+    );
 }
 
 interface IGroupManager is IGroupManagerEvents, IGroupManagerErrors {

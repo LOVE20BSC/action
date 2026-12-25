@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {IGroupActionExecutorErrors} from "../src/interfaces/IGroupActionExecutor.sol";
-
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupJoinErrors, JoinInfo, ProviderQuotaInfo} from "../src/interfaces/IGroupJoin.sol";
 import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
@@ -229,7 +227,7 @@ contract GroupActionProviderQuotaTest is GroupActionExecutorTestBase {
         _join(MEMBER1_ID, 60e18, GROUP_ID);
 
         bytes memory overLimit = abi.encodeWithSelector(
-            IGroupActionExecutorErrors.ActionMaxJoinAmountExceeded.selector, MEMBER1_ID, 100e18 + 1, 100e18
+            IGroupJoinErrors.ActionMaxJoinAmountExceeded.selector, MEMBER1_ID, 100e18 + 1, 100e18
         );
         vm.expectRevert(overLimit);
         _join(MEMBER1_ID, 1, GROUP_ID);
@@ -503,6 +501,10 @@ contract GroupActionProviderQuotaTest is GroupActionExecutorTestBase {
     function _assertRevoked(address community, uint256 memberId, uint256 amount) private view {
         require(!executor.isJoined(community, ACTION_ID, memberId), "membership ended");
         require(groupJoin.joinedAmountByActionId(community, 3, ACTION_ID) == 0, "current action amount cleared");
+        (uint256[] memory groups, uint256 count) = executor.verificationGroupIdsByActionId(community, 2, ACTION_ID, 0, 1, false);
+        require(count == 1 && groups[0] == GROUP_ID, "closed verification roster preserved");
+        (groups, count) = executor.verificationGroupIdsByActionId(community, 3, ACTION_ID, 0, 1, false);
+        require(count == 0 && groups.length == 0, "community verification roster cleared");
         _assertNoQuota(address(joinToken), GROUP_ID, GROUP_ID, memberId);
         JoinInfo memory info = groupJoin.joinInfo(community, 2, ACTION_ID, memberId);
         require(info.groupId == GROUP_ID && info.providerId == GROUP_ID && info.providerAmount == amount, "closed round preserved");

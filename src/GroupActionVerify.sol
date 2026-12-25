@@ -145,6 +145,38 @@ library GroupActionVerify {
         return self.totalActionFinalScore[tokenAddress][actionId][round];
     }
 
+    function addVerificationGroup(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId
+    ) external {
+        self.verificationGroupIdsByActionId[tokenAddress][actionId].add(round, groupId);
+    }
+
+    function removeVerificationGroup(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId
+    ) external {
+        self.verificationGroupIdsByActionId[tokenAddress][actionId].remove(round, groupId);
+    }
+
+    function verificationGroupIdsByActionId(
+        GroupActionStorage.Layout storage self,
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
+        return self.verificationGroupIdsByActionId[tokenAddress][actionId].valuesByRound(round, offset, limit, reverse);
+    }
+
     function verifiedMemberCount(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
@@ -770,7 +802,7 @@ library GroupActionVerify {
         uint256 round,
         uint256 actionId
     ) private view returns (uint256 totalCount) {
-        (, totalCount) = self.GROUP_JOIN.groupIdsByActionId(tokenAddress, round, actionId, 0, 0, false);
+        return self.verificationGroupIdsByActionId[tokenAddress][actionId].countByRound(round);
     }
 
     function _checkElectedVerifier(
@@ -808,9 +840,6 @@ library GroupActionVerify {
         OriginSubmission memory submission,
         uint256[] calldata originScores
     ) private {
-        if (originScores.length == 0) {
-            revert IGroupActionVerifyErrors.OriginScoresEmpty();
-        }
         for (uint256 i = 0; i < originScores.length; i++) {
             if (originScores[i] > GroupActionStorage.MAX_ORIGIN_SCORE) {
                 revert IGroupActionVerifyErrors.ScoreLimitExceeded(
@@ -823,6 +852,11 @@ library GroupActionVerify {
         bool groupVerified;
         {
             _checkElectedVerifier(self, submission.tokenAddress, round, submission.actionId, submission.verifierId);
+            if (
+                !self.verificationGroupIdsByActionId[submission.tokenAddress][submission.actionId].containsByRound(
+                    submission.groupId, round
+                )
+            ) revert IGroupActionVerifyErrors.GroupVerificationNotRequired(submission.groupId, round);
 
             RosterPage memory members;
             (members.memberIds, members.amounts, members.totalCount) = self.GROUP_JOIN.memberAmountsByGroupId(
@@ -834,9 +868,13 @@ library GroupActionVerify {
                 originScores.length,
                 false
             );
-            uint256 verifiedCount = self.verificationByGroupId[submission.tokenAddress][submission.actionId][round]
-                [submission.groupId].verifiedMemberCount;
-            if (members.totalCount != 0 && verifiedCount == members.totalCount) {
+            if (originScores.length == 0 && members.totalCount != 0) {
+                revert IGroupActionVerifyErrors.OriginScoresEmpty();
+            }
+            GroupActionStorage.GroupVerification storage verification =
+                self.verificationByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId];
+            uint256 verifiedCount = verification.verifiedMemberCount;
+            if (members.totalCount == 0 ? verification.emptyGroupVerified : verifiedCount == members.totalCount) {
                 revert IGroupActionVerifyErrors.GroupVerificationAlreadyComplete(submission.groupId, round);
             }
             if (submission.startIndex != verifiedCount) {
@@ -848,7 +886,12 @@ library GroupActionVerify {
                 );
             }
 
-            groupVerified = _scoreBatch(protocol, self, submission, round, members, originScores);
+            if (members.totalCount == 0) {
+                verification.emptyGroupVerified = true;
+                groupVerified = _markGroupVerified(self, submission.tokenAddress, round, submission.actionId, 0, 0);
+            } else {
+                groupVerified = _scoreBatch(protocol, self, submission, round, members, originScores);
+            }
         }
 
         if (groupVerified && self.roundVerified[submission.tokenAddress][submission.actionId][round]) {
