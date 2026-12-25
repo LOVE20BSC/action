@@ -2,8 +2,7 @@
 pragma solidity =0.8.37;
 
 import {MAX_PROVIDER_LAYERS} from "./ProviderIncentives.sol";
-import {ParticipationIndexes} from "./ParticipationIndexes.sol";
-import {AddressSet} from "@libs/AddressSet.sol";
+import {IGroupJoin} from "./interfaces/IGroupJoin.sol";
 import {RoundHistoryString} from "@libs/RoundHistoryString.sol";
 import {RoundHistoryUint256} from "@libs/RoundHistoryUint256.sol";
 import {RoundHistoryUint256Set} from "@libs/RoundHistoryUint256Set.sol";
@@ -11,26 +10,25 @@ import {Uint256Set} from "@libs/Uint256Set.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 library GroupActionStorage {
-    using AddressSet for AddressSet.Storage;
     using RoundHistoryUint256 for RoundHistoryUint256.History;
     using RoundHistoryUint256Set for RoundHistoryUint256Set.Storage;
-    using RoundHistoryString for RoundHistoryString.History;
-    using Uint256Set for Uint256Set.Storage;
 
     uint256 constant PRECISION = 1e18;
     uint256 constant MAX_ORIGIN_SCORE = 100;
-    uint256 constant MAX_VERIFICATION_ENTRIES = 16;
+    uint256 constant SCORES_PER_SLOT = 32;
     uint256 constant MAX_DESCRIPTION_BYTES = 1024;
-    uint256 constant MAX_VERIFICATION_TEXT_BYTES = 1024;
 
     struct Protocol {
         address mintAddress;
-        address stakeAddress;
         address memberNFTAddress;
         address phaseAddress;
-        address voteAddress;
-        address groupManagerAddress;
         address groupMemberRelationAddress;
+    }
+
+    struct GroupVerification {
+        uint256 verifiedMemberCount;
+        // The frozen roster packs 32 deductions per slot. Only the verified prefix has scores.
+        mapping(uint256 => uint8[SCORES_PER_SLOT]) deductionsBySlot;
     }
 
     struct ProviderScores {
@@ -51,19 +49,6 @@ library GroupActionStorage {
         mapping(uint256 => ProviderActionRewardStats) byProviderId;
     }
 
-    struct ProviderQuotaState {
-        uint256 quotaAmount;
-        address boundTokenAddress;
-        uint256 boundActionId;
-    }
-
-    struct QuotaIndexState {
-        AddressSet.Storage quotaTokenAddresses;
-        mapping(address => Uint256Set.Storage) groupIdsByQuotaTokenAddress;
-        // Quota token => group => providers for a member, or members for a provider.
-        mapping(address => mapping(uint256 => Uint256Set.Storage)) counterpartyIdsByQuotaTokenAddressByGroupId;
-    }
-
     struct VerifierCandidate {
         // First vote round covered by the outstanding stake. Zero means no stake to settle, even for a zero deposit.
         uint256 stakeStartRound;
@@ -75,69 +60,28 @@ library GroupActionStorage {
     }
 
     struct Layout {
-        // tokenAddress => actionId => join token address
+        IGroupJoin GROUP_JOIN;
+        // A configured join token guards against duplicate creation callbacks.
         mapping(address => mapping(uint256 => address)) joinTokenAddressByActionId;
         // tokenAddress => actionId => fixed activation stake required per group
         mapping(address => mapping(uint256 => uint256)) requiredGroupActivationStakeAmountByActionId;
-        mapping(address => mapping(uint256 => uint256)) minJoinAmountByActionId;
         // tokenAddress => actionId => max join amount ratio (1e18 precision)
         mapping(address => mapping(uint256 => uint256)) maxJoinAmountRatioByActionId;
+        // tokenAddress => actionId => minimum amount for each source in this action.
+        mapping(address => mapping(uint256 => uint256)) minJoinAmountByActionId;
         // tokenAddress => actionId => fixed verifier stake required to apply
         mapping(address => mapping(uint256 => uint256)) requiredVerifierStakeByActionId;
-        // tokenAddress => actionId => creation vote round
+        // Core proposals start at round 1. Zero means the action has not been created.
         mapping(address => mapping(uint256 => uint256)) createdRoundByActionId;
-        // tokenAddress => actionId => verification schema keys
-        mapping(address => mapping(uint256 => string[])) verificationKeysByActionId;
-        // tokenAddress => actionId => verification schema descriptions
-        mapping(address => mapping(uint256 => string[])) verificationDescriptionsByActionId;
-
-        // tokenAddress => actionId => memberId => joined round history
-        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) joinedRoundHistoryByMemberId;
-        // tokenAddress => actionId => memberId => group id history
-        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) groupIdHistoryByMemberId;
-        // tokenAddress => actionId => memberId => own amount history (providerId 0)
-        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) ownAmountHistoryByMemberId;
-        // tokenAddress => actionId => memberId => amount used from the active provider
-        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) providerAmountHistoryByMemberId;
-        // tokenAddress => actionId => memberId => provider id history
-        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) providerIdHistoryByMemberId;
-        // tokenAddress => actionId => groupId => member ids per round
-        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256Set.Storage))) memberIdsByGroupId;
-        // tokenAddress => actionId => group ids per round
-        mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) groupIdsByRound;
-        // tokenAddress => actionId => groupId => total joined amount history
-        mapping(address => mapping(uint256 => mapping(uint256 => RoundHistoryUint256.History))) joinedAmountHistoryByGroupId;
-        // tokenAddress => actionId => total joined amount history
-        mapping(address => mapping(uint256 => RoundHistoryUint256.History)) joinedAmountHistoryByActionId;
-
-        // Quota token => group => provider => member => outstanding grant.
-        mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => ProviderQuotaState)))) providerQuotas;
-        mapping(uint256 => QuotaIndexState) quotaIndexByMemberId;
-        mapping(uint256 => QuotaIndexState) quotaIndexByProviderId;
-
-        // groupId => memberId => count of actions the member currently joins in the group
-        mapping(uint256 => mapping(uint256 => uint256)) membershipCountByGroupIdByMemberId;
-        // groupId => memberId => tokenAddress => count of actions of the token the member currently joins in the group
-        mapping(uint256 => mapping(uint256 => mapping(address => uint256))) membershipCountByTokenAddress;
-        // groupId => memberId => token addresses of current membership
-        mapping(uint256 => mapping(uint256 => AddressSet.Storage)) joinedTokenAddressesByGroupIdByMemberId;
-        Uint256Set.Storage joinedGroupIds;
-        // memberId => group ids the member currently belongs to
-        mapping(uint256 => Uint256Set.Storage) joinedGroupIdsByMemberId;
-        Uint256Set.Storage joinedMemberIds;
-        // groupId => member ids currently in the group
-        mapping(uint256 => Uint256Set.Storage) joinedMemberIdsByGroupId;
 
         // Load-bearing: verified-ness is positional — scored members are exactly the first
         // `verifiedMemberCount` slots of the round's member set. The set is written only at the current
         // join round (phase - 1) while verification runs for `phase - 2`; a later write to that round
         // would shift the prefix and silently misreport scores.
-        // tokenAddress => actionId => round => memberId => origin score deduction (0 = full score or unverified)
-        mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256)))) originScoreDeductionByMemberId;
-        // tokenAddress => actionId => round => groupId => verified member count
-        mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => uint256)))) verifiedMemberCountByGroupId;
+        // tokenAddress => actionId => round => groupId => verification progress and deductions
+        mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => GroupVerification)))) verificationByGroupId;
         // Load-bearing: the count only reaches the group count because a completed group cannot submit
-        // again (`GroupVerificationAlreadyComplete`) and `groupIdsByRound[round]` never holds a zero-member group;
+        // again (`GroupVerificationAlreadyComplete`) and the GroupJoin roster never holds a zero-member group;
         // otherwise the round stays unverified forever with no revert.
         // tokenAddress => actionId => round => number of groups whose cursor reached its member count
         mapping(address => mapping(uint256 => mapping(uint256 => uint256))) verifiedGroupCountByRound;
@@ -158,9 +102,6 @@ library GroupActionStorage {
         // tokenAddress => actionId => round => leading verifier id, final after voting closes
         mapping(address => mapping(uint256 => mapping(uint256 => uint256))) electedVerifierId;
 
-        // tokenAddress => actionId => memberId => schema key index => value history
-        mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => RoundHistoryString.History)))) verificationValueHistory;
-
         // tokenAddress => actionId => round => memberId => reward already settled
         mapping(address => mapping(uint256 => mapping(uint256 => mapping(uint256 => bool)))) memberMinted;
         // tokenAddress => actionId => round => memberId => minted amount
@@ -177,8 +118,6 @@ library GroupActionStorage {
         // tokenAddress => actionId => fixed verifier punishment ratio (1e18 precision)
         mapping(address => mapping(uint256 => uint256)) verifierPunishmentRatioByActionId;
 
-        // tokenAddress => groupId => actions with members in the group, by join round
-        mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) joinedActionIdsByGroupId;
         // tokenAddress => round => sum of rewards from fully verified actions
         mapping(address => mapping(uint256 => uint256)) totalGeneratedActionReward;
         // tokenAddress => round => verifierId => rewards from the actions verified by that verifier
@@ -203,8 +142,6 @@ library GroupActionStorage {
         mapping(address => RoundHistoryUint256.History) totalVerifierStakeHistory;
         // tokenAddress => verifierId => outstanding verifier collateral across actions, by join round
         mapping(address => mapping(uint256 => RoundHistoryUint256.History)) verifierStakeHistoryByVerifierId;
-
-        ParticipationIndexes.Storage participationIndexes;
 
         // tokenAddress => actionId => configured number of Provider trace layers.
         mapping(address => mapping(uint256 => uint256)) providerTraceDepthByActionId;
@@ -236,58 +173,38 @@ library GroupActionStorage {
         return Math.mulDiv(actionReward, score, self.totalActionFinalScore[tokenAddress][actionId][round]);
     }
 
-    function memberAmountAt(
-        Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId
-    ) internal view returns (uint256) {
-        return self.ownAmountHistoryByMemberId[tokenAddress][actionId][memberId].value(round)
-            + self.providerAmountHistoryByMemberId[tokenAddress][actionId][memberId].value(round);
-    }
-
     // forge-lint: disable-next-item(boolean-cst)
-    function originScoreAt(
+    function originScore(
         Layout storage self,
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 memberId
     ) internal view returns (uint256 score, bool verified) {
-        uint256 groupId = self.groupIdHistoryByMemberId[tokenAddress][actionId][memberId].value(round);
-        if (groupId == 0) {
+        (uint256 groupId, uint256 indexPlusOne) =
+            self.GROUP_JOIN.memberPosition(tokenAddress, round, actionId, memberId);
+        GroupVerification storage verification = self.verificationByGroupId[tokenAddress][actionId][round][groupId];
+        if (indexPlusOne == 0 || indexPlusOne > verification.verifiedMemberCount) {
             return (0, false);
         }
-        uint256 verifiedCount = self.verifiedMemberCountByGroupId[tokenAddress][actionId][round][groupId];
-        if (verifiedCount == 0) {
-            return (0, false);
-        }
-        RoundHistoryUint256Set.Storage storage memberSet = self.memberIdsByGroupId[tokenAddress][actionId][groupId];
-        uint256 indexPlusOne = memberSet.indexPlusOneHistory[memberId].value(round);
-        if (
-            indexPlusOne == 0 || indexPlusOne - 1 >= verifiedCount
-                || memberSet.slotHistory[indexPlusOne - 1].value(round) != memberId
-        ) {
-            return (0, false);
-        }
-        uint256 deduction = self.originScoreDeductionByMemberId[tokenAddress][actionId][round][memberId];
+        uint256 index = indexPlusOne - 1;
+        uint256 deduction = verification.deductionsBySlot[index / SCORES_PER_SLOT][index % SCORES_PER_SLOT];
         return (MAX_ORIGIN_SCORE - deduction, true);
     }
 
-    function finalScoreAt(
+    function finalScore(
         Layout storage self,
         address tokenAddress,
         uint256 round,
         uint256 actionId,
         uint256 memberId
     ) internal view returns (uint256 score, bool verified) {
-        (score, verified) = originScoreAt(self, tokenAddress, round, actionId, memberId);
+        (score, verified) = originScore(self, tokenAddress, round, actionId, memberId);
         if (!verified) {
             // forge-lint: disable-next-line(boolean-cst)
             return (0, false);
         }
-        uint256 amount = memberAmountAt(self, tokenAddress, round, actionId, memberId);
+        uint256 amount = self.GROUP_JOIN.joinedAmountByMemberId(tokenAddress, round, actionId, memberId);
         // forge-lint: disable-next-line(boolean-cst)
         return (amount * score, true);
     }

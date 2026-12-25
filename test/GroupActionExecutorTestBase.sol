@@ -4,6 +4,7 @@ pragma solidity =0.8.37;
 import {GroupActionExecutor} from "../src/GroupActionExecutor.sol";
 import {GroupManager} from "../src/GroupManager.sol";
 import {GroupMemberRelation} from "../src/GroupMemberRelation.sol";
+import {GroupJoin} from "../src/GroupJoin.sol";
 import {IMemberRewardExecutor} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {GroupActionCreationParams} from "../src/interfaces/IGroupActionExecutor.sol";
 import {
@@ -70,6 +71,7 @@ abstract contract GroupActionExecutorTestBase {
     GroupActionExecutor internal executor;
     GroupManager internal groupManager;
     GroupMemberRelation internal groupMemberRelation;
+    GroupJoin internal groupJoin;
     MockGroupActionPhase internal phase;
     MockGroupActionExecutorStake internal stake;
     MockGroupActionMemberNFT internal memberNFT;
@@ -89,14 +91,13 @@ abstract contract GroupActionExecutorTestBase {
 
     function _deployActionInfrastructure() internal {
         groupManager = new GroupManager(address(mint));
-        groupMemberRelation = new GroupMemberRelation(address(groupManager));
-        executor = new GroupActionExecutor(address(mint), address(groupManager), address(groupMemberRelation));
+        groupJoin = new GroupJoin(address(groupManager));
+        groupMemberRelation = GroupMemberRelation(groupJoin.GROUP_MEMBER_RELATION_ADDRESS());
+        executor = new GroupActionExecutor(address(mint), address(groupJoin));
     }
 
     function _deployFreshExecutor() internal {
-        groupManager = new GroupManager(address(mint));
-        groupMemberRelation = new GroupMemberRelation(address(groupManager));
-        executor = new GroupActionExecutor(address(mint), address(groupManager), address(groupMemberRelation));
+        _deployActionInfrastructure();
         submit.setProposalExecutor(address(token), ACTION_ID, address(executor));
         vm.prank(VERIFIER);
         token.approve(address(executor), type(uint256).max);
@@ -280,12 +281,12 @@ abstract contract GroupActionExecutorTestBase {
         internal
     {
         vm.prank(_memberAddress(memberId));
-        executor.join(tokenAddress, actionId, groupId, memberId, amount, 0, new string[](0));
+        groupJoin.join(tokenAddress, actionId, groupId, memberId, amount, 0, new string[](0));
     }
 
     function _exitOn(address tokenAddress, uint256 actionId, uint256 memberId) internal {
         vm.prank(_memberAddress(memberId));
-        executor.exit(tokenAddress, actionId, memberId);
+        groupJoin.exit(tokenAddress, actionId, memberId);
     }
 
     function _fundTokenFor(address account, uint256 amount) internal {
@@ -294,12 +295,14 @@ abstract contract GroupActionExecutorTestBase {
         token.approve(address(executor), type(uint256).max);
         vm.prank(account);
         token.approve(address(groupManager), type(uint256).max);
+        vm.prank(account);
+        token.approve(address(groupJoin), type(uint256).max);
     }
 
     function _fundJoinTokenFor(address account, uint256 amount) internal {
         joinToken.mint(account, amount);
         vm.prank(account);
-        joinToken.approve(address(executor), type(uint256).max);
+        joinToken.approve(address(groupJoin), type(uint256).max);
     }
 
     function _fundVerifierStakeFor(address account) internal {
@@ -311,9 +314,9 @@ abstract contract GroupActionExecutorTestBase {
         address owner = memberNFT.ownerOf(providerId);
         _fundJoinTokenFor(owner, 1e18);
         vm.prank(owner);
-        executor.join(address(token), ACTION_ID, groupId, providerId, 1e18, 0, new string[](0));
+        groupJoin.join(address(token), ACTION_ID, groupId, providerId, 1e18, 0, new string[](0));
         vm.prank(owner);
-        executor.exit(address(token), ACTION_ID, providerId);
+        groupJoin.exit(address(token), ACTION_ID, providerId);
         vm.prank(owner);
         joinToken.transfer(address(this), 1e18);
     }
@@ -324,7 +327,7 @@ abstract contract GroupActionExecutorTestBase {
         uint256[] memory amounts = new uint256[](1);
         amounts[0] = amount;
         vm.prank(_memberAddress(providerId));
-        executor.addProviderQuotas(address(joinToken), GROUP_ID, providerId, memberIds, amounts);
+        groupJoin.addProviderQuotas(address(joinToken), GROUP_ID, providerId, memberIds, amounts);
     }
 
     function _join(uint256 memberId, uint256 amount, uint256 providerId) internal {
@@ -333,22 +336,22 @@ abstract contract GroupActionExecutorTestBase {
 
     function _joinAt(uint256 groupId, uint256 memberId, uint256 amount, uint256 providerId) internal {
         vm.prank(_memberAddress(memberId));
-        executor.join(address(token), ACTION_ID, groupId, memberId, amount, providerId, new string[](0));
+        groupJoin.join(address(token), ACTION_ID, groupId, memberId, amount, providerId, new string[](0));
     }
 
     function _withdraw(uint256 memberId, uint256 amount) internal {
         vm.prank(_memberAddress(memberId));
-        executor.withdraw(address(token), ACTION_ID, memberId, amount);
+        groupJoin.withdraw(address(token), ACTION_ID, memberId, amount);
     }
 
     function _exit(uint256 memberId) internal {
         vm.prank(_memberAddress(memberId));
-        executor.exit(address(token), ACTION_ID, memberId);
+        groupJoin.exit(address(token), ACTION_ID, memberId);
     }
 
     function _quotaRemove(uint256 providerId, uint256 memberId) internal {
         vm.prank(_memberAddress(providerId));
-        executor.removeProviderQuotas(address(joinToken), GROUP_ID, providerId, _ids(memberId));
+        groupJoin.removeProviderQuotas(address(joinToken), GROUP_ID, providerId, _ids(memberId));
     }
 
     function _ids(uint256 a) internal pure returns (uint256[] memory out) {
@@ -412,7 +415,7 @@ abstract contract GroupActionExecutorTestBase {
         string memory key
     ) internal view returns (string memory) {
         (string[] memory keys, string[] memory values) =
-            executor.verificationInfosByRound(tokenAddress, executor.currentJoinRound(), actionId, memberId);
+            groupJoin.verificationInfosByRound(tokenAddress, executor.currentJoinRound(), actionId, memberId);
         for (uint256 i; i < keys.length; i++) {
             if (keccak256(bytes(keys[i])) == keccak256(bytes(key))) return values[i];
         }

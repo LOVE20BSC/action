@@ -1,6 +1,6 @@
 # Action 合约部署指南
 
-Action 维护 `GroupManager`、`GroupMemberRelation`，以及 `LpExecutor`、`GroupActionExecutor`、`GroupServiceExecutor` 三类提案执行合约，依赖 `core`。Proposal 直接绑定一个 Executor，由 Executor 自己维护业务状态和分阶段逻辑。部署前须先在目标网络按 `dex → core` 顺序完成被依赖方的部署与验收。
+Action 维护 `GroupManager`、`GroupMemberRelation`、`GroupJoin`，以及 `LpExecutor`、`GroupActionExecutor`、`GroupServiceExecutor` 三类提案执行合约，依赖 `core`。Proposal 直接绑定一个 Executor，由 Executor 自己维护业务状态和分阶段逻辑。部署前须先在目标网络按 `dex → core` 顺序完成被依赖方的部署与验收。
 
 ## 目录结构
 
@@ -19,7 +19,7 @@ script/
         ├── .account               # 账户与私密配置（已 gitignore）
         ├── network.params         # 网络参数
         ├── addresses.core.params  # canonical 整栈快照中的 Core 地址；逐仓部署时须替换为本次 Core 结果
-        └── addresses.action.params # canonical 整栈快照中的 5 个 Action 合约与 6 个链接库；逐仓部署时由本次 Action 部署重写
+        └── addresses.action.params # canonical 整栈快照中的 6 个 Action 合约与 5 个链接库；逐仓部署时由本次 Action 部署重写
 ```
 
 ## 部署前准备
@@ -90,12 +90,12 @@ ETHERSCAN_API_KEY=  # 实际开源验证时必填，本地跳过无需填写
 ```solidity
 new LpExecutor(MINT_ADDRESS)
 new GroupManager(MINT_ADDRESS)
-new GroupMemberRelation(GROUP_MANAGER_ADDRESS)
-new GroupActionExecutor(MINT_ADDRESS, GROUP_MANAGER_ADDRESS, GROUP_MEMBER_RELATION_ADDRESS)
+new GroupJoin(GROUP_MANAGER_ADDRESS) // 构造时创建 GroupMemberRelation
+new GroupActionExecutor(MINT_ADDRESS, GROUP_JOIN_ADDRESS)
 new GroupServiceExecutor(GROUP_ACTION_EXECUTOR_ADDRESS)
 ```
 
-上述地址在构造函数中固化为 immutable，部署后没有初始化入口。三个内置 Executor 可以复用共同实现与链接库，其他提案执行类型可以按自己的业务状态、参与方式和退出规则独立实现。链群行动每轮只有最终最高票验证者，不配置候补开放时段。部署入口为 `DeployAction.run()`，不需要 `action.params` 或 `GROUP_ACTION_SPLITS`。参与代币、质押数量、治理占比、最高扣罚比例等行动业务参数，在提案创建回调传入，规则见 [行动开发规格](../../docs/specs/README.md)。
+部署脚本从 `GroupJoin.GROUP_MEMBER_RELATION_ADDRESS()` 读取成员关系合约地址。成员和提供者向 `GroupJoin` 授权参与代币，验证者向 `GroupActionExecutor` 授权质押代币。三个内置 Executor 可以复用共同实现与链接库，其他提案执行类型可以按自己的业务状态、参与方式和退出规则独立实现。链群行动每轮只有最终最高票验证者，不配置候补开放时段。部署入口为 `DeployAction.run()`，不需要 `action.params` 或 `GROUP_ACTION_SPLITS`。参与代币、质押数量、治理占比、最高扣罚比例等行动业务参数，在提案创建回调传入，规则见 [行动开发规格](../../docs/specs/README.md)。
 
 ## 设计约定：自包含步骤
 
@@ -134,6 +134,7 @@ new GroupServiceExecutor(GROUP_ACTION_EXECUTOR_ADDRESS)
 - `Stake` 的 `MEMBER_NFT_ADDRESS()`、`PHASE_ADDRESS()`、`VOTE_ADDRESS()`、`LAUNCH_ADDRESS()`、`PAIR_FACTORY_ADDRESS()`、`ROUTER_ADDRESS()`
 - `Vote.MINT_ADDRESS()` 与 `Launch.MINT_ADDRESS()` 都指向 `addresses.core.params` 中的 Mint
 - `Launch.PAIR_FACTORY_ADDRESS()` 与 Stake 的配对工厂一致
+- `GroupJoin` 与 `GroupMemberRelation` 双向绑定，二者指向同一链群管理器和 Core 依赖，`GroupActionExecutor` 指向本次部署的 `GroupJoin`
 - 三个 Executor 的六个共享 getter
 - `LpExecutor.PAIR_FACTORY_ADDRESS()` 与 Stake 的配对工厂一致
 - `GroupServiceExecutor.LAUNCH_ADDRESS()` 与 Stake 的 Launch 一致
@@ -152,9 +153,9 @@ cd action
 
 该脚本依次调用以下单步骤脚本：
 
-1. `11_deploy.sh` 载入部署输入并调用 forge 部署 5 个 Action 合约。Foundry 自动以 CREATE2 部署的 6 个链接库地址从本次 broadcast 产物提取、核对后一并写入地址文件
+1. `11_deploy.sh` 载入部署输入并调用 forge 部署 6 个 Action 合约。Foundry 自动以 CREATE2 部署的 5 个链接库地址从本次 broadcast 产物提取、核对后一并写入地址文件
 2. `21_check.sh` 载入校验文件，校验部署、绑定与运行时字节码
-3. `31_verify.sh` 载入地址文件，对 5 个 Action 合约与 6 个链接库做合约开源验证。默认执行，只有 `verifier.params` 的 `VERIFY_SKIP_CHAIN_IDS` 列出的链才跳过
+3. `31_verify.sh` 载入地址文件，对 6 个 Action 合约与 5 个链接库做合约开源验证。默认执行，只有 `verifier.params` 的 `VERIFY_SKIP_CHAIN_IDS` 列出的链才跳过
 
 链 ID、core 依赖地址、构造函数绑定或地址文件键集合任一不一致时，部署入口返回失败。广播和地址提取成功后，`11_deploy.sh` 会在 `21_check.sh` 之前写入新的 `addresses.action.params`。入口先备份旧文件，`21_check.sh` 失败时恢复旧文件，若原本没有旧文件则删除新文件，但已经上链的 Executor 和链接库不会回滚。`31_verify.sh` 失败时不会触发这份文件回滚，新地址记录仍会保留。广播后提取地址失败时，`11_deploy.sh` 保留部署日志并打印 broadcast 产物路径，便于手工恢复地址记录。
 
@@ -173,7 +174,7 @@ cd action
 ./script/deploy/31_verify.sh anvil31337_dev
 ```
 
-`21_check.sh` 要求 `addresses.action.params` 的键集合恰好包含 5 个 Action 合约地址与 6 个链接库地址。旧版地址键或缺失键会在任何链上校验前报出明确的键集合差异。
+`21_check.sh` 要求 `addresses.action.params` 的键集合恰好包含 6 个 Action 合约地址与 5 个链接库地址。旧版地址键或缺失键会在任何链上校验前报出明确的键集合差异。
 
 ## 合约开源验证
 
@@ -191,10 +192,11 @@ cd action
 | `LpExecutor` | `MINT_ADDRESS` |
 | `GroupManager` | `MINT_ADDRESS` |
 | `GroupMemberRelation` | `GROUP_MANAGER_ADDRESS` |
-| `GroupActionExecutor` | `MINT_ADDRESS`、`GROUP_MANAGER_ADDRESS`、`GROUP_MEMBER_RELATION_ADDRESS` |
+| `GroupJoin` | `GROUP_MANAGER_ADDRESS` |
+| `GroupActionExecutor` | `MINT_ADDRESS`、`GROUP_JOIN_ADDRESS` |
 | `GroupServiceExecutor` | `GROUP_ACTION_EXECUTOR_ADDRESS` |
 
-`GroupActionExecutor` 的运行时字节码内嵌 4 个 GroupAction 链接库地址，`GroupServiceExecutor` 内嵌 2 个 GroupService 链接库地址。验证时脚本从 `addresses.action.params` 读取对应地址，并为每个库传一次 `--libraries`。缺少任一地址、地址格式错误或构造参数编码失败，脚本都会在任何验证请求之前中止。6 个链接库没有构造函数参数，也由脚本逐一提交验证。
+`GroupJoin` 链接 `GroupJoinStorage`，`GroupActionExecutor` 的运行时字节码内嵌 2 个 GroupAction 链接库地址，`GroupServiceExecutor` 内嵌 2 个 GroupService 链接库地址。验证时脚本从 `addresses.action.params` 读取对应地址，并为每个库传一次 `--libraries`。缺少任一地址、地址格式错误或构造参数编码失败，脚本都会在任何验证请求之前中止。5 个链接库没有构造函数参数，也由脚本逐一提交验证。
 
 使用 Etherscan V2 API Key。缺少 Key 或任何一份合约、库验证失败均返回非零。链列在 `verifier.params` 的 `VERIFY_SKIP_CHAIN_IDS` 时跳过并返回 0（`ETHERSCAN_VERIFIER_URL` 决定端点，`56` 与 `97` 不允许进入跳过名单）。`ETHERSCAN_API_KEY` 只从 `.account` 取值，步骤脚本载入该文件时文件值会覆盖调用方的同名环境变量，因此 `ETHERSCAN_API_KEY=xxx ./31_verify.sh` 不生效。
 
@@ -206,31 +208,31 @@ cd action
 LP_EXECUTOR_ADDRESS=0x...
 GROUP_MANAGER_ADDRESS=0x...
 GROUP_MEMBER_RELATION_ADDRESS=0x...
+GROUP_JOIN_ADDRESS=0x...
 GROUP_ACTION_EXECUTOR_ADDRESS=0x...
 GROUP_SERVICE_EXECUTOR_ADDRESS=0x...
-GROUP_ACTION_JOIN_LIBRARY_ADDRESS=0x...
-GROUP_ACTION_MANAGER_LIBRARY_ADDRESS=0x...
+GROUP_JOIN_STORAGE_LIBRARY_ADDRESS=0x...
 GROUP_ACTION_VERIFY_LIBRARY_ADDRESS=0x...
 GROUP_ACTION_REWARDS_LIBRARY_ADDRESS=0x...
 GROUP_SERVICE_MEMBER_REWARDS_LIBRARY_ADDRESS=0x...
 GROUP_SERVICE_PARTNERS_LIBRARY_ADDRESS=0x...
 ```
 
-后 6 项是 `GroupActionExecutor` 与 `GroupServiceExecutor` 通过 `delegatecall` 调用的外部库，由 Foundry 在广播阶段自动以 CREATE2 部署。它们通常不出现在部署摘要中，`11_deploy.sh` 从本次运行写出的 `broadcast/DeployAction.s.sol/<chain-id>/run-latest.json` 的 `libraries` 字段提取。broadcast 产物须由本次运行生成，Executor 返回值须与部署摘要一致，6 个库须完整且无额外条目；任一检查失败时不写入地址文件。
+后 5 项是 `GroupJoin`、`GroupActionExecutor` 与 `GroupServiceExecutor` 通过 `delegatecall` 调用的外部库，由 Foundry 在广播阶段自动以 CREATE2 部署。它们通常不出现在部署摘要中，`11_deploy.sh` 从本次运行写出的 `broadcast/DeployAction.s.sol/<chain-id>/run-latest.json` 的 `libraries` 字段提取。broadcast 产物须由本次运行生成，Executor 返回值须与部署摘要一致，5 个库须完整且无额外条目；任一检查失败时不写入地址文件。
 
-`DeployAction.s.sol` 的部署顺序为 `LpExecutor(MINT_ADDRESS)` → `GroupManager(MINT_ADDRESS)` → `GroupMemberRelation(GROUP_MANAGER_ADDRESS)` → `GroupActionExecutor(MINT_ADDRESS, GROUP_MANAGER_ADDRESS, GROUP_MEMBER_RELATION_ADDRESS)` → `GroupServiceExecutor(GROUP_ACTION_EXECUTOR_ADDRESS)`。Manager、Relation 与 Executor 绑定都在构造函数中固化为 immutable，没有额外的初始化步骤。
+`DeployAction.s.sol` 按上方部署图依次创建各合约。五笔主合约部署交易产生六个合约地址，各合约在构造时绑定依赖。
 
 ## 校验内容
 
 `21_check.sh` 只读链上状态并核对本地构建产物。`forge inspect` 会在本地编译并刷新 `out` 与 `cache`，但不会写地址文件。
 
-- 5 个 Action 合约均已部署（`cast code` 非空），运行时代码与构建产物在 immutable 槽回填后逐字节一致
+- 6 个 Action 合约均已部署（`cast code` 非空），运行时代码与构建产物在 immutable 槽回填后逐字节一致
 - Stake 的 `MEMBER_NFT_ADDRESS()`、`PHASE_ADDRESS()`、`VOTE_ADDRESS()`、`LAUNCH_ADDRESS()` 与 core 地址记录一致
 - Stake 引用的 Vote 与 Launch 都通过各自的 `MINT_ADDRESS()` 指回 core 地址记录中的 Mint
 - Stake 的 `PAIR_FACTORY_ADDRESS()`、`ROUTER_ADDRESS()` 有代码，且 `Launch.PAIR_FACTORY_ADDRESS()` 与 Stake 的配对工厂一致
-- 6 个链接库地址均已入账、链上有代码，运行时字节码与构建产物一致
-- `GroupActionExecutor` 与 `GroupServiceExecutor` 的运行时比对分别使用 4 个与 2 个入账库地址
-- 地址文件键集合恰好是 5 个 Action 合约与 6 个链接库
+- 5 个链接库地址均已入账、链上有代码，运行时字节码与构建产物一致
+- `GroupJoin`、`GroupActionExecutor` 与 `GroupServiceExecutor` 的运行时比对分别使用 1 个、2 个与 2 个入账库地址
+- 地址文件键集合恰好是 6 个 Action 合约与 5 个链接库
 
 部署后若修改过源码，`forge inspect` 会用当前产物比对，校验会失败。这时链上代码与工作区源码不一致，需要重新构建并确认是否重新部署。
 
@@ -254,6 +256,6 @@ forge test
 
 逐仓独立回归时，先在独立 Anvil 上设置同名 profile，按 `dex → core → Action` 执行。Core 完成后必须按“复制本次独立 Core 地址”一节把实际结果复制过来，再运行 Action 一键入口。以 `21_check.sh`、`31_verify.sh` 和本次地址记录互相对应作为成功判据。
 
-独立 Action 一键部署会主动修改受 Git 跟踪的 `addresses.action.params`，因此不能把部署后工作区仍显示 clean 当作成功判据。应检查并保留这次部署写出的 5 个 Action 合约与 6 个链接库地址，确保它们与同一次 Core 和广播产物对应；若只做临时本地验证、需要恢复 canonical 文件，应在保存部署证据后显式选择恢复方式。除预期的地址文件和被 `.gitignore` 忽略的构建/广播产物外，不应再出现其他工作区变化。
+独立 Action 一键部署会主动修改受 Git 跟踪的 `addresses.action.params`，因此不能把部署后工作区仍显示 clean 当作成功判据。应检查并保留这次部署写出的 6 个 Action 合约与 5 个链接库地址，确保它们与同一次 Core 和广播产物对应；若只做临时本地验证、需要恢复 canonical 文件，应在保存部署证据后显式选择恢复方式。除预期的地址文件和被 `.gitignore` 忽略的构建/广播产物外，不应再出现其他工作区变化。
 
 [网络参数和合约地址](../network/)按仓库原路径发布到 GitHub Pages。`network.params` 的 `RPC_URL` 只填公开节点；验证 API Key、密码和带凭据的私有 RPC 统一写入已忽略的 `.account`，其中 `RPC_URL` 可覆盖公开节点。部署步骤必需 `.account`；只读校验在它存在时读取；验证步骤仅在实际提交验证时要求其中的 `ETHERSCAN_API_KEY`，不接受环境变量补位。

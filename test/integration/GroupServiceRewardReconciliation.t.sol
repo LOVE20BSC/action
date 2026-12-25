@@ -7,7 +7,7 @@ import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
-import {IGroupActionJoinEvents} from "../../src/interfaces/IGroupActionJoin.sol";
+import {IGroupJoinEvents} from "../../src/interfaces/IGroupJoin.sol";
 import {IGroupActionVerifyEvents} from "../../src/interfaces/IGroupActionVerify.sol";
 import {
     GroupServiceCreationParams,
@@ -101,7 +101,7 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
     function testCrossGroupProviderGetsNoSourceShareAndRemainderGoesThroughPartners() external {
         _joinVerifyAndOpenMint(false);
         _assertSourceLayer(0, 900);
-        require(group.joinInfo(address(token), round, sourceA, PROVIDER_ID).groupId == PROVIDER_ID, "provider moved to a different group");
+        require(groupJoin.joinInfo(address(token), round, sourceA, PROVIDER_ID).groupId == PROVIDER_ID, "provider moved to a different group");
         (, uint256 sourceCount) = group.groupIdsWithProviderRewardByProviderId(address(token), round, PROVIDER_ID, 0, 0, false);
         require(sourceCount == 0, "cross-group provider is absent from reverse discovery");
 
@@ -213,10 +213,12 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         (actorId,) = memberNFT.mint("Carol");
         stake.stakeLiquidity(address(token), 100, 100, PROMISED_WAITING_PHASES, actorId, type(uint256).max);
         token.approve(address(group), type(uint256).max);
+        token.approve(address(groupJoin), type(uint256).max);
         token.approve(address(groupManager), type(uint256).max);
         vm.stopPrank();
         vm.startPrank(member2);
         token.approve(address(group), type(uint256).max);
+        token.approve(address(groupJoin), type(uint256).max);
         token.approve(address(groupManager), type(uint256).max);
         (otherGroupActorId,) = memberNFT.mint("OtherGroupActor");
         vm.stopPrank();
@@ -241,15 +243,15 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         vm.startPrank(member1);
         groupManager.activateGroup(address(token), sourceA, OWNER_ID, config);
         groupManager.activateGroup(address(token), sourceB, OWNER_ID, config);
-        group.join(address(token), sourceA, OWNER_ID, OWNER_ID, 6, 0, new string[](0));
-        group.join(address(token), sourceB, OWNER_ID, OWNER_ID, 10, 0, new string[](0));
+        groupJoin.join(address(token), sourceA, OWNER_ID, OWNER_ID, 6, 0, new string[](0));
+        groupJoin.join(address(token), sourceB, OWNER_ID, OWNER_ID, 10, 0, new string[](0));
         vm.stopPrank();
         vm.startPrank(member2);
         groupManager.activateGroup(address(token), sourceA, PROVIDER_ID, config);
-        group.join(address(token), sourceA, OWNER_ID, PROVIDER_ID, 2, 0, new string[](0));
-        group.addProviderQuotas(address(token), OWNER_ID, PROVIDER_ID, _single(actorId), _single(3));
-        if (!providerRemainsInGroup) group.exit(address(token), sourceA, PROVIDER_ID);
-        group.join(
+        groupJoin.join(address(token), sourceA, OWNER_ID, PROVIDER_ID, 2, 0, new string[](0));
+        groupJoin.addProviderQuotas(address(token), OWNER_ID, PROVIDER_ID, _single(actorId), _single(3));
+        if (!providerRemainsInGroup) groupJoin.exit(address(token), sourceA, PROVIDER_ID);
+        groupJoin.join(
             address(token), sourceA, PROVIDER_ID, providerRemainsInGroup ? otherGroupActorId : PROVIDER_ID,
             6, 0, new string[](0)
         );
@@ -258,11 +260,11 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
         firstJoinPhase = phase.currentPhase();
         vm.recordLogs();
         vm.prank(member1);
-        group.join(address(token), sourceA, OWNER_ID, actorId, 3, PROVIDER_ID, new string[](0));
+        groupJoin.join(address(token), sourceA, OWNER_ID, actorId, 3, PROVIDER_ID, new string[](0));
         Vm.Log[] memory logs = vm.getRecordedLogs();
         for (uint256 i; i < logs.length; ++i) {
             Vm.Log memory entry = logs[i];
-            if (entry.emitter == address(group) && entry.topics[0] == IGroupActionJoinEvents.GroupActionJoined.selector)
+            if (entry.emitter == address(groupJoin) && entry.topics[0] == IGroupJoinEvents.GroupActionJoined.selector)
             {
                 require(
                     uint256(entry.topics[2]) == sourceA && uint256(entry.topics[3]) == actorId, "first join identity"
@@ -352,18 +354,18 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
 
     function _assertSourcesAndVerifierShares(Allocation memory expected, bool minted) private view {
         (uint256[] memory sourceIds, uint256 total) =
-            group.joinedActionIdsByGroupId(address(token), OWNER_ID, round, 0, 1, false);
+            groupJoin.actionIdsByGroupId(address(token), round, OWNER_ID, 0, 1, false);
         require(total == 2 && sourceIds[0] == sourceA, "first participating source");
-        (sourceIds, total) = group.joinedActionIdsByGroupId(address(token), OWNER_ID, round, 1, 1, false);
+        (sourceIds, total) = groupJoin.actionIdsByGroupId(address(token), round, OWNER_ID, 1, 1, false);
         require(total == 2 && sourceIds[0] == sourceB, "second participating source");
 
-        (uint256 attributedProvider, uint256 joinedRound) = group.providerAttribution(OWNER_ID, actorId);
+        (uint256 attributedProvider, uint256 joinedRound) = groupMemberRelation.parentId(OWNER_ID, actorId);
         require(
             attributedProvider == externalProvider && joinedRound == firstJoinPhase, "persistent provider from event"
         );
         uint256 index = providerRemainsInGroup ? 2 : 1;
         (uint256[] memory actors, uint256 actorCount) =
-            group.memberIdsByGroupId(address(token), round, sourceA, OWNER_ID, index, 1, false);
+            groupJoin.memberIdsByGroupId(address(token), round, sourceA, OWNER_ID, index, 1, false);
         require(actorCount == index + 1 && actors[0] == actorId, "verified batch position identifies the attributed actor");
         _assertVerifierShare(sourceA, PROVIDER_ID, expected.verifierA, expected.verifierGroupShareA, minted);
         _assertVerifierShare(sourceB, OWNER_ID, expected.verifierB, expected.verifierB, minted);

@@ -48,10 +48,8 @@ params_load "$NETWORK_DIR/addresses.action.params"
 # The address file's key set must equal the expected contract/library set: a renamed key would leave
 # later variables silently empty and fail much later with an unhelpful message, so assert it here.
 address_file="$NETWORK_DIR/addresses.action.params"
-CONTRACT_ADDRESS_FIELDS="GROUP_ACTION_EXECUTOR_ADDRESS GROUP_MANAGER_ADDRESS GROUP_MEMBER_RELATION_ADDRESS GROUP_SERVICE_EXECUTOR_ADDRESS LP_EXECUTOR_ADDRESS"
+CONTRACT_ADDRESS_FIELDS="GROUP_ACTION_EXECUTOR_ADDRESS GROUP_MANAGER_ADDRESS GROUP_MEMBER_RELATION_ADDRESS GROUP_JOIN_ADDRESS GROUP_SERVICE_EXECUTOR_ADDRESS LP_EXECUTOR_ADDRESS"
 GROUP_ACTION_LIBRARY_SPECS=(
-    "GroupActionJoin src/GroupActionJoin.sol GROUP_ACTION_JOIN_LIBRARY_ADDRESS"
-    "GroupActionManager src/GroupActionManager.sol GROUP_ACTION_MANAGER_LIBRARY_ADDRESS"
     "GroupActionVerify src/GroupActionVerify.sol GROUP_ACTION_VERIFY_LIBRARY_ADDRESS"
     "GroupActionRewards src/GroupActionRewards.sol GROUP_ACTION_REWARDS_LIBRARY_ADDRESS"
 )
@@ -60,12 +58,13 @@ GROUP_SERVICE_LIBRARY_SPECS=(
     "GroupServicePartners src/GroupServicePartners.sol GROUP_SERVICE_PARTNERS_LIBRARY_ADDRESS"
 )
 
+GROUP_JOIN_LIBRARY_ARGS=(--libraries "src/GroupJoinStorage.sol:GroupJoinStorage:${GROUP_JOIN_STORAGE_LIBRARY_ADDRESS:-}")
 GROUP_ACTION_LIBRARY_FIELDS=""
 GROUP_ACTION_LIBRARY_ARGS=()
 GROUP_SERVICE_LIBRARY_FIELDS=""
 GROUP_SERVICE_LIBRARY_ARGS=()
-ALL_LIBRARY_NAMES=()
-ALL_LIBRARY_FIELDS=()
+ALL_LIBRARY_NAMES=("GroupJoinStorage")
+ALL_LIBRARY_FIELDS=("GROUP_JOIN_STORAGE_LIBRARY_ADDRESS")
 for spec in "${GROUP_ACTION_LIBRARY_SPECS[@]}"; do
     read -r lib_name lib_path lib_field <<< "$spec"
     GROUP_ACTION_LIBRARY_FIELDS+=" $lib_field"
@@ -82,7 +81,7 @@ for spec in "${GROUP_SERVICE_LIBRARY_SPECS[@]}"; do
 done
 GROUP_ACTION_LIBRARY_FIELDS=${GROUP_ACTION_LIBRARY_FIELDS# }
 GROUP_SERVICE_LIBRARY_FIELDS=${GROUP_SERVICE_LIBRARY_FIELDS# }
-expected_keys="$CONTRACT_ADDRESS_FIELDS $GROUP_ACTION_LIBRARY_FIELDS $GROUP_SERVICE_LIBRARY_FIELDS"
+expected_keys="$CONTRACT_ADDRESS_FIELDS GROUP_JOIN_STORAGE_LIBRARY_ADDRESS $GROUP_ACTION_LIBRARY_FIELDS $GROUP_SERVICE_LIBRARY_FIELDS"
 actual_keys=$(grep -oE '^[A-Z0-9_]+=' "$address_file" | sed 's/=$//' | sort | tr '\n' ' ' || true)
 if [ "$actual_keys" != "$(printf '%s\n' $expected_keys | sort | tr '\n' ' ')" ]; then
     echo "Error: $address_file key set mismatch"
@@ -309,7 +308,7 @@ print_contract_header() {
     local name=$2
     local address=$3
     echo ""
-echo -e "${BLUE}[$num/6]${NC} ${CYAN}${name}${NC}"
+echo -e "${BLUE}[$num/7]${NC} ${CYAN}${name}${NC}"
     echo -e "${GRAY}      ${address}${NC}"
 }
 
@@ -370,20 +369,31 @@ verify_address_binding "GroupManager" "$GROUP_MANAGER_ADDRESS" "PHASE_ADDRESS" "
 print_contract_header "4" "GroupMemberRelation" "$GROUP_MEMBER_RELATION_ADDRESS"
 verify_deployed_and_runtime "GroupMemberRelation" "$GROUP_MEMBER_RELATION_ADDRESS"
 verify_address_binding "GroupMemberRelation" "$GROUP_MEMBER_RELATION_ADDRESS" "GROUP_MANAGER_ADDRESS" "$GROUP_MANAGER_ADDRESS"
+verify_address_binding "GroupMemberRelation" "$GROUP_MEMBER_RELATION_ADDRESS" "GROUP_JOIN_ADDRESS" "$GROUP_JOIN_ADDRESS"
 verify_address_binding "GroupMemberRelation" "$GROUP_MEMBER_RELATION_ADDRESS" "MEMBER_NFT_ADDRESS" "$MEMBER_NFT_ADDRESS"
 verify_address_binding "GroupMemberRelation" "$GROUP_MEMBER_RELATION_ADDRESS" "PHASE_ADDRESS" "$PHASE_ADDRESS"
 
-# 5. GroupActionExecutor.
-print_contract_header "5" "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS"
+# 5. GroupJoin.
+print_contract_header "5" "GroupJoin" "$GROUP_JOIN_ADDRESS"
+verify_deployed_and_runtime "GroupJoin" "$GROUP_JOIN_ADDRESS" "${GROUP_JOIN_LIBRARY_ARGS[@]}"
+verify_address_binding "GroupJoin" "$GROUP_JOIN_ADDRESS" "GROUP_MANAGER_ADDRESS" "$GROUP_MANAGER_ADDRESS"
+verify_address_binding "GroupJoin" "$GROUP_JOIN_ADDRESS" "GROUP_MEMBER_RELATION_ADDRESS" "$GROUP_MEMBER_RELATION_ADDRESS"
+verify_address_binding "GroupJoin" "$GROUP_JOIN_ADDRESS" "MEMBER_NFT_ADDRESS" "$MEMBER_NFT_ADDRESS"
+verify_address_binding "GroupJoin" "$GROUP_JOIN_ADDRESS" "PHASE_ADDRESS" "$PHASE_ADDRESS"
+verify_address_binding "GroupJoin" "$GROUP_JOIN_ADDRESS" "SUBMIT_ADDRESS" "$SUBMIT_ADDRESS"
+
+# 6. GroupActionExecutor.
+print_contract_header "6" "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS"
 verify_deployed_and_runtime "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS" \
     "${GROUP_ACTION_LIBRARY_ARGS[@]}"
 
 verify_executor_bindings "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS"
 verify_address_binding "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS" "GROUP_MANAGER_ADDRESS" "$GROUP_MANAGER_ADDRESS"
 verify_address_binding "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS" "GROUP_MEMBER_RELATION_ADDRESS" "$GROUP_MEMBER_RELATION_ADDRESS"
+verify_address_binding "GroupActionExecutor" "$GROUP_ACTION_EXECUTOR_ADDRESS" "GROUP_JOIN_ADDRESS" "$GROUP_JOIN_ADDRESS"
 
-# 6. GroupServiceExecutor.
-print_contract_header "6" "GroupServiceExecutor" "$GROUP_SERVICE_EXECUTOR_ADDRESS"
+# 7. GroupServiceExecutor.
+print_contract_header "7" "GroupServiceExecutor" "$GROUP_SERVICE_EXECUTOR_ADDRESS"
 verify_deployed_and_runtime "GroupServiceExecutor" "$GROUP_SERVICE_EXECUTOR_ADDRESS" \
     "${GROUP_SERVICE_LIBRARY_ARGS[@]}"
 

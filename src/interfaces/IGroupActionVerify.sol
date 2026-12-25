@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {IVerificationInfo} from "./IVerificationInfo.sol";
 
 enum VerifierElectionStatus {
     NoWinner,
@@ -148,7 +147,7 @@ interface IGroupActionVerifyErrors {
     error VerifierNotCandidate(uint256 verifierId);
 }
 
-interface IGroupActionVerify is IVerificationInfo, IGroupActionVerifyEvents, IGroupActionVerifyErrors {
+interface IGroupActionVerify is IGroupActionVerifyEvents, IGroupActionVerifyErrors {
     function providerScoreAtLayer(
         address tokenAddress,
         uint256 round,

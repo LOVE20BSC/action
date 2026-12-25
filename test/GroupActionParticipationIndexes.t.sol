@@ -6,7 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IActionParticipationIndexes} from "../src/interfaces/IActionParticipationIndexes.sol";
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
-import {IGroupActionJoinErrors, IGroupActionJoinEvents, JoinInfo, ProviderQuotaInfo} from "../src/interfaces/IGroupActionJoin.sol";
+import {IGroupJoinErrors, IGroupJoinEvents, JoinInfo, ProviderQuotaInfo} from "../src/interfaces/IGroupJoin.sol";
 import {GroupActionExecutorTestBase, GroupActionExecutorVm} from "./GroupActionExecutorTestBase.sol";
 import {MockGroupActionToken} from "./mocks/GroupActionExecutorMocks.sol";
 
@@ -86,7 +86,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         vm.recordLogs();
 
         vm.prank(MEMBER1);
-        executor.withdraw(address(token), SECOND_ACTION_ID, MEMBER1_ID, OWN_REFUND_AMOUNT);
+        groupJoin.withdraw(address(token), SECOND_ACTION_ID, MEMBER1_ID, OWN_REFUND_AMOUNT);
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
 
         require(logs.length == 3, "transfer, amount and exit");
@@ -119,11 +119,11 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         _assertProviderQuotaUsage(PROVIDER_ID, FIRST_MEMBER_QUOTA, 0);
         require(refundToken.balanceOf(MEMBER1) == OWN_REFUND_AMOUNT, "member gets only own funds");
         require(
-            refundToken.balanceOf(address(executor)) == FIRST_MEMBER_QUOTA,
+            refundToken.balanceOf(address(groupJoin)) == FIRST_MEMBER_QUOTA,
             "provider quota remains escrowed"
         );
 
-        JoinInfo memory prior = executor.joinInfo(address(token), 2, SECOND_ACTION_ID, MEMBER1_ID);
+        JoinInfo memory prior = groupJoin.joinInfo(address(token), 2, SECOND_ACTION_ID, MEMBER1_ID);
         require(prior.joinedRound == 2 && prior.groupId == GROUP_ID, "closed round keeps membership");
         require(
             prior.ownAmount == OWN_REFUND_AMOUNT && prior.providerId == PROVIDER_ID
@@ -151,12 +151,12 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         _assertBatchExitEvent(logs[1], MEMBER1_ID);
         require(refundToken.balanceOf(MEMBER1) == 0, "provider-only exit does not transfer to the member");
         require(
-            refundToken.balanceOf(address(executor)) == FIRST_MEMBER_QUOTA,
+            refundToken.balanceOf(address(groupJoin)) == FIRST_MEMBER_QUOTA,
             "provider quota remains escrowed"
         );
         _assertRefundParticipation(0);
         _assertProviderQuotaUsage(PROVIDER_ID, FIRST_MEMBER_QUOTA, 0);
-        JoinInfo memory prior = executor.joinInfo(address(token), 2, SECOND_ACTION_ID, MEMBER1_ID);
+        JoinInfo memory prior = groupJoin.joinInfo(address(token), 2, SECOND_ACTION_ID, MEMBER1_ID);
         require(
             prior.ownAmount == 0 && prior.providerId == PROVIDER_ID && prior.providerAmount == FIRST_MEMBER_USED,
             "closed round keeps the provider participation"
@@ -174,13 +174,13 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
                 address(refundToken)
             )
         );
-        executor.withdraw(address(token), SECOND_ACTION_ID, MEMBER1_ID, OWN_REFUND_AMOUNT);
+        groupJoin.withdraw(address(token), SECOND_ACTION_ID, MEMBER1_ID, OWN_REFUND_AMOUNT);
         refundToken.configureRefund(false, 0, false);
 
         require(refundToken.balanceOf(MEMBER1) == 0, "failed token refund rolled back");
         require(executor.isGroupMember(GROUP_ID, MEMBER1_ID), "failed refund group membership rolled back");
         require(
-            executor.joinedAmountByMemberId(address(token), 3, SECOND_ACTION_ID, MEMBER1_ID) == OWN_REFUND_AMOUNT,
+            groupJoin.joinedAmountByMemberId(address(token), 3, SECOND_ACTION_ID, MEMBER1_ID) == OWN_REFUND_AMOUNT,
             "failed refund joining balance rolled back"
         );
         _assertJoinedAction(SECOND_ACTION_ID);
@@ -198,7 +198,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         vm.recordLogs();
 
         vm.prank(PROVIDER);
-        executor.removeProviderQuotas(address(refundToken), GROUP_ID, PROVIDER_ID, memberIds);
+        groupJoin.removeProviderQuotas(address(refundToken), GROUP_ID, PROVIDER_ID, memberIds);
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
 
         require(logs.length == 7, "per-member facts, refund and exits");
@@ -224,7 +224,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         memberIds[2] = MEMBER2_ID;
         vm.recordLogs();
         vm.prank(PROVIDER);
-        executor.removeProviderQuotas(address(refundToken), GROUP_ID, PROVIDER_ID, memberIds);
+        groupJoin.removeProviderQuotas(address(refundToken), GROUP_ID, PROVIDER_ID, memberIds);
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
 
         require(logs.length == 7, "two withdrawals, three removals, one refund and one exit");
@@ -239,7 +239,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         require(executor.isGroupMember(GROUP_ID, MEMBER1_ID), "own balance keeps membership");
         require(!executor.isGroupMember(GROUP_ID, MEMBER2_ID), "fully withdrawn member exits");
         require(
-            executor.joinedAmountByMemberId(address(token), 3, SECOND_ACTION_ID, MEMBER1_ID) == OWN_REFUND_AMOUNT,
+            groupJoin.joinedAmountByMemberId(address(token), 3, SECOND_ACTION_ID, MEMBER1_ID) == OWN_REFUND_AMOUNT,
             "member keeps own balance"
         );
         _assertJoinedAction(SECOND_ACTION_ID);
@@ -258,14 +258,14 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
 
         vm.prank(PROVIDER);
         vm.expectRevert(abi.encodeWithSelector(SafeERC20.SafeERC20FailedOperation.selector, address(refundToken)));
-        executor.removeProviderQuotas(address(refundToken), GROUP_ID, PROVIDER_ID, memberIds);
+        groupJoin.removeProviderQuotas(address(refundToken), GROUP_ID, PROVIDER_ID, memberIds);
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
 
         // Foundry records attempted emits even in reverted calls.
         for (uint256 i = 0; i < logs.length; i++) {
             require(
-                logs[i].emitter != address(executor)
-                    || logs[i].topics[0] != IGroupActionJoinEvents.GroupActionExited.selector,
+                logs[i].emitter != address(groupJoin)
+                    || logs[i].topics[0] != IGroupJoinEvents.GroupActionExited.selector,
                 "exit emitted before failed refund"
             );
         }
@@ -278,7 +278,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         _atPhase(4);
         vm.recordLogs();
         vm.prank(PROVIDER);
-        executor.removeProviderQuotas(address(refundToken), GROUP_ID, PROVIDER_ID, new uint256[](0));
+        groupJoin.removeProviderQuotas(address(refundToken), GROUP_ID, PROVIDER_ID, new uint256[](0));
         require(vm.getRecordedLogs().length == 0, "empty batch emits no events");
         _assertBatchQuotaUnchanged(refundToken);
 
@@ -287,9 +287,9 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         memberIds[1] = MEMBER1_ID;
         vm.prank(PROVIDER);
         vm.expectRevert(
-            abi.encodeWithSelector(IGroupActionJoinErrors.QuotaNotGranted.selector, GROUP_ID, PROVIDER_ID, MEMBER1_ID)
+            abi.encodeWithSelector(IGroupJoinErrors.QuotaNotGranted.selector, GROUP_ID, PROVIDER_ID, MEMBER1_ID)
         );
-        executor.removeProviderQuotas(address(refundToken), GROUP_ID, PROVIDER_ID, memberIds);
+        groupJoin.removeProviderQuotas(address(refundToken), GROUP_ID, PROVIDER_ID, memberIds);
         _assertBatchQuotaUnchanged(refundToken);
     }
 
@@ -313,7 +313,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         for (uint256 i = 0; i < LARGE_BATCH_SIZE; i++) {
             if (usedAmounts[i] == 0) continue;
             vm.prank(MEMBER1);
-            executor.join(
+            groupJoin.join(
                 address(token),
                 SECOND_ACTION_ID,
                 GROUP_ID,
@@ -327,7 +327,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
 
         vm.recordLogs();
         vm.prank(PROVIDER);
-        executor.removeProviderQuotas(address(refundToken), GROUP_ID, PROVIDER_ID, memberIds);
+        groupJoin.removeProviderQuotas(address(refundToken), GROUP_ID, PROVIDER_ID, memberIds);
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
 
         uint256 logIndex = 0;
@@ -349,31 +349,31 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         require(logIndex == logs.length, "no extra logs");
         require(logs.length == LARGE_BATCH_SIZE + 5, "33 removals, two withdrawals, one refund and two exits");
         require(refundToken.balanceOf(PROVIDER) == totalQuota, "single aggregate provider refund");
-        require(refundToken.balanceOf(address(executor)) == 0, "no escrow remains");
+        require(refundToken.balanceOf(address(groupJoin)) == 0, "no escrow remains");
         (, uint256 quotaCount) =
-            executor.providerQuotasByProviderId(PROVIDER_ID, address(refundToken), GROUP_ID, 0, 0, false);
+            groupJoin.providerQuotasByProviderId(PROVIDER_ID, address(refundToken), GROUP_ID, 0, 0, false);
         require(quotaCount == 0, "all 33 quota rows removed");
-        (, uint256 actionCount) = _indexes().joinedActionIdsByMemberId(address(token), memberIds[0], 0, 0, false);
+        (, uint256 actionCount) = _indexes().currentActionIdsByMemberId(address(token), memberIds[0], 0, 0, false);
         require(actionCount == 0, "used member order starts with the first input");
         (, actionCount) =
-            _indexes().joinedActionIdsByMemberId(address(token), memberIds[LARGE_BATCH_SIZE - 1], 0, 0, false);
+            _indexes().currentActionIdsByMemberId(address(token), memberIds[LARGE_BATCH_SIZE - 1], 0, 0, false);
         require(actionCount == 0, "last input member exited from its action");
     }
 
     function _assertBatchQuotaUnchanged(RefundObservationToken refundToken) private view {
         require(refundToken.balanceOf(PROVIDER) == 0, "no funds refunded");
         require(
-            refundToken.balanceOf(address(executor)) == FIRST_MEMBER_QUOTA + SECOND_MEMBER_QUOTA,
+            refundToken.balanceOf(address(groupJoin)) == FIRST_MEMBER_QUOTA + SECOND_MEMBER_QUOTA,
             "funds remain escrowed"
         );
         require(executor.isGroupMember(GROUP_ID, MEMBER1_ID), "first membership rolled back");
         require(executor.isGroupMember(GROUP_ID, MEMBER2_ID), "second membership rolled back");
         require(
-            executor.joinedAmountByMemberId(address(token), 3, SECOND_ACTION_ID, MEMBER1_ID) == FIRST_MEMBER_USED,
+            groupJoin.joinedAmountByMemberId(address(token), 3, SECOND_ACTION_ID, MEMBER1_ID) == FIRST_MEMBER_USED,
             "first balance rolled back"
         );
         require(
-            executor.joinedAmountByMemberId(address(token), 3, SECOND_ACTION_ID, MEMBER2_ID) == SECOND_MEMBER_USED,
+            groupJoin.joinedAmountByMemberId(address(token), 3, SECOND_ACTION_ID, MEMBER2_ID) == SECOND_MEMBER_USED,
             "second balance rolled back"
         );
         _assertJoinedAction(SECOND_ACTION_ID, MEMBER1_ID);
@@ -382,10 +382,10 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
             address(token), 3, SECOND_ACTION_ID, 0, 2, false
         );
         require(count == 2 && ids[0] == MEMBER1_ID && ids[1] == MEMBER2_ID, "member index rolled back");
-        (, uint256 groupMemberCount) = executor.joinedMemberIdsByGroupId(GROUP_ID, 0, 0, false);
+        (, uint256 groupMemberCount) = groupJoin.currentMemberIdsByGroupId(GROUP_ID, 0, 0, false);
         require(groupMemberCount == 2, "group membership index rolled back");
         (ProviderQuotaInfo[] memory grants, uint256 quotaCount) =
-            executor.providerQuotasByProviderId(PROVIDER_ID, address(refundToken), GROUP_ID, 0, 2, false);
+            groupJoin.providerQuotasByProviderId(PROVIDER_ID, address(refundToken), GROUP_ID, 0, 2, false);
         require(
             quotaCount == 2 && grants[0].memberId == MEMBER1_ID && grants[1].memberId == MEMBER2_ID,
             "quota rows rolled back"
@@ -420,8 +420,8 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         _atPhase(4);
         joinToken.setTransferFeeBps(1000);
         vm.prank(PROVIDER);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.InexactJoinTokenTransfer.selector, 150e18, 135e18));
-        executor.removeProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER1_ID));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.InexactJoinTokenTransfer.selector, 150e18, 135e18));
+        groupJoin.removeProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER1_ID));
         _assertJoinedAction(ACTION_ID);
         _assertRoundMember(3, MEMBER1_ID);
 
@@ -445,7 +445,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
 
         _join(MEMBER1_ID, 2e18, PROVIDER_ID);
         _withdraw(MEMBER1_ID, 10e18);
-        require(executor.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER1_ID) == 2e18, "only Provider funds remain");
+        require(groupJoin.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER1_ID) == 2e18, "only Provider funds remain");
         _assertJoinedAction(ACTION_ID);
         _assertRoundMember(2, MEMBER1_ID);
 
@@ -467,7 +467,8 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         _join(MEMBER1_ID, 1e18, 0);
         _joinAt(GROUP_B_ID, MEMBER2_ID, 1e18, 0);
 
-        (uint256[] memory ids, uint256 total) = _indexes().memberIdsByActionId(address(token), 2, ACTION_ID, 0, 1, true);
+        (uint256[] memory ids, uint256 total) =
+            _indexes().memberIdsByActionId(address(token), 2, ACTION_ID, 0, 1, true);
         require(total == 2 && ids.length == 1 && ids[0] == MEMBER2_ID, "member from second group");
         (ids, total) = _indexes().memberIdsByActionId(address(token), 2, ACTION_ID, 1, type(uint256).max, true);
         require(total == 2 && ids.length == 1 && ids[0] == MEMBER1_ID, "member from first group");
@@ -508,7 +509,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         _activateGroupOn(address(token), SECOND_ACTION_ID, GROUP_ID);
         otherToken.mint(GROUP_OWNER, ACTIVATION_STAKE);
         vm.prank(GROUP_OWNER);
-        otherToken.approve(address(executor), type(uint256).max);
+        otherToken.approve(address(groupJoin), type(uint256).max);
         _activateGroupOn(address(otherToken), ACTION_ID, GROUP_ID);
         _fundJoinTokenFor(MEMBER1, 2e18);
         _fundJoinTokenFor(MEMBER2, 1e18);
@@ -519,15 +520,15 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         _atPhase(4);
         require(executor.maxJoinAmount(address(token), ACTION_ID) == 0, "no votes in current join round");
         (uint256[] memory ids, uint256 total) =
-            _indexes().joinedActionIdsByMemberId(address(token), MEMBER1_ID, 0, 1, false);
+            _indexes().currentActionIdsByMemberId(address(token), MEMBER1_ID, 0, 1, false);
         require(total == 2 && ids.length == 1 && ids[0] == ACTION_ID, "forward action page");
-        (ids, total) = _indexes().joinedActionIdsByMemberId(address(token), MEMBER1_ID, 0, 1, true);
+        (ids, total) = _indexes().currentActionIdsByMemberId(address(token), MEMBER1_ID, 0, 1, true);
         require(total == 2 && ids.length == 1 && ids[0] == SECOND_ACTION_ID, "reverse action page");
-        (ids, total) = _indexes().joinedActionIdsByMemberId(address(token), MEMBER1_ID, 0, 0, false);
+        (ids, total) = _indexes().currentActionIdsByMemberId(address(token), MEMBER1_ID, 0, 0, false);
         require(total == 2 && ids.length == 0, "action count only");
-        (ids, total) = _indexes().joinedActionIdsByMemberId(address(token), MEMBER1_ID, type(uint256).max, 1, true);
+        (ids, total) = _indexes().currentActionIdsByMemberId(address(token), MEMBER1_ID, type(uint256).max, 1, true);
         require(total == 2 && ids.length == 0, "action offset out of bounds");
-        (ids, total) = _indexes().joinedActionIdsByMemberId(address(otherToken), MEMBER1_ID, 0, 10, false);
+        (ids, total) = _indexes().currentActionIdsByMemberId(address(otherToken), MEMBER1_ID, 0, 10, false);
         require(total == 0 && ids.length == 0, "member has no holdings in the other community");
 
         _exit(MEMBER1_ID);
@@ -545,7 +546,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         uint256 memberId
     ) private view {
         (uint256[] memory actionIds, uint256 totalCount) =
-            _indexes().joinedActionIdsByMemberId(address(token), memberId, 0, 5, false);
+            _indexes().currentActionIdsByMemberId(address(token), memberId, 0, 5, false);
         require(totalCount == 1 && actionIds.length == 1 && actionIds[0] == actionId, "member's only action");
     }
 
@@ -560,7 +561,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
 
     function _assertNoParticipation(uint256 round) internal view {
         (uint256[] memory actionIds, uint256 actionCount) =
-            _indexes().joinedActionIdsByMemberId(address(token), MEMBER1_ID, 0, 5, false);
+            _indexes().currentActionIdsByMemberId(address(token), MEMBER1_ID, 0, 5, false);
         (uint256[] memory memberIds, uint256 memberCount) =
             _indexes().memberIdsByActionId(address(token), round, ACTION_ID, 0, 5, false);
         require(actionCount == 0 && actionIds.length == 0, "empty current action page");
@@ -568,7 +569,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
     }
 
     function _indexes() internal view returns (IActionParticipationIndexes) {
-        return IActionParticipationIndexes(address(executor));
+        return IActionParticipationIndexes(address(groupJoin));
     }
 
     function _assertOwnRefundIsAtomic(bool explicitExit) internal {
@@ -576,7 +577,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         refundToken.configureRefund(true, 1e18, false);
 
         vm.expectRevert(
-            abi.encodeWithSelector(IGroupActionJoinErrors.InexactJoinTokenTransfer.selector, OWN_REFUND_AMOUNT, 9e18)
+            abi.encodeWithSelector(IGroupJoinErrors.InexactJoinTokenTransfer.selector, OWN_REFUND_AMOUNT, 9e18)
         );
         _refundOwnAmount(explicitExit);
         refundToken.configureRefund(false, 0, false);
@@ -584,7 +585,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         require(refundToken.balanceOf(MEMBER1) == 0, "token refund rolled back");
         require(executor.isGroupMember(GROUP_ID, MEMBER1_ID), "group membership rolled back");
         require(
-            executor.joinedAmountByMemberId(address(token), 3, SECOND_ACTION_ID, MEMBER1_ID) == OWN_REFUND_AMOUNT,
+            groupJoin.joinedAmountByMemberId(address(token), 3, SECOND_ACTION_ID, MEMBER1_ID) == OWN_REFUND_AMOUNT,
             "joining balance rolled back"
         );
         _assertJoinedAction(SECOND_ACTION_ID);
@@ -595,7 +596,8 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         refundToken.configureRefund(true, 0, false);
         _refundOwnAmount(explicitExit);
         require(refundToken.balanceOf(MEMBER1) == OWN_REFUND_AMOUNT, "exact token refund");
-        (memberIds, memberCount) = _indexes().memberIdsByActionId(address(token), 2, SECOND_ACTION_ID, 0, 1, false);
+        (memberIds, memberCount) =
+            _indexes().memberIdsByActionId(address(token), 2, SECOND_ACTION_ID, 0, 1, false);
         require(memberCount == 1 && memberIds[0] == MEMBER1_ID, "closed round kept its snapshot");
     }
 
@@ -608,7 +610,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
     function _joinWithOwnRefundToken(RefundObservationToken refundToken) private {
         refundToken.mint(MEMBER1, OWN_REFUND_AMOUNT);
         vm.prank(MEMBER1);
-        refundToken.approve(address(executor), OWN_REFUND_AMOUNT);
+        refundToken.approve(address(groupJoin), OWN_REFUND_AMOUNT);
         _joinOn(address(token), SECOND_ACTION_ID, GROUP_ID, MEMBER1_ID, OWN_REFUND_AMOUNT);
     }
 
@@ -634,9 +636,9 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
     ) private {
         refundToken.mint(PROVIDER, totalAmount);
         vm.prank(PROVIDER);
-        refundToken.approve(address(executor), totalAmount);
+        refundToken.approve(address(groupJoin), totalAmount);
         vm.prank(PROVIDER);
-        executor.addProviderQuotas(address(refundToken), GROUP_ID, PROVIDER_ID, memberIds, amounts);
+        groupJoin.addProviderQuotas(address(refundToken), GROUP_ID, PROVIDER_ID, memberIds, amounts);
     }
 
     function _prepareRefundAction() private returns (RefundObservationToken refundToken) {
@@ -660,7 +662,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         uint256 amount
     ) private {
         vm.prank(_memberAddress(memberId));
-        executor.join(address(token), SECOND_ACTION_ID, GROUP_ID, memberId, amount, providerId, new string[](0));
+        groupJoin.join(address(token), SECOND_ACTION_ID, GROUP_ID, memberId, amount, providerId, new string[](0));
     }
 
     function _quotaRemovalOrder() private pure returns (uint256[] memory memberIds) {
@@ -671,10 +673,10 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
 
     function _assertRefundParticipation(uint256 providerAmount) private view {
         require(
-            executor.joinedAmountByMemberId(address(token), 3, SECOND_ACTION_ID, MEMBER1_ID) == providerAmount,
+            groupJoin.joinedAmountByMemberId(address(token), 3, SECOND_ACTION_ID, MEMBER1_ID) == providerAmount,
             "refund participation balance"
         );
-        JoinInfo memory info = executor.joinInfo(address(token), 3, SECOND_ACTION_ID, MEMBER1_ID);
+        JoinInfo memory info = groupJoin.joinInfo(address(token), 3, SECOND_ACTION_ID, MEMBER1_ID);
         require(info.ownAmount == 0 && info.providerAmount == providerAmount, "refund participation sources");
         bool isJoined = providerAmount != 0;
         require(info.providerId == (isJoined ? PROVIDER_ID : 0), "refund round provider id");
@@ -687,7 +689,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
             _assertJoinedAction(SECOND_ACTION_ID);
             require(memberCount == 1 && memberIds[0] == MEMBER1_ID, "refund round members");
         } else {
-            (, uint256 actionCount) = _indexes().joinedActionIdsByMemberId(address(token), MEMBER1_ID, 0, 0, false);
+            (, uint256 actionCount) = _indexes().currentActionIdsByMemberId(address(token), MEMBER1_ID, 0, 0, false);
             require(actionCount == 0 && memberCount == 0 && memberIds.length == 0, "empty refund participation indexes");
         }
     }
@@ -698,7 +700,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         uint256 usedAmount
     ) private view {
         (ProviderQuotaInfo[] memory grants, uint256 count) =
-            executor.providerQuotasByProviderId(
+            groupJoin.providerQuotasByProviderId(
                 providerId, executor.joinTokenAddress(address(token), SECOND_ACTION_ID), GROUP_ID, 0, 1, false
             );
         require(count == 1 && grants[0].memberId == MEMBER1_ID, "member keeps the quota grant");
@@ -707,15 +709,15 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
 
     function _assertSecondMemberQuotaRevoked() private view {
         require(
-            executor.joinedAmountByMemberId(address(token), 3, SECOND_ACTION_ID, MEMBER2_ID) == 0,
+            groupJoin.joinedAmountByMemberId(address(token), 3, SECOND_ACTION_ID, MEMBER2_ID) == 0,
             "second balance cleared"
         );
         require(!executor.isGroupMember(GROUP_ID, MEMBER2_ID), "second membership cleared");
-        require(executor.joinInfo(address(token), 3, SECOND_ACTION_ID, MEMBER2_ID).groupId == 0, "second round group cleared");
-        (, uint256 actionCount) = _indexes().joinedActionIdsByMemberId(address(token), MEMBER2_ID, 0, 0, false);
+        require(groupJoin.joinInfo(address(token), 3, SECOND_ACTION_ID, MEMBER2_ID).groupId == 0, "second round group cleared");
+        (, uint256 actionCount) = _indexes().currentActionIdsByMemberId(address(token), MEMBER2_ID, 0, 0, false);
         require(actionCount == 0, "second action index cleared");
         (, uint256 quotaCount) =
-            executor.providerQuotasByProviderId(
+            groupJoin.providerQuotasByProviderId(
                 PROVIDER_ID, executor.joinTokenAddress(address(token), SECOND_ACTION_ID), GROUP_ID, 0, 0, false
             );
         require(quotaCount == 0, "both quota rows cleared");
@@ -726,7 +728,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         uint256 memberId,
         uint256 amount
     ) private view {
-        _assertSecondActionEvent(log, IGroupActionJoinEvents.GroupActionWithdrawn.selector, memberId);
+        _assertSecondActionEvent(log, IGroupJoinEvents.GroupActionWithdrawn.selector, memberId);
         require(keccak256(log.data) == keccak256(abi.encode(3, GROUP_ID, PROVIDER_ID, amount)), "withdrawal fields");
     }
 
@@ -734,7 +736,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         GroupActionExecutorVm.Log memory log,
         uint256 amount
     ) private view {
-        _assertSecondActionEvent(log, IGroupActionJoinEvents.GroupActionWithdrawn.selector, MEMBER1_ID);
+        _assertSecondActionEvent(log, IGroupJoinEvents.GroupActionWithdrawn.selector, MEMBER1_ID);
         require(keccak256(log.data) == keccak256(abi.encode(3, GROUP_ID, uint256(0), amount)), "own withdrawal fields");
     }
 
@@ -743,7 +745,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         uint256 providerId,
         uint256 amount
     ) private view {
-        _assertQuotaEvent(log, IGroupActionJoinEvents.ProviderQuotaRestored.selector, MEMBER1_ID);
+        _assertQuotaEvent(log, IGroupJoinEvents.ProviderQuotaRestored.selector, MEMBER1_ID);
         require(keccak256(log.data) == keccak256(abi.encode(providerId, amount)), "provider restore fields");
     }
 
@@ -752,13 +754,13 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         uint256 memberId,
         uint256 amount
     ) private view {
-        _assertQuotaEvent(log, IGroupActionJoinEvents.ProviderQuotaRemoved.selector, memberId);
+        _assertQuotaEvent(log, IGroupJoinEvents.ProviderQuotaRemoved.selector, memberId);
         require(keccak256(log.data) == keccak256(abi.encode(PROVIDER_ID, amount, 0)), "quota removal fields");
     }
 
     function _assertQuotaEvent(GroupActionExecutorVm.Log memory log, bytes32 signature, uint256 memberId) private view {
         address refundToken = executor.joinTokenAddress(address(token), SECOND_ACTION_ID);
-        require(log.emitter == address(executor), "quota event emitter");
+        require(log.emitter == address(groupJoin), "quota event emitter");
         require(log.topics.length == 4 && log.topics[0] == signature, "quota event order");
         require(log.topics[1] == bytes32(uint256(uint160(refundToken))), "quota token");
         require(log.topics[2] == bytes32(GROUP_ID) && log.topics[3] == bytes32(memberId), "quota group and member");
@@ -768,7 +770,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         GroupActionExecutorVm.Log memory log,
         uint256 memberId
     ) private view {
-        _assertSecondActionEvent(log, IGroupActionJoinEvents.GroupActionExited.selector, memberId);
+        _assertSecondActionEvent(log, IGroupJoinEvents.GroupActionExited.selector, memberId);
         require(keccak256(log.data) == keccak256(abi.encode(3, GROUP_ID)), "exit fields");
     }
 
@@ -777,7 +779,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
         bytes32 signature,
         uint256 indexedId
     ) private view {
-        require(log.emitter == address(executor), "executor event emitter");
+        require(log.emitter == address(groupJoin), "group join event emitter");
         require(log.topics.length == 4 && log.topics[0] == signature, "executor event order");
         require(log.topics[1] == bytes32(uint256(uint160(address(token)))), "event community");
         require(log.topics[2] == bytes32(SECOND_ACTION_ID) && log.topics[3] == bytes32(indexedId), "indexed action and ID");
@@ -799,7 +801,7 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
     ) private view {
         require(log.emitter == address(refundToken), "refund token emitter");
         require(log.topics.length == 3 && log.topics[0] == IERC20.Transfer.selector, "refund transfer follows quota events");
-        require(log.topics[1] == bytes32(uint256(uint160(address(executor)))), "refund sender");
+        require(log.topics[1] == bytes32(uint256(uint160(address(groupJoin)))), "refund sender");
         require(log.topics[2] == bytes32(uint256(uint160(recipient))), "refund recipient");
         require(abi.decode(log.data, (uint256)) == amount, "aggregate refund amount");
     }
@@ -807,9 +809,9 @@ contract GroupActionParticipationIndexesTest is GroupActionExecutorTestBase, IRe
     function _refundOwnAmount(bool explicitExit) internal {
         vm.prank(MEMBER1);
         if (explicitExit) {
-            executor.exit(address(token), SECOND_ACTION_ID, MEMBER1_ID);
+            groupJoin.exit(address(token), SECOND_ACTION_ID, MEMBER1_ID);
         } else {
-            executor.withdraw(address(token), SECOND_ACTION_ID, MEMBER1_ID, OWN_REFUND_AMOUNT);
+            groupJoin.withdraw(address(token), SECOND_ACTION_ID, MEMBER1_ID, OWN_REFUND_AMOUNT);
         }
     }
 }

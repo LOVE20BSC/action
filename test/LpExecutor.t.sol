@@ -430,7 +430,7 @@ contract LpExecutorTest is LpExecutorTestBase {
 
         require(lpExecutor.joinedAmountByActionId(address(token), 2, ACTION_ID) == 0, "ledger rolled back");
         require(lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 1) == 0, "member rolled back");
-        (, uint256 actionCount) = lpExecutor.joinedActionIdsByMemberId(address(token), 1, 0, 0, false);
+        (, uint256 actionCount) = lpExecutor.currentActionIdsByMemberId(address(token), 1, 0, 0, false);
         (, uint256 memberCount) = lpExecutor.memberIdsByActionId(address(token), 2, ACTION_ID, 0, 0, false);
         require(actionCount == 0 && memberCount == 0, "indexes rolled back");
     }
@@ -674,7 +674,7 @@ contract LpExecutorTest is LpExecutorTestBase {
         require(joinToken.balanceOf(MEMBER1) == memberBefore, "transfer rolled back");
         require(lpExecutor.joinedAmountByMemberId(address(token), 2, ACTION_ID, 1) == 100e18, "balance retained");
         (uint256[] memory actionIds, uint256 actionCount) =
-            lpExecutor.joinedActionIdsByMemberId(address(token), 1, 0, 1, false);
+            lpExecutor.currentActionIdsByMemberId(address(token), 1, 0, 1, false);
         (uint256[] memory memberIds, uint256 memberCount) =
             lpExecutor.memberIdsByActionId(address(token), 2, ACTION_ID, 0, 1, false);
         require(actionCount == 1 && actionIds[0] == ACTION_ID, "action entry retained");

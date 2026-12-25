@@ -86,7 +86,7 @@ contract GroupActionVerifierStakeHistoryTest is GroupActionExecutorTestBase {
         _joinWithLpTokens(250e18);
 
         require(executor.joinTokenAddress(address(token), ACTION_ID) == address(lpToken), "source action uses LP token for joins");
-        require(executor.joinedAmountByActionId(address(token), 2, ACTION_ID) == 250e18, "LP participation in source action");
+        require(groupJoin.joinedAmountByActionId(address(token), 2, ACTION_ID) == 250e18, "LP participation in source action");
         _assertStakeSnapshot(2, ACTIVATION_STAKE + VERIFIER_STAKE, MEMBER1_ID, 0);
 
         _atPhase(4);
@@ -281,7 +281,7 @@ contract GroupActionVerifierStakeHistoryTest is GroupActionExecutorTestBase {
     function _joinWithLpTokens(uint256 amount) private {
         lpToken.mintTo(MEMBER1, amount);
         vm.prank(MEMBER1);
-        lpToken.approve(address(executor), amount);
+        lpToken.approve(address(groupJoin), amount);
         _join(MEMBER1_ID, amount, 0);
     }
 

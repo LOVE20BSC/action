@@ -2,7 +2,7 @@
 pragma solidity =0.8.37;
 
 interface IActionParticipationIndexes {
-    function joinedActionIdsByMemberId(
+    function currentActionIdsByMemberId(
         address tokenAddress,
         uint256 memberId,
         uint256 offset,

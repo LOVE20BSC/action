@@ -37,6 +37,7 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
 
         vm.startPrank(member1);
         token.approve(address(group), type(uint256).max);
+        token.approve(address(groupJoin), type(uint256).max);
         token.approve(address(groupManager), type(uint256).max);
         (targetActor,) = memberNFT.mint("GasTargetActor");
         for (uint256 i; i < EXTRA_COUNT; ++i) {
@@ -46,6 +47,8 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
         vm.stopPrank();
         vm.prank(member2);
         token.approve(address(group), type(uint256).max);
+        vm.prank(member2);
+        token.approve(address(groupJoin), type(uint256).max);
         token.approve(address(groupManager), type(uint256).max);
         _createActions();
         vm.roll(block.number + BLOCKS_PER_PHASE);
@@ -125,17 +128,17 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
     function _join(uint256 count, bool distinctProviders) private {
         vm.startPrank(member1);
         groupManager.activateGroup(address(token), sourceAction, OWNER_ID, "Group");
-        group.join(address(token), sourceAction, OWNER_ID, OWNER_ID, OWNER_AMOUNT, 0, new string[](0));
+        groupJoin.join(address(token), sourceAction, OWNER_ID, OWNER_ID, OWNER_AMOUNT, 0, new string[](0));
         vm.stopPrank();
         vm.startPrank(member2);
-        group.join(address(token), sourceAction, OWNER_ID, TARGET_PROVIDER_ID, TARGET_AMOUNT, 0, new string[](0));
-        group.addProviderQuotas(
+        groupJoin.join(address(token), sourceAction, OWNER_ID, TARGET_PROVIDER_ID, TARGET_AMOUNT, 0, new string[](0));
+        groupJoin.addProviderQuotas(
             address(token), OWNER_ID, TARGET_PROVIDER_ID, _single(targetActor), _single(TARGET_AMOUNT)
         );
         vm.stopPrank();
 
         vm.startPrank(member1);
-        group.join(
+        groupJoin.join(
             address(token), sourceAction, OWNER_ID, targetActor, TARGET_AMOUNT, TARGET_PROVIDER_ID, new string[](0)
         );
         uint256 amount = EXTRA_AMOUNT / count;
@@ -143,10 +146,10 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
             uint256 providerId = distinctProviders ? extraProviders[i] : extraProviders[0];
             uint256 actorId = extraActors[i];
             if (i == 0 || distinctProviders) {
-                group.join(address(token), sourceAction, OWNER_ID, providerId, amount, 0, new string[](0));
+                groupJoin.join(address(token), sourceAction, OWNER_ID, providerId, amount, 0, new string[](0));
             }
-            group.addProviderQuotas(address(token), OWNER_ID, providerId, _single(actorId), _single(amount));
-            group.join(address(token), sourceAction, OWNER_ID, actorId, amount, providerId, new string[](0));
+            groupJoin.addProviderQuotas(address(token), OWNER_ID, providerId, _single(actorId), _single(amount));
+            groupJoin.join(address(token), sourceAction, OWNER_ID, actorId, amount, providerId, new string[](0));
         }
         vm.stopPrank();
     }

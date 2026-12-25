@@ -7,7 +7,7 @@ interface IGroupActionIndexes {
         uint256 memberId
     ) external view returns (bool);
 
-    function joinedGroupIds(
+    function currentGroupIds(
         uint256 offset,
         uint256 limit,
         bool reverse
@@ -19,7 +19,7 @@ interface IGroupActionIndexes {
             uint256 totalCount
         );
 
-    function joinedGroupIdsByMemberId(
+    function currentGroupIdsByMemberId(
         uint256 memberId,
         uint256 offset,
         uint256 limit,
@@ -32,7 +32,7 @@ interface IGroupActionIndexes {
             uint256 totalCount
         );
 
-    function joinedTokenAddressesByGroupIdByMemberId(
+    function currentTokenAddressesByGroupIdByMemberId(
         uint256 groupId,
         uint256 memberId,
         uint256 offset,
@@ -46,7 +46,7 @@ interface IGroupActionIndexes {
             uint256 totalCount
         );
 
-    function joinedMemberIds(
+    function currentMemberIds(
         uint256 offset,
         uint256 limit,
         bool reverse
@@ -58,7 +58,7 @@ interface IGroupActionIndexes {
             uint256 totalCount
         );
 
-    function joinedMemberIdsByGroupId(
+    function currentMemberIdsByGroupId(
         uint256 groupId,
         uint256 offset,
         uint256 limit,

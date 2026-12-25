@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {IGroupActionIndexes} from "./IGroupActionIndexes.sol";
-import {IGroupActionJoin} from "./IGroupActionJoin.sol";
+import {IGroupJoinExecutor, IGroupJoinCallback, IGroupWithdrawCallback} from "./IGroupJoinExecutor.sol";
 import {IGroupActionVerify} from "./IGroupActionVerify.sol";
-import {IGroupActionManager} from "./IGroupActionManager.sol";
 import {IActionExecutor} from "./IActionExecutor.sol";
-import {IActionParticipationIndexes} from "./IActionParticipationIndexes.sol";
 import {IMemberRewardExecutor} from "./IMemberRewardExecutor.sol";
 import {IGroupManagerExecutor} from "./IGroupManagerExecutor.sol";
 
@@ -47,9 +44,20 @@ interface IGroupActionExecutorEvents {
 }
 
 interface IGroupActionExecutorErrors {
-    error ZeroJoinTokenAddress();
-    error InvalidJoinTokenAddress(address joinTokenAddress);
     error ZeroMinJoinAmount();
+    error ActionMaxJoinAmountExceeded(
+        uint256 memberId,
+        uint256 actual,
+        uint256 limit
+    );
+    error BelowMinJoinAmount(
+        uint256 actual,
+        uint256 minAmount
+    );
+    error WithdrawBelowMinJoinAmount(
+        uint256 actual,
+        uint256 minAmount
+    );
     error InvalidMaxJoinAmountRatio(uint256 value);
     error InvalidVerifierPunishmentRatio(uint256 value);
     error ProviderTraceDepthExceeded(
@@ -61,10 +69,6 @@ interface IGroupActionExecutorErrors {
         uint256 length,
         uint256 expectedLength
     );
-    error VerificationInfoLengthMismatch(
-        uint256 expected,
-        uint256 actual
-    );
     error DescriptionTooLong(
         uint256 length,
         uint256 maxLength
@@ -72,12 +76,11 @@ interface IGroupActionExecutorErrors {
 }
 
 interface IGroupActionExecutor is
-    IGroupActionIndexes,
-    IGroupActionJoin,
+    IGroupJoinExecutor,
     IGroupActionVerify,
-    IGroupActionManager,
+    IGroupJoinCallback,
+    IGroupWithdrawCallback,
     IActionExecutor,
-    IActionParticipationIndexes,
     IMemberRewardExecutor,
     IGroupManagerExecutor,
     IGroupActionExecutorEvents,
@@ -87,9 +90,17 @@ interface IGroupActionExecutor is
 
     function GROUP_MEMBER_RELATION_ADDRESS() external view returns (address);
 
-    function minJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256);
-    function maxJoinAmountRatio(address tokenAddress, uint256 actionId) external view returns (uint256);
+    function decodeCreationParams(bytes calldata creationData)
+        external
+        pure
+        returns (GroupActionCreationParams memory params);
 
+    function isGroupMember(uint256 groupId, uint256 memberId) external view returns (bool);
+    function isJoined(address tokenAddress, uint256 actionId, uint256 memberId) external view returns (bool joined);
+    function joinTokenAddress(address tokenAddress, uint256 actionId) external view returns (address joinedTokenAddress);
+    function minJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256);
+    function maxJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256);
+    function maxJoinAmountRatio(address tokenAddress, uint256 actionId) external view returns (uint256);
 
     function requiredVerifierStake(address tokenAddress, uint256 actionId) external view returns (uint256);
 

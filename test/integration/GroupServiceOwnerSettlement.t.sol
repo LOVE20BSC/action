@@ -3,8 +3,6 @@ pragma solidity =0.8.37;
 
 import {ExecutorCoreIntegrationFixture} from "./ExecutorCoreIntegration.t.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
-import {GroupManager} from "../../src/GroupManager.sol";
-import {GroupMemberRelation} from "../../src/GroupMemberRelation.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {MAX_PROVIDER_LAYERS} from "../../src/ProviderIncentives.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
@@ -36,19 +34,20 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
 
     function setUp() public {
         _setUpProtocol(1, 0);
-        groupManager = new GroupManager(address(mint));
-        group = new GroupActionExecutor(
-            address(mint), address(groupManager), address(new GroupMemberRelation(address(groupManager)))
-        );
+        group = _newGroupActionExecutor();
         service = new GroupServiceExecutor(address(group));
         round = phase.currentPhase();
 
         vm.prank(member1);
         token.approve(address(group), type(uint256).max);
         vm.prank(member1);
+        token.approve(address(groupJoin), type(uint256).max);
+        vm.prank(member1);
         token.approve(address(groupManager), type(uint256).max);
         vm.prank(member2);
         token.approve(address(group), type(uint256).max);
+        vm.prank(member2);
+        token.approve(address(groupJoin), type(uint256).max);
         vm.prank(member2);
         token.approve(address(groupManager), type(uint256).max);
         _createActions();
@@ -78,11 +77,11 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
     function testHistoricalGroupWeightSurvivesExitingBothActions() external {
         _assertGroupWeight();
         vm.startPrank(member1);
-        group.exit(address(token), actionA, OWNER_ID);
-        group.exit(address(token), actionC, OWNER_ID);
+        groupJoin.exit(address(token), actionA, OWNER_ID);
+        groupJoin.exit(address(token), actionC, OWNER_ID);
         vm.stopPrank();
         (, uint256 currentCount) =
-            group.joinedActionIdsByGroupId(address(token), OWNER_ID, group.currentJoinRound(), 0, 0, false);
+            groupJoin.actionIdsByGroupId(address(token), group.currentJoinRound(), OWNER_ID, 0, 0, false);
         require(currentCount == 0, "later join round has no participation");
 
         _assertGroupWeight();
@@ -215,7 +214,7 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         string memory config = "Group";
         vm.startPrank(owner);
         groupManager.activateGroup(address(token), actionId, groupId, config);
-        group.join(address(token), actionId, groupId, groupId, 1, 0, new string[](0));
+        groupJoin.join(address(token), actionId, groupId, groupId, 1, 0, new string[](0));
         vm.stopPrank();
     }
 

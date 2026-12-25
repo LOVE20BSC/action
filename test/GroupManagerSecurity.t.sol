@@ -3,7 +3,7 @@ pragma solidity =0.8.37;
 
 import {GroupManager} from "../src/GroupManager.sol";
 import {IGroupManagerExecutor} from "../src/interfaces/IGroupManagerExecutor.sol";
-import {IGroupMemberRelationErrors} from "../src/interfaces/IGroupMemberRelation.sol";
+import {IGroupJoinExecutorErrors} from "../src/interfaces/IGroupJoinExecutor.sol";
 import {GroupActionExecutorTestBase, GroupActionExecutorVm} from "./GroupActionExecutorTestBase.sol";
 import {MockGroupActionToken} from "./mocks/GroupActionExecutorMocks.sol";
 import {MockGroupActionMemberNFT} from "./mocks/GroupActionMocks.sol";
@@ -238,35 +238,14 @@ contract GroupManagerSecurityTest is GroupActionExecutorTestBase {
         );
     }
 
-    function testRelationWriteAuthorizationExpiresForOnlyTheDeactivatedAction() external {
-        _createActionWith(ACTION_2, _targetData());
-        submit.setProposalExecutor(address(token), ACTION_2, address(hostileExecutor));
-        memberNFT.setOwner(GROUP_8, GROUP_OWNER);
+    function testActivatedExecutorCannotWriteRelationsDirectly() external {
         _atPhase(3);
-        _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE * 2);
         _activateHostileGroup(GROUP_ID);
-        _activateHostileGroup(ACTION_2, GROUP_8);
 
-        _atPhase(4);
-        _deactivateHostileGroup(ACTION_ID, GROUP_ID);
-
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinExecutorErrors.NotGroupJoin.selector, address(hostileExecutor)));
         vm.prank(address(hostileExecutor));
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                IGroupMemberRelationErrors.UnauthorizedExecutor.selector, address(hostileExecutor), GROUP_ID
-            )
-        );
-        groupMemberRelation.setParent(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, GROUP_ID);
-        require(!groupMemberRelation.hasRelation(GROUP_ID, MEMBER1_ID), "expired authorization writes no relation");
-
-        vm.prank(address(hostileExecutor));
-        groupMemberRelation.setParent(address(token), ACTION_2, GROUP_8, MEMBER1_ID, GROUP_8);
-        require(
-            groupMemberRelation.hasRelation(GROUP_8, MEMBER1_ID),
-            "other action retains independent relation write permission"
-        );
-        (uint256 parent,) = groupMemberRelation.parentId(GROUP_8, MEMBER1_ID);
-        require(parent == GROUP_8, "relation records the group owner as the parent");
+        groupMemberRelation.setParent(GROUP_ID, MEMBER1_ID, GROUP_ID);
+        require(!groupMemberRelation.hasRelation(GROUP_ID, MEMBER1_ID), "no relation created");
     }
 
     function _activateHostileGroup(uint256 groupId) private {

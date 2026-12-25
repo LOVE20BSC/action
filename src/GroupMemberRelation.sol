@@ -6,6 +6,7 @@ import {IGroupMemberRelation} from "./interfaces/IGroupMemberRelation.sol";
 import {IMemberNFT} from "@core/interfaces/IMemberNFT.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
 import {MemberOwner} from "./MemberOwner.sol";
+import {Pagination} from "@libs/Pagination.sol";
 import {Uint256Set} from "@libs/Uint256Set.sol";
 
 contract GroupMemberRelation is IGroupMemberRelation {
@@ -16,61 +17,58 @@ contract GroupMemberRelation is IGroupMemberRelation {
         uint256 phase;
     }
 
+    address public immutable override GROUP_JOIN_ADDRESS;
     address public immutable override GROUP_MANAGER_ADDRESS;
     address public immutable override MEMBER_NFT_ADDRESS;
     address public immutable override PHASE_ADDRESS;
 
     mapping(uint256 groupId => mapping(uint256 memberId => Relation)) private _relations;
+    mapping(uint256 memberId => uint256[] groupIds) private _groupIdsWithParentByMemberId;
     mapping(uint256 parentId => Uint256Set.Storage) private _groupIdsByParentId;
     mapping(uint256 parentId => mapping(uint256 groupId => Uint256Set.Storage)) private _memberIdsByParentIdByGroupId;
 
     // forge-lint: disable-next-item(missing-zero-check)
     constructor(address groupManagerAddress) {
         IGroupManager manager = IGroupManager(groupManagerAddress);
+        GROUP_JOIN_ADDRESS = msg.sender;
         GROUP_MANAGER_ADDRESS = groupManagerAddress;
         MEMBER_NFT_ADDRESS = manager.MEMBER_NFT_ADDRESS();
         PHASE_ADDRESS = manager.PHASE_ADDRESS();
     }
 
-    modifier onlyActiveExecutor(address tokenAddress, uint256 actionId, uint256 groupId) {
-        (bool active,,, address authorizedExecutor) =
-            IGroupManager(GROUP_MANAGER_ADDRESS).groupActivation(tokenAddress, actionId, groupId);
-        if (!active || authorizedExecutor != msg.sender) {
-            revert UnauthorizedExecutor(msg.sender, groupId);
-        }
+    modifier onlyGroupJoin() {
+        if (msg.sender != GROUP_JOIN_ADDRESS) revert NotGroupJoin(msg.sender);
         _;
     }
 
     function setParent(
-        address tokenAddress,
-        uint256 actionId,
         uint256 groupId,
         uint256 memberId,
-        uint256 parent
-    ) external onlyActiveExecutor(tokenAddress, actionId, groupId) {
+        uint256 requestedParentId
+    ) external onlyGroupJoin {
         if (memberId == groupId) revert GroupOwnerParentAssignmentRejected(groupId);
-        if (parent == 0) revert ZeroParentId();
-        if (parent == memberId) revert MemberSelfParentAssignmentRejected(memberId);
+        if (requestedParentId == 0) revert ZeroParentId();
+        if (requestedParentId == memberId) revert MemberSelfParentAssignmentRejected(memberId);
         if (MemberOwner.ownerOrZero(MEMBER_NFT_ADDRESS, groupId) == address(0)) revert GroupNotExist(groupId);
         IMemberNFT(MEMBER_NFT_ADDRESS).ownerOf(memberId);
 
-        if (parent != groupId && _relations[groupId][parent].parentId == 0) {
-            revert ParentNotInGroup(groupId, parent);
+        if (requestedParentId != groupId && _relations[groupId][requestedParentId].parentId == 0) {
+            revert ParentNotInGroup(groupId, requestedParentId);
         }
         if (_relations[groupId][memberId].parentId != 0) return;
 
         uint256 phase = IPhase(PHASE_ADDRESS).currentPhase();
-        _relations[groupId][memberId] = Relation(parent, phase);
-        if (_memberIdsByParentIdByGroupId[parent][groupId].add(memberId)) {
-            _groupIdsByParentId[parent].add(groupId);
+        _relations[groupId][memberId] = Relation(requestedParentId, phase);
+        _groupIdsWithParentByMemberId[memberId].push(groupId);
+        if (_memberIdsByParentIdByGroupId[requestedParentId][groupId].add(memberId)) {
+            _groupIdsByParentId[requestedParentId].add(groupId);
         }
 
         emit ParentSet({
             groupId: groupId,
             memberId: memberId,
-            parentId: parent,
-            phase: phase,
-            executor: msg.sender
+            parentId: requestedParentId,
+            phase: phase
         });
     }
 
@@ -105,6 +103,15 @@ contract GroupMemberRelation is IGroupMemberRelation {
 
     function hasRelation(uint256 groupId, uint256 memberId) external view returns (bool) {
         return memberId == groupId || _relations[groupId][memberId].parentId != 0;
+    }
+
+    function groupIdsWithParentByMemberId(
+        uint256 memberId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
+        return Pagination.paginate(_groupIdsWithParentByMemberId[memberId], offset, limit, reverse);
     }
 
     function groupIdsWithChildrenByParentId(

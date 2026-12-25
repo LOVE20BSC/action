@@ -3,6 +3,8 @@ pragma solidity =0.8.37;
 
 import {Test} from "@forge-std/Test.sol";
 import {DeployAction} from "../script/deploy/DeployAction.s.sol";
+import {IGroupMemberRelation} from "../src/interfaces/IGroupMemberRelation.sol";
+import {IGroupJoin} from "../src/interfaces/IGroupJoin.sol";
 
 contract DeployActionHarness is DeployAction {
     function validateBindingForTest(bytes4 getter, address expected, address actual) external pure {
@@ -315,8 +317,23 @@ contract DeployActionTest is Test {
         DeployAction.DeploymentAddresses memory addrs =
             deployer.deployForTest(config.mint, config.stake);
         require(addrs.lpExecutor != address(0), "lp executor deployed");
+        require(addrs.groupJoin != address(0), "group join deployed");
+        assertEq(IGroupJoin(addrs.groupJoin).GROUP_MEMBER_RELATION_ADDRESS(), addrs.groupMemberRelation);
+        assertEq(IGroupMemberRelation(addrs.groupMemberRelation).GROUP_JOIN_ADDRESS(), addrs.groupJoin);
         require(addrs.groupActionExecutor != address(0), "group action executor deployed");
         require(addrs.groupServiceExecutor != address(0), "group service executor deployed");
+    }
+
+    function testRejectsMismatchedRelationWriter() public {
+        DeployAction.ActionConfig memory config = _validConfig();
+        DeployAction.DeploymentAddresses memory addrs = deployer.deployForTest(config.mint, config.stake);
+        address otherJoin = makeAddr("otherJoin");
+        bytes4 getter = IGroupMemberRelation.GROUP_JOIN_ADDRESS.selector;
+        vm.mockCall(addrs.groupMemberRelation, abi.encodeWithSelector(getter), abi.encode(otherJoin));
+        vm.expectRevert(
+            abi.encodeWithSelector(DeployAction.DeploymentBindingMismatch.selector, getter, addrs.groupJoin, otherJoin)
+        );
+        deployer.validateDeploymentForTest(config.mint, config.stake, addrs);
     }
 
     function testRejectsGroupServicePhaseMismatch() public {

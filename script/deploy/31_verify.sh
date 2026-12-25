@@ -70,10 +70,8 @@ source "$NETWORK_DIR/.account"
 set +a
 : "${ETHERSCAN_API_KEY:?Set ETHERSCAN_API_KEY in .account; source verification has not run.}"
 
-CONTRACT_ADDRESS_FIELDS="LP_EXECUTOR_ADDRESS GROUP_MANAGER_ADDRESS GROUP_MEMBER_RELATION_ADDRESS GROUP_ACTION_EXECUTOR_ADDRESS GROUP_SERVICE_EXECUTOR_ADDRESS"
+CONTRACT_ADDRESS_FIELDS="LP_EXECUTOR_ADDRESS GROUP_MANAGER_ADDRESS GROUP_MEMBER_RELATION_ADDRESS GROUP_JOIN_ADDRESS GROUP_ACTION_EXECUTOR_ADDRESS GROUP_SERVICE_EXECUTOR_ADDRESS"
 GROUP_ACTION_LIBRARY_SPECS=(
-    "GroupActionJoin src/GroupActionJoin.sol GROUP_ACTION_JOIN_LIBRARY_ADDRESS"
-    "GroupActionManager src/GroupActionManager.sol GROUP_ACTION_MANAGER_LIBRARY_ADDRESS"
     "GroupActionVerify src/GroupActionVerify.sol GROUP_ACTION_VERIFY_LIBRARY_ADDRESS"
     "GroupActionRewards src/GroupActionRewards.sol GROUP_ACTION_REWARDS_LIBRARY_ADDRESS"
 )
@@ -82,16 +80,17 @@ GROUP_SERVICE_LIBRARY_SPECS=(
     "GroupServicePartners src/GroupServicePartners.sol GROUP_SERVICE_PARTNERS_LIBRARY_ADDRESS"
 )
 
-# Library addresses are embedded in the Executor runtime bytecode: without --libraries the
+# Library addresses are embedded in the contract runtime bytecode: without --libraries the
 # standard-json settings.libraries is empty and the bytecode cannot match. Pass the flag once per
 # library: this Foundry version does not accept one comma-joined value (it reports too many
 # arguments passed).
+GROUP_JOIN_LIBRARY_ARGS=(--libraries "src/GroupJoinStorage.sol:GroupJoinStorage:${GROUP_JOIN_STORAGE_LIBRARY_ADDRESS:-}")
 GROUP_ACTION_LIBRARY_FIELDS=""
 GROUP_ACTION_LIBRARY_ARGS=()
 GROUP_SERVICE_LIBRARY_FIELDS=""
 GROUP_SERVICE_LIBRARY_ARGS=()
-ALL_LIBRARY_FQNS=()
-ALL_LIBRARY_FIELDS=()
+ALL_LIBRARY_FQNS=("src/GroupJoinStorage.sol:GroupJoinStorage")
+ALL_LIBRARY_FIELDS=("GROUP_JOIN_STORAGE_LIBRARY_ADDRESS")
 for spec in "${GROUP_ACTION_LIBRARY_SPECS[@]}"; do
     read -r lib_name lib_path lib_field <<< "$spec"
     GROUP_ACTION_LIBRARY_FIELDS+=" $lib_field"
@@ -109,7 +108,7 @@ done
 GROUP_ACTION_LIBRARY_FIELDS=${GROUP_ACTION_LIBRARY_FIELDS# }
 GROUP_SERVICE_LIBRARY_FIELDS=${GROUP_SERVICE_LIBRARY_FIELDS# }
 
-for field in $CONTRACT_ADDRESS_FIELDS $GROUP_ACTION_LIBRARY_FIELDS $GROUP_SERVICE_LIBRARY_FIELDS; do
+for field in $CONTRACT_ADDRESS_FIELDS GROUP_JOIN_STORAGE_LIBRARY_ADDRESS $GROUP_ACTION_LIBRARY_FIELDS $GROUP_SERVICE_LIBRARY_FIELDS; do
     if [[ ! ${!field:-} =~ ^0x[0-9a-fA-F]{40}$ ]] || [[ ${!field:-} = 0x0000000000000000000000000000000000000000 ]]; then
         echo "Error: Missing or invalid $field in $NETWORK_DIR/addresses.action.params"
         exit 1
@@ -134,8 +133,13 @@ if ! GROUP_MEMBER_RELATION_ARGS=$(cast abi-encode "constructor(address)" \
     echo "Error: Failed to encode GroupMemberRelation constructor arguments"
     exit 1
 fi
-if ! GROUP_ACTION_EXECUTOR_ARGS=$(cast abi-encode "constructor(address,address,address)" \
-    "$MINT_ADDRESS" "$GROUP_MANAGER_ADDRESS" "$GROUP_MEMBER_RELATION_ADDRESS"); then
+if ! GROUP_JOIN_ARGS=$(cast abi-encode "constructor(address)" \
+    "$GROUP_MANAGER_ADDRESS"); then
+    echo "Error: Failed to encode GroupJoin constructor arguments"
+    exit 1
+fi
+if ! GROUP_ACTION_EXECUTOR_ARGS=$(cast abi-encode "constructor(address,address)" \
+    "$MINT_ADDRESS" "$GROUP_JOIN_ADDRESS"); then
     echo "Error: Failed to encode GroupActionExecutor constructor arguments"
     exit 1
 fi
@@ -159,6 +163,8 @@ verify_contract "$GROUP_MANAGER_ADDRESS" "src/GroupManager.sol:GroupManager" \
     --constructor-args "$GROUP_MANAGER_ARGS"
 verify_contract "$GROUP_MEMBER_RELATION_ADDRESS" "src/GroupMemberRelation.sol:GroupMemberRelation" \
     --constructor-args "$GROUP_MEMBER_RELATION_ARGS"
+verify_contract "$GROUP_JOIN_ADDRESS" "src/GroupJoin.sol:GroupJoin" \
+    --constructor-args "$GROUP_JOIN_ARGS" "${GROUP_JOIN_LIBRARY_ARGS[@]}"
 verify_contract "$GROUP_ACTION_EXECUTOR_ADDRESS" "src/GroupActionExecutor.sol:GroupActionExecutor" \
     --constructor-args "$GROUP_ACTION_EXECUTOR_ARGS" "${GROUP_ACTION_LIBRARY_ARGS[@]}"
 verify_contract "$GROUP_SERVICE_EXECUTOR_ADDRESS" "src/GroupServiceExecutor.sol:GroupServiceExecutor" \

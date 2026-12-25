@@ -6,10 +6,11 @@ import {Vm} from "@forge-std/Vm.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupManager} from "../../src/GroupManager.sol";
 import {GroupMemberRelation} from "../../src/GroupMemberRelation.sol";
+import {GroupJoin} from "../../src/GroupJoin.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
 import {GroupActionCreationParams, IGroupActionExecutor} from "../../src/interfaces/IGroupActionExecutor.sol";
-import {IGroupActionJoinErrors, JoinInfo} from "../../src/interfaces/IGroupActionJoin.sol";
+import {IGroupJoinErrors, JoinInfo} from "../../src/interfaces/IGroupJoin.sol";
 import {IGroupActionVerifyErrors, VerifierElectionStatus} from "../../src/interfaces/IGroupActionVerify.sol";
 import {GroupServiceCreationParams, ServiceActionInfo} from "../../src/interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
@@ -54,11 +55,13 @@ abstract contract ExecutorCoreIntegrationFixture {
     LOVE20Token internal token;
     GroupManager internal groupManager;
     GroupMemberRelation internal groupMemberRelation;
+    GroupJoin internal groupJoin;
 
     function _newGroupActionExecutor() internal returns (GroupActionExecutor group) {
         groupManager = new GroupManager(address(mint));
-        groupMemberRelation = new GroupMemberRelation(address(groupManager));
-        group = new GroupActionExecutor(address(mint), address(groupManager), address(groupMemberRelation));
+        groupJoin = new GroupJoin(address(groupManager));
+        groupMemberRelation = GroupMemberRelation(groupJoin.GROUP_MEMBER_RELATION_ADDRESS());
+        group = new GroupActionExecutor(address(mint), address(groupJoin));
     }
 
     address internal owner = address(this);
@@ -438,6 +441,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
 
         vm.startPrank(member1);
         token.approve(address(group), type(uint256).max);
+        token.approve(address(groupJoin), type(uint256).max);
         token.approve(address(groupManager), type(uint256).max);
         groupManager.activateGroup(
             address(token),
@@ -447,14 +451,14 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         );
         vm.expectRevert(
             abi.encodeWithSelector(
-                IGroupActionJoinErrors.JoinNotOpen.selector,
+                IGroupJoinErrors.JoinNotOpen.selector,
                 address(token),
                 sourceActionId,
                 createdRound,
                 createdRound
             )
         );
-        group.join(
+        groupJoin.join(
             address(token),
             sourceActionId,
             1,
@@ -469,7 +473,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         _advancePhase();
 
         vm.prank(member1);
-        group.join(
+        groupJoin.join(
             address(token),
             sourceActionId,
             1,
@@ -479,7 +483,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
             new string[](0)
         );
         JoinInfo memory info =
-            group.joinInfo(address(token), createdRound, sourceActionId, 1);
+            groupJoin.joinInfo(address(token), createdRound, sourceActionId, 1);
         require(
             info.joinedRound == createdRound
                 && info.groupId == 1
@@ -517,6 +521,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         vm.stopPrank();
         vm.startPrank(member2);
         token.approve(address(group), type(uint256).max);
+        token.approve(address(groupJoin), type(uint256).max);
         group.joinVerifierCandidate(address(token), actionId, 2, "Bob");
         vm.stopPrank();
         _voteOne(1, actionId, 70, abi.encode(uint256(2)));
@@ -575,6 +580,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         _advancePhase();
         vm.startPrank(member1);
         token.approve(address(group), type(uint256).max);
+        token.approve(address(groupJoin), type(uint256).max);
         token.approve(address(groupManager), type(uint256).max);
         groupManager.activateGroup(
             address(token),
@@ -582,7 +588,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
             1,
             "Alice group"
         );
-        group.join(
+        groupJoin.join(
             address(token),
             sourceActionId,
             1,
@@ -1052,9 +1058,10 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         LOVE20Token community = LOVE20Token(communityToken);
         vm.startPrank(member1);
         community.approve(address(group), type(uint256).max);
+        community.approve(address(groupJoin), type(uint256).max);
         community.approve(address(groupManager), type(uint256).max);
         groupManager.activateGroup(communityToken, actionId, 1, "Alice group");
-        group.join(communityToken, actionId, 1, 1, 100, 0, new string[](0));
+        groupJoin.join(communityToken, actionId, 1, 1, 100, 0, new string[](0));
         vm.stopPrank();
     }
 

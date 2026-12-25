@@ -417,7 +417,7 @@ library GroupActionRewards {
         if (totalScore == 0 || !self.roundVerified[key.tokenAddress][key.actionId][key.round]) {
             return (0, 0, MemberRewardStatus.Unavailable);
         }
-        (uint256 score, ) = self.finalScoreAt(key.tokenAddress, key.round, key.actionId, key.memberId);
+        (uint256 score, ) = self.finalScore(key.tokenAddress, key.round, key.actionId, key.memberId);
         if (score == 0) return (0, 0, MemberRewardStatus.Unavailable);
 
         (uint256 proposalReward,) =
@@ -485,7 +485,7 @@ library GroupActionRewards {
         if (totalScore == 0 || !self.roundVerified[key.tokenAddress][key.actionId][key.round]) {
             revert IActionExecutorErrors.MemberRewardPoolEmpty(key.tokenAddress, key.round);
         }
-        (uint256 score, ) = self.finalScoreAt(key.tokenAddress, key.round, key.actionId, key.memberId);
+        (uint256 score, ) = self.finalScore(key.tokenAddress, key.round, key.actionId, key.memberId);
         if (score == 0) revert IActionExecutorErrors.ZeroFinalScore(key.tokenAddress, key.actionId, key.memberId);
 
         uint256 proposalReward =

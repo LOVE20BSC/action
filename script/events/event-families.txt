@@ -10,6 +10,9 @@ GroupDeactivationCallbackFailed action.group
 GroupDescriptionChanged action.group
 ParentSet action.relation
 GroupActionJoined action.participation
+GroupJoinRegistered action.registry
+GroupJoinCallbackFailed action.participation
+GroupActionVerificationInfoUpdated action.participation
 GroupActionWithdrawn action.participation
 GroupActionExited action.participation
 LpJoined action.participation

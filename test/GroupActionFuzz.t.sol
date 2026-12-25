@@ -4,7 +4,7 @@ pragma solidity =0.8.37;
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
-import {JoinInfo, ProviderQuotaInfo} from "../src/interfaces/IGroupActionJoin.sol";
+import {JoinInfo, ProviderQuotaInfo} from "../src/interfaces/IGroupJoin.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 
 contract GroupActionFuzzTest is GroupActionExecutorTestBase {
@@ -43,19 +43,19 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
         _join(MEMBER1_ID, amount1, 0);
         _join(MEMBER1_ID, amount2, 0);
 
-        JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER1_ID);
+        JoinInfo memory info = groupJoin.joinInfo(address(token), 2, ACTION_ID, MEMBER1_ID);
         uint256 amount = info.ownAmount + info.providerAmount;
         require(info.joinedRound == 2 && amount == amount1 + amount2 && info.ownAmount == amount1 + amount2, "appends");
 
         _withdraw(MEMBER1_ID, amount2);
-        info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER1_ID);
+        info = groupJoin.joinInfo(address(token), 2, ACTION_ID, MEMBER1_ID);
         amount = info.ownAmount + info.providerAmount;
         require(amount == amount1 && info.ownAmount == amount, "partial withdraw");
         require(
-            executor.joinedAmountByGroupId(address(token), 2, ACTION_ID, GROUP_ID) == amount,
+            groupJoin.joinedAmountByGroupId(address(token), 2, ACTION_ID, GROUP_ID) == amount,
             "group total tracks"
         );
-        require(joinToken.balanceOf(address(executor)) == amount, "balance conserved");
+        require(joinToken.balanceOf(address(groupJoin)) == amount, "balance conserved");
     }
 
     function testFuzzScoreDecodingAndAccumulation(uint8 scoreSeed) external {
@@ -173,14 +173,14 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
         _join(MEMBER2_ID, use, PROVIDER_ID);
 
         (ProviderQuotaInfo[] memory grants, uint256 total) =
-            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
+            groupJoin.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
         require(total == 1 && grants[0].memberId == MEMBER2_ID, "grant stays listed");
         require(grants[0].quotaAmount == grant && grants[0].usedAmount == use, "quota and used reflected");
 
         uint256 providerBefore = joinToken.balanceOf(PROVIDER);
         _quotaRemove(PROVIDER_ID, MEMBER2_ID);
         require(joinToken.balanceOf(PROVIDER) - providerBefore == grant, "whole grant refunded");
-        require(joinToken.balanceOf(address(executor)) == 0, "used part leaves with the grant");
+        require(joinToken.balanceOf(address(groupJoin)) == 0, "used part leaves with the grant");
     }
 
     function testFuzzSetPageBounds(uint8 offsetSeed, uint8 limitSeed) external {
@@ -200,9 +200,9 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
         }
 
         (uint256[] memory page, uint256 total) =
-            executor.joinedMemberIdsByGroupId(GROUP_ID, offset, limit, false);
+            groupJoin.currentMemberIdsByGroupId(GROUP_ID, offset, limit, false);
         require(total == 3 && page.length == expected, "page bounds");
-        (page, ) = executor.joinedMemberIdsByGroupId(GROUP_ID, offset, limit, true);
+        (page, ) = groupJoin.currentMemberIdsByGroupId(GROUP_ID, offset, limit, true);
         require(page.length == expected, "reverse page bounds");
     }
 
@@ -212,25 +212,33 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
         _fundJoinTokenFor(MEMBER1, amount);
         _join(MEMBER1_ID, amount, 0);
 
-        require(executor.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER1_ID) == amount, "current");
+        require(groupJoin.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER1_ID) == amount, "current");
         uint256 ahead = uint256(aheadSeed) % 10 + 3;
         bytes memory expected = abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, ahead, 2);
         vm.expectRevert(expected);
-        executor.joinedAmountByMemberId(address(token), ahead, ACTION_ID, MEMBER1_ID);
+        groupJoin.joinedAmountByMemberId(address(token), ahead, ACTION_ID, MEMBER1_ID);
         vm.expectRevert(expected);
-        executor.joinedAmountByActionId(address(token), ahead, ACTION_ID);
+        groupJoin.joinedAmountByActionId(address(token), ahead, ACTION_ID);
         vm.expectRevert(expected);
-        executor.joinInfo(address(token), ahead, ACTION_ID, MEMBER1_ID);
+        groupJoin.joinInfo(address(token), ahead, ACTION_ID, MEMBER1_ID);
         vm.expectRevert(expected);
-        executor.joinedAmountByGroupId(address(token), ahead, ACTION_ID, GROUP_ID);
+        groupJoin.joinedAmountByGroupId(address(token), ahead, ACTION_ID, GROUP_ID);
         vm.expectRevert(expected);
-        executor.groupIdsByRound(address(token), ahead, ACTION_ID, 0, 10, false);
+        groupJoin.groupIdsByActionId(address(token), ahead, ACTION_ID, 0, 10, false);
         vm.expectRevert(expected);
-        executor.memberIdsByGroupId(address(token), ahead, ACTION_ID, GROUP_ID, 0, 10, false);
+        groupJoin.memberIdsByGroupId(address(token), ahead, ACTION_ID, GROUP_ID, 0, 10, false);
         vm.expectRevert(expected);
-        executor.joinInfo(address(token), ahead, ACTION_ID, MEMBER1_ID);
+        groupJoin.memberPosition(address(token), ahead, ACTION_ID, MEMBER1_ID);
         vm.expectRevert(expected);
-        executor.verificationInfosByRound(address(token), ahead, ACTION_ID, MEMBER1_ID);
+        groupJoin.memberAmountsByGroupId(address(token), ahead, ACTION_ID, GROUP_ID, 0, 10, false);
+        vm.expectRevert(expected);
+        groupJoin.verificationInfosByRound(address(token), ahead, ACTION_ID, MEMBER1_ID);
+        vm.expectRevert(expected);
+        executor.originScore(address(token), ahead, ACTION_ID, MEMBER1_ID);
+        vm.expectRevert(expected);
+        executor.finalScore(address(token), ahead, ACTION_ID, MEMBER1_ID);
+        require(executor.verifiedMemberCount(address(token), ahead, ACTION_ID, GROUP_ID) == 0, "future count");
+        require(!executor.isRoundVerified(address(token), ahead, ACTION_ID), "future verification");
         uint256 aheadPhase = ahead + 1;
         bytes memory expectedPhase =
             abi.encodeWithSelector(IGroupManagerErrors.PhaseNotStarted.selector, aheadPhase, 3);

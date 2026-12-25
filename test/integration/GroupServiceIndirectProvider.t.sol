@@ -3,8 +3,6 @@ pragma solidity =0.8.37;
 
 import {ExecutorCoreIntegrationFixture} from "./ExecutorCoreIntegration.t.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
-import {GroupManager} from "../../src/GroupManager.sol";
-import {GroupMemberRelation} from "../../src/GroupMemberRelation.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {
@@ -38,10 +36,7 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
 
     function setUp() public {
         _setUpProtocol(1, 0);
-        groupManager = new GroupManager(address(mint));
-        group = new GroupActionExecutor(
-            address(mint), address(groupManager), address(new GroupMemberRelation(address(groupManager)))
-        );
+        group = _newGroupActionExecutor();
         service = new GroupServiceExecutor(address(group));
         round = phase.currentPhase();
         vm.startPrank(member1);
@@ -49,10 +44,13 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
         stake.stakeLiquidity(address(token), 100, 100, PROMISED_WAITING_PHASES, upstreamId, type(uint256).max);
         (actorId,) = memberNFT.mint("Actor");
         token.approve(address(group), type(uint256).max);
+        token.approve(address(groupJoin), type(uint256).max);
         token.approve(address(groupManager), type(uint256).max);
         vm.stopPrank();
         vm.prank(member2);
         token.approve(address(group), type(uint256).max);
+        vm.prank(member2);
+        token.approve(address(groupJoin), type(uint256).max);
 
         _createAndVote();
         _advancePhase();
@@ -192,18 +190,18 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
         groupManager.activateGroup(address(token), sourceActionId, GROUP_ID, "Group");
         _join(upstreamId, 5, 0);
         vm.prank(member1);
-        group.addProviderQuotas(address(token), GROUP_ID, upstreamId, _single(PROVIDER_ID), _single(2));
+        groupJoin.addProviderQuotas(address(token), GROUP_ID, upstreamId, _single(PROVIDER_ID), _single(2));
         _join(PROVIDER_ID, 2, upstreamId);
         _join(PROVIDER_ID, 3, 0);
         vm.prank(member2);
-        group.addProviderQuotas(address(token), GROUP_ID, PROVIDER_ID, _single(actorId), _single(3));
+        groupJoin.addProviderQuotas(address(token), GROUP_ID, PROVIDER_ID, _single(actorId), _single(3));
         _join(actorId, 3, PROVIDER_ID);
         _join(GROUP_ID, 2, 0);
     }
 
     function _join(uint256 memberId, uint256 amount, uint256 providerId) private {
         vm.prank(memberNFT.ownerOf(memberId));
-        group.join(address(token), sourceActionId, GROUP_ID, memberId, amount, providerId, new string[](0));
+        groupJoin.join(address(token), sourceActionId, GROUP_ID, memberId, amount, providerId, new string[](0));
     }
 
     function _verifySource() private {

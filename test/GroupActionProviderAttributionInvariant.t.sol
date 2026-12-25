@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
+import {GroupJoin} from "../src/GroupJoin.sol";
 import {GroupActionExecutor} from "../src/GroupActionExecutor.sol";
 import {MAX_PROVIDER_LAYERS} from "../src/ProviderIncentives.sol";
 import {GroupActionExecutorTestBase, GroupActionExecutorVm} from "./GroupActionExecutorTestBase.sol";
@@ -24,6 +25,7 @@ contract GroupActionProviderVerificationHandler {
     }
 
     GroupActionExecutor private immutable _executor;
+    GroupJoin private immutable _groupJoin;
     MockGroupActionPhase private immutable _phase;
     address private immutable _token;
     address private immutable _vote;
@@ -41,6 +43,7 @@ contract GroupActionProviderVerificationHandler {
         address vote
     ) {
         _executor = executor;
+        _groupJoin = GroupJoin(executor.GROUP_JOIN_ADDRESS());
         _phase = phase;
         _token = token;
         _vote = vote;
@@ -51,9 +54,9 @@ contract GroupActionProviderVerificationHandler {
         if (target == _nextOwn) return;
         vm.prank(PROVIDER);
         if (target < _nextOwn) {
-            _executor.withdraw(_token, ACTION_ID, PROVIDER_ID, _nextOwn - target);
+            _groupJoin.withdraw(_token, ACTION_ID, PROVIDER_ID, _nextOwn - target);
         } else {
-            _executor.join(_token, ACTION_ID, GROUP_ID, PROVIDER_ID, target - _nextOwn, 0, new string[](0));
+            _groupJoin.join(_token, ACTION_ID, GROUP_ID, PROVIDER_ID, target - _nextOwn, 0, new string[](0));
         }
         _nextOwn = target;
     }

@@ -91,11 +91,13 @@ Core 提供 `Callback` 和 `NoCallback` 两种提案执行模式。使用 `Callb
 
 角色增加并不自动意味着要增加独立合约。可以先在一个执行器中记录角色和分配，但需要注意权限、预算和结算顺序是否仍然清晰。如果同一数据被多个角色使用，应分别说明数据的记录者和分配者。
 
-如果新行动需要链群这一组织边界，可以复用 [GroupManager](specs/03-group-manager.md) 管理链群在社区和行动中的激活状态与质押。如果还需要链群成员关系，即记录成员在该链群中的固定上游，并供多个行动沿用，可以复用 [GroupMemberRelation](specs/04-group-member-relation.md)。两者可以分别采用，也可以组合使用。
+新行动可以按需要复用三项链群能力。Core 提案直接绑定具体行动的执行器。
 
-采用链群管理能力后，执行器须实现 [`IGroupManagerExecutor`](../src/interfaces/IGroupManagerExecutor.sol)，供管理合约确认行动已创建、查询质押要求及调用激活、停用回调。只有 GroupManager 登记为该链群在指定社区、指定行动中的当前激活执行器，才能为该链群建立成员关系。同一身份在自己的链群中是根，没有上游。它在其他链群中可以作为普通成员建立成员关系。
+- [GroupManager](specs/03-group-manager.md) 管理激活状态与质押，按协议阶段记录历史。执行器实现 [IGroupManagerExecutor](../src/interfaces/IGroupManagerExecutor.sol)，提供创建状态、质押要求及激活和停用回调。
+- [GroupJoin](specs/07-group-join.md) 从管理器读取链群激活状态，统一处理加入、退出、参与代币托管、资助额度和参与历史。采用这套规则的执行器可以共用同一份部署。
+- [GroupMemberRelation](specs/04-group-member-relation.md) 由 GroupJoin 创建并独占写入，保存固定上游。链群主是本群的根，在其他链群可作为普通成员建立关系。
 
-`GroupManager` 的生命周期与历史查询使用协议阶段 `currentPhase()`。新执行器如果使用自己的业务轮次，读取链群历史时应先换算为协议阶段。具体边界见[链群管理规格](specs/03-group-manager.md)。
+接入 GroupJoin 时，执行器实现 [IGroupJoinExecutor](../src/interfaces/IGroupJoinExecutor.sol)，指定参与合约，并在提案创建回调中登记参与代币、验证资料模板和[所需回调](../src/GroupJoinCallbacks.sol)。执行器只实现选中的回调，并核对调用方是指定的 GroupJoin。[回调时点与回滚规则](specs/07-group-join.md#执行器回调)适用于所有接入行动。例如，链群行动在加入和撤回回调中读取最新余额，检查参与限额。资料由成员随首次加入提交，之后通过 GroupJoin 单独更新。
 
 ## 第六层：拆分角色并交给治理者决定
 

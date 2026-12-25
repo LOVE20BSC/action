@@ -57,6 +57,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         vm.startPrank(member1);
         sourceToken.approve(address(stake), type(uint256).max);
         sourceToken.approve(address(group), type(uint256).max);
+        sourceToken.approve(address(groupJoin), type(uint256).max);
         token.approve(address(groupManager), type(uint256).max);
         sourceToken.approve(address(groupManager), type(uint256).max);
         token.approve(address(stake), type(uint256).max);
@@ -78,7 +79,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         uint256 round = phase.currentPhase();
         uint256[] memory serviceActionIds = _createServiceActions(1, new uint256[](0));
         _finishServiceRound(sourceActionIds, new uint256[](0), false);
-        (, uint256 participationCount) = group.joinedActionIdsByGroupId(address(sourceToken), MEMBER_ID, round, 0, 0, false);
+        (, uint256 participationCount) = groupJoin.actionIdsByGroupId(address(sourceToken), round, MEMBER_ID, 0, 0, false);
         require(participationCount == 2 * SUBMIT_ROUND_LIMIT + 1, "historical positions carry forward");
         vm.resumeGasMetering();
 
@@ -339,6 +340,8 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         sourceToken.transfer(member2, otherActions.length);
         vm.prank(member2);
         sourceToken.approve(address(group), type(uint256).max);
+        vm.prank(member2);
+        sourceToken.approve(address(groupJoin), type(uint256).max);
         _advancePhase();
         _joinActions(ownActions, MEMBER_ID, member1);
         _joinActions(otherActions, PROVIDER_ID, member2);
@@ -429,7 +432,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         vm.startPrank(groupOwner);
         for (uint256 i; i < actionIds.length; ++i) {
             groupManager.activateGroup(address(sourceToken), actionIds[i], groupId, config);
-            group.join(address(sourceToken), actionIds[i], groupId, groupId, 1, 0, new string[](0));
+            groupJoin.join(address(sourceToken), actionIds[i], groupId, groupId, 1, 0, new string[](0));
         }
         vm.stopPrank();
     }
@@ -487,6 +490,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         vm.startPrank(member2);
         (uint256 actorId,) = memberNFT.mint("ProviderActor");
         sourceToken.approve(address(group), type(uint256).max);
+        sourceToken.approve(address(groupJoin), type(uint256).max);
         vm.stopPrank();
         vm.startPrank(member1);
         for (uint256 layer = 1; layer < MAX_PROVIDER_LAYERS; ++layer) {
@@ -500,8 +504,8 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         uint256[] memory amounts = new uint256[](1);
         amounts[0] = 1;
         vm.startPrank(member2);
-        group.addProviderQuotas(address(sourceToken), MEMBER_ID, PROVIDER_ID, actorIds, amounts);
-        group.join(address(sourceToken), sourceActionIds[0], MEMBER_ID, actorId, 1, PROVIDER_ID, new string[](0));
+        groupJoin.addProviderQuotas(address(sourceToken), MEMBER_ID, PROVIDER_ID, actorIds, amounts);
+        groupJoin.join(address(sourceToken), sourceActionIds[0], MEMBER_ID, actorId, 1, PROVIDER_ID, new string[](0));
         vm.stopPrank();
 
         // The first action establishes the whole path. Later actions reuse it with self-funded participation.
@@ -509,26 +513,26 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
             uint256 sourceActionId = sourceActionIds[i];
             for (uint256 layer = MAX_PROVIDER_LAYERS; layer != 0; --layer) {
                 vm.prank(layer == 1 ? member2 : member1);
-                group.join(address(sourceToken), sourceActionId, MEMBER_ID, providers[layer - 1], 1, 0, new string[](0));
+                groupJoin.join(address(sourceToken), sourceActionId, MEMBER_ID, providers[layer - 1], 1, 0, new string[](0));
             }
             vm.prank(member2);
-            group.join(address(sourceToken), sourceActionId, MEMBER_ID, actorId, 1, 0, new string[](0));
+            groupJoin.join(address(sourceToken), sourceActionId, MEMBER_ID, actorId, 1, 0, new string[](0));
         }
     }
 
     function _joinFirstProviderChain(uint256 sourceActionId, uint256[MAX_PROVIDER_LAYERS] memory providers) private {
         vm.prank(member1);
-        group.join(address(sourceToken), sourceActionId, MEMBER_ID, providers[MAX_PROVIDER_LAYERS - 1], 1, 0, new string[](0));
+        groupJoin.join(address(sourceToken), sourceActionId, MEMBER_ID, providers[MAX_PROVIDER_LAYERS - 1], 1, 0, new string[](0));
         uint256[] memory memberIds = new uint256[](1);
         uint256[] memory amounts = new uint256[](1);
         amounts[0] = 1;
         for (uint256 layer = MAX_PROVIDER_LAYERS - 1; layer != 0; --layer) {
             memberIds[0] = providers[layer - 1];
             vm.prank(member1);
-            group.addProviderQuotas(address(sourceToken), MEMBER_ID, providers[layer], memberIds, amounts);
+            groupJoin.addProviderQuotas(address(sourceToken), MEMBER_ID, providers[layer], memberIds, amounts);
             vm.startPrank(layer == 1 ? member2 : member1);
-            group.join(address(sourceToken), sourceActionId, MEMBER_ID, memberIds[0], 1, providers[layer], new string[](0));
-            group.join(address(sourceToken), sourceActionId, MEMBER_ID, memberIds[0], 1, 0, new string[](0));
+            groupJoin.join(address(sourceToken), sourceActionId, MEMBER_ID, memberIds[0], 1, providers[layer], new string[](0));
+            groupJoin.join(address(sourceToken), sourceActionId, MEMBER_ID, memberIds[0], 1, 0, new string[](0));
             vm.stopPrank();
         }
     }

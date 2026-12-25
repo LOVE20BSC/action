@@ -21,8 +21,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
     uint256 private constant ORIGIN_SCORE = 100;
     uint256 private constant VERIFY_BUDGET = 8_000_000;
     uint256 private constant DISTINCT_BATCH_SIZE = 6;
-    // Stride 16 makes every Provider id share the same cache slot, so the fixture can
-    // represent colliding memberIds instead of only consecutive (collision-free) ones.
+    // Include sparse provider ids whose low four bits are identical.
     uint256 private providerStride = 1;
 
     event log_named_uint(
@@ -186,14 +185,14 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
 
     function _joinBenchmarkOwn(uint256 actionId, uint256 memberId, uint256 amount) private {
         vm.prank(GROUP_OWNER);
-        executor.join(address(token), actionId, GROUP_ID, memberId, amount, 0, new string[](0));
+        groupJoin.join(address(token), actionId, GROUP_ID, memberId, amount, 0, new string[](0));
     }
 
     function _grantAndSpend(uint256 providerId, uint256 memberId) private {
         vm.prank(GROUP_OWNER);
-        executor.addProviderQuotas(address(joinToken), GROUP_ID, providerId, _ids(memberId), _ids(PROVIDER_OWN));
+        groupJoin.addProviderQuotas(address(joinToken), GROUP_ID, providerId, _ids(memberId), _ids(PROVIDER_OWN));
         vm.prank(GROUP_OWNER);
-        executor.join(address(token), ACTION_ID, GROUP_ID, memberId, PROVIDER_OWN, providerId, new string[](0));
+        groupJoin.join(address(token), ACTION_ID, GROUP_ID, memberId, PROVIDER_OWN, providerId, new string[](0));
     }
 
     function _providerId(uint256 chain, uint256 layer) private view returns (uint256) {
@@ -202,6 +201,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
 
     function _coolExecutor() private {
         Vm(address(vm)).cool(address(executor));
+        Vm(address(vm)).cool(address(groupJoin));
     }
 
     function _scores(uint256 count, uint256 score) private pure returns (uint256[] memory originScores) {

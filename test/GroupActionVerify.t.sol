@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
+import {GroupJoinStorage} from "../src/GroupJoinStorage.sol";
+import {GroupJoin} from "../src/GroupJoin.sol";
+import {GroupJoinContext} from "../src/interfaces/IGroupJoinExecutor.sol";
+import {GroupManager} from "../src/GroupManager.sol";
+import {MockMint} from "./mocks/MockMint.sol";
 import {GroupActionStorage} from "../src/GroupActionStorage.sol";
 import {GroupActionVerify} from "../src/GroupActionVerify.sol";
 import {IGroupActionVerifyErrors, IGroupActionVerifyEvents} from "../src/interfaces/IGroupActionVerify.sol";
@@ -13,6 +18,40 @@ interface GroupActionVerifyVm {
     function expectRevert(bytes calldata revertData) external;
     function expectEmit(bool checkTopic1, bool checkTopic2, bool checkTopic3, bool checkData) external;
     function expectEmit(bool checkTopic1, bool checkTopic2, bool checkTopic3, bool checkData, address emitter) external;
+}
+
+contract VerificationRoster is GroupJoin {
+    using RoundHistoryUint256 for RoundHistoryUint256.History;
+    using RoundHistoryUint256Set for RoundHistoryUint256Set.Storage;
+
+    constructor(address manager) GroupJoin(manager) {}
+
+    function seed(address token, uint256 actionId, uint256 groupId, uint256 memberId, uint256 amount) external {
+        GroupJoinStorage.registerMembership(_membership, token, 1, actionId, groupId, memberId);
+        GroupJoinContext memory context;
+        context.tokenAddress = token;
+        context.round = 1;
+        context.actionId = actionId;
+        context.groupId = groupId;
+        context.memberId = memberId;
+        _increaseAmount(context, amount, 0);
+    }
+
+    function setGroup(address token, uint256 actionId, uint256 memberId, uint256 groupId) external {
+        _membership.groupIdHistoryByMemberId[token][actionId][memberId].record(1, groupId);
+    }
+
+    function removeMember(address token, uint256 actionId, uint256 groupId, uint256 round, uint256 memberId) external {
+        _membership.memberIdsByGroupId[token][actionId][groupId].remove(round, memberId);
+    }
+
+    function addMember(address token, uint256 actionId, uint256 groupId, uint256 memberId) external {
+        _membership.memberIdsByGroupId[token][actionId][groupId].add(1, memberId);
+    }
+
+    function corruptSlot(address token, uint256 actionId, uint256 groupId) external {
+        _membership.memberIdsByGroupId[token][actionId][groupId].slotHistory[0].record(1, 99);
+    }
 }
 
 /// @dev Library-level suite: seeds the shared Layout directly and drives
@@ -36,6 +75,7 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
     uint256 internal constant MEMBER_AMOUNT_C = 30e18;
     uint256 internal constant ACTION_REWARD = 120e18;
 
+    VerificationRoster internal roster;
     GroupActionStorage.Layout internal _layout;
     GroupActionStorage.Protocol internal _protocol;
     MockGroupActionPhase internal phase;
@@ -48,6 +88,12 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
         phase.setPhaseInfo(4, 4000, 1000);
         memberNFT = new MockGroupActionMemberNFT();
 
+        MockMint mint = new MockMint();
+        mint.setPhaseAddress(address(phase));
+        mint.setMemberNFTAddress(address(memberNFT));
+        GroupManager manager = new GroupManager(address(mint));
+        roster = new VerificationRoster(address(manager));
+        _layout.GROUP_JOIN = roster;
         _protocol.mintAddress = address(this);
         _protocol.memberNFTAddress = address(memberNFT);
         _protocol.phaseAddress = address(phase);
@@ -57,8 +103,6 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
         _seedMember(2, GROUP_A, MEMBER_AMOUNT_B);
         _seedMember(3, GROUP_A, MEMBER_AMOUNT_C);
         _seedMember(4, GROUP_B, 40e18);
-        _layout.groupIdsByRound[TOKEN][ACTION_ID].add(ROUND, GROUP_A);
-        _layout.groupIdsByRound[TOKEN][ACTION_ID].add(ROUND, GROUP_B);
     }
 
     function proposalRewardSettlement(address, uint256, uint256)
@@ -137,7 +181,6 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
             _seedMember(100 + i, groupId, 1e18);
             scores[i] = 100;
         }
-        _layout.groupIdsByRound[TOKEN][ACTION_ID].add(ROUND, groupId);
 
         _submit(groupId, 0, scores);
 
@@ -161,12 +204,39 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
         require(GroupActionVerify.isRoundVerified(_layout, TOKEN, ROUND, ACTION_ID), "round complete");
     }
 
-    function test_FullScoreWritesNoDeductionSlot() external {
+    function test_PackedDeductionsFollowFrozenPositionsAcrossBatchesAndGroups() external {
+        _bindVerifier();
+        uint256 groupId = 7;
+        for (uint256 i; i < 34; ++i) {
+            _seedMember(100 + i, groupId, 1e18);
+        }
+        uint256[] memory first = new uint256[](31);
+        for (uint256 i; i < first.length; ++i) first[i] = 100 - i;
+        _submit(groupId, 0, first);
+        (uint256 score, bool verified) = GroupActionVerify.originScore(_layout, TOKEN, ROUND, ACTION_ID, 131);
+        require(!verified && score == 0, "next position is unverified");
+
+        _submit(groupId, 31, _scores(0, 37, 100));
+        _submit(GROUP_B, 0, _scores(42));
+        for (uint256 i; i < 34; ++i) {
+            (score, verified) = GroupActionVerify.originScore(_layout, TOKEN, ROUND, ACTION_ID, 100 + i);
+            uint256 expected = 100 - i;
+            if (i == 31) expected = 0;
+            if (i == 32) expected = 37;
+            if (i == 33) expected = 100;
+            require(verified && score == expected, "packed score at frozen position");
+        }
+        (score, verified) = GroupActionVerify.originScore(_layout, TOKEN, ROUND, ACTION_ID, 4);
+        require(verified && score == 42, "other group has its own first position");
+    }
+
+    function test_FullScoreHasZeroDeduction() external {
         _bindVerifier();
         _submit(GROUP_A, 0, _scores(100, 60));
 
-        require(_layout.originScoreDeductionByMemberId[TOKEN][ACTION_ID][ROUND][1] == 0, "full score writes no slot");
-        require(_layout.originScoreDeductionByMemberId[TOKEN][ACTION_ID][ROUND][2] == 40, "deduction stored");
+        GroupActionStorage.GroupVerification storage verification = _layout.verificationByGroupId[TOKEN][ACTION_ID][ROUND][GROUP_A];
+        require(verification.deductionsBySlot[0][0] == 0, "full score has zero deduction");
+        require(verification.deductionsBySlot[0][1] == 40, "deduction stored");
         (uint256 score1, bool verified1) = GroupActionVerify.originScore(_layout, TOKEN, ROUND, ACTION_ID, 1);
         (uint256 score2, bool verified2) = GroupActionVerify.originScore(_layout, TOKEN, ROUND, ACTION_ID, 2);
         require(score1 == 100 && verified1, "full score decodes");
@@ -191,7 +261,7 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
     function test_MemberOutsideMemberSetReturnsZero() external {
         _bindVerifier();
         _submit(GROUP_A, 0, _scores(100));
-        _layout.groupIdHistoryByMemberId[TOKEN][ACTION_ID][9].record(ROUND, GROUP_A);
+        roster.setGroup(TOKEN, ACTION_ID, 9, GROUP_A);
 
         (uint256 score, bool verified) = GroupActionVerify.originScore(_layout, TOKEN, ROUND, ACTION_ID, 9);
         require(score == 0 && !verified, "absent from member set is unverified");
@@ -210,7 +280,7 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
         _submit(GROUP_B, 0, _scores(50));
 
         // Round 2: member 2 leaves, swap-and-pop displaces member 3 within the round-2 order.
-        _layout.memberIdsByGroupId[TOKEN][ACTION_ID][GROUP_A].remove(ROUND + 1, 2);
+        roster.removeMember(TOKEN, ACTION_ID, GROUP_A, ROUND + 1, 2);
 
         (uint256 score1, bool verified1) = GroupActionVerify.originScore(_layout, TOKEN, ROUND, ACTION_ID, 1);
         (uint256 score2, bool verified2) = GroupActionVerify.originScore(_layout, TOKEN, ROUND, ACTION_ID, 2);
@@ -236,7 +306,7 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
         require(GroupActionVerify.isRoundVerified(_layout, TOKEN, ROUND, ACTION_ID), "verified");
         require(
             _layout.verifiedGroupCountByRound[TOKEN][ACTION_ID][ROUND]
-                == _layout.groupIdsByRound[TOKEN][ACTION_ID].countByRound(ROUND),
+                == 2,
             "counter reaches the group count"
         );
     }
@@ -289,10 +359,10 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
     function test_SameRoundChurnKeepsFinalOrderVerifiable() external {
         _bindVerifier();
         // Member 2 leaves and re-joins within the round: the round keeps the final arrangement [1, 3, 2].
-        _layout.memberIdsByGroupId[TOKEN][ACTION_ID][GROUP_A].remove(ROUND, 2);
-        _layout.groupIdHistoryByMemberId[TOKEN][ACTION_ID][2].record(ROUND, 0);
-        _layout.memberIdsByGroupId[TOKEN][ACTION_ID][GROUP_A].add(ROUND, 2);
-        _layout.groupIdHistoryByMemberId[TOKEN][ACTION_ID][2].record(ROUND, GROUP_A);
+        roster.removeMember(TOKEN, ACTION_ID, GROUP_A, ROUND, 2);
+        roster.setGroup(TOKEN, ACTION_ID, 2, 0);
+        roster.addMember(TOKEN, ACTION_ID, GROUP_A, 2);
+        roster.setGroup(TOKEN, ACTION_ID, 2, GROUP_A);
 
         _submit(GROUP_A, 0, _scores(100, 90, 80));
 
@@ -307,7 +377,7 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
                 == MEMBER_AMOUNT_A * 100 + MEMBER_AMOUNT_C * 90 + MEMBER_AMOUNT_B * 80,
             "totals follow the final arrangement"
         );
-        require(_layout.originScoreDeductionByMemberId[TOKEN][ACTION_ID][ROUND][3] == 10, "deduction follows member 3");
+        require(_layout.verificationByGroupId[TOKEN][ACTION_ID][ROUND][GROUP_A].deductionsBySlot[0][1] == 10, "deduction follows member 3");
     }
 
     function test_PartialBatchRemainderStaysUnverified() external {
@@ -334,7 +404,7 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
         _submit(GROUP_A, 0, _scores(100, 60));
 
         // Corrupt the slot lookup only: the member index still points at slot 0.
-        _layout.memberIdsByGroupId[TOKEN][ACTION_ID][GROUP_A].slotHistory[0].record(ROUND, 99);
+        roster.corruptSlot(TOKEN, ACTION_ID, GROUP_A);
 
         (uint256 score1, bool verified1) = GroupActionVerify.originScore(_layout, TOKEN, ROUND, ACTION_ID, 1);
         require(score1 == 0 && !verified1, "slot mismatch rejected");
@@ -356,8 +426,8 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
         (uint256 score2, bool verified2) = GroupActionVerify.originScore(_layout, TOKEN, ROUND + 1, ACTION_ID, 1);
         require(score1 == 60 && verified1, "round 1 deduction intact");
         require(score2 == 100 && verified2, "round 2 full score decodes from empty slot");
-        require(_layout.originScoreDeductionByMemberId[TOKEN][ACTION_ID][ROUND][1] == 40, "round 1 slot");
-        require(_layout.originScoreDeductionByMemberId[TOKEN][ACTION_ID][ROUND + 1][1] == 0, "round 2 no slot");
+        require(_layout.verificationByGroupId[TOKEN][ACTION_ID][ROUND][GROUP_A].deductionsBySlot[0][0] == 40, "round 1 slot");
+        require(_layout.verificationByGroupId[TOKEN][ACTION_ID][ROUND + 1][GROUP_A].deductionsBySlot[0][0] == 0, "round 2 no slot");
         require(
             GroupActionVerify.totalActionFinalScore(_layout, TOKEN, ROUND + 1, ACTION_ID) == MEMBER_AMOUNT_A * 100,
             "round 2 totals"
@@ -373,9 +443,7 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
     }
 
     function _seedMember(uint256 memberId, uint256 groupId, uint256 amount) internal {
-        _layout.memberIdsByGroupId[TOKEN][ACTION_ID][groupId].add(ROUND, memberId);
-        _layout.groupIdHistoryByMemberId[TOKEN][ACTION_ID][memberId].record(ROUND, groupId);
-        _layout.ownAmountHistoryByMemberId[TOKEN][ACTION_ID][memberId].record(ROUND, amount);
+        roster.seed(TOKEN, ACTION_ID, groupId, memberId, amount);
     }
 
     function _bindVerifier() internal {

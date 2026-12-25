@@ -8,6 +8,24 @@ import {Vm} from "@forge-std/Vm.sol";
 contract GroupActionProviderDiscountTest is GroupActionExecutorTestBase {
     uint256 private constant SCORED_ACTION_ID = ACTION_ID + 1;
 
+    function testAlternatingProvidersUseTheirOwnCapWithinOneBatch() external {
+        _openDiscountAction(1);
+        _selfFund(GROUP_ID, PROVIDER_ID, 2e18);
+        _selfFund(GROUP_ID, VERIFIER_ID, 3e18);
+        uint256[] memory scores = new uint256[](6);
+        for (uint256 i; i < 4; ++i) {
+            memberNFT.setOwner(100 + i, MEMBER1);
+            _sponsor(i % 2 == 0 ? PROVIDER_ID : VERIFIER_ID, 100 + i, 5e18);
+            scores[i + 2] = i + 1;
+        }
+        _openVerification(CREATION_PHASE, 50);
+        _verify(GROUP_ID, 0, scores);
+        _assertLayer(CREATION_PHASE, PROVIDER_ID, 0, 8e18, 8);
+        _assertLayer(CREATION_PHASE, VERIFIER_ID, 0, 18e18, 18);
+        _assertLayer(CREATION_PHASE, GROUP_ID, 0, 24e18, 24);
+        _assertConserved(CREATION_PHASE, GROUP_ID, 50e18);
+    }
+
     function testLayerCapsAreIndependentAndOnlyTheSourceGroupGetsTheRemainder() external {
         _openDiscountAction(2);
         _activateOtherGroup();
@@ -149,11 +167,11 @@ contract GroupActionProviderDiscountTest is GroupActionExecutorTestBase {
         require(forgeVm.revertToState(snapshot));
 
         _verify(GROUP_ID, 0, _pair(0, 4));
-        (uint256 firstProvider,) = executor.providerAttribution(GROUP_ID, VERIFIER_ID);
+        (uint256 firstProvider,) = groupMemberRelation.parentId(GROUP_ID, VERIFIER_ID);
         require(firstProvider == 0);
         _sponsor(PROVIDER_ID, VERIFIER_ID, 1e18);
         uint256 relationPhase;
-        (firstProvider, relationPhase) = executor.providerAttribution(GROUP_ID, VERIFIER_ID);
+        (firstProvider, relationPhase) = groupMemberRelation.parentId(GROUP_ID, VERIFIER_ID);
         require(
             firstProvider == PROVIDER_ID && relationPhase == phase.currentPhase(), "new edge between submissions"
         );
@@ -230,12 +248,12 @@ contract GroupActionProviderDiscountTest is GroupActionExecutorTestBase {
         address funder = memberNFT.ownerOf(providerId);
         _fundJoinTokenFor(funder, amount);
         vm.prank(funder);
-        executor.addProviderQuotas(address(joinToken), GROUP_ID, providerId, _ids(memberId), _ids(amount));
+        groupJoin.addProviderQuotas(address(joinToken), GROUP_ID, providerId, _ids(memberId), _ids(amount));
     }
 
     function _spend(uint256 providerId, uint256 memberId, uint256 amount) private {
         vm.prank(memberNFT.ownerOf(memberId));
-        executor.join(address(token), SCORED_ACTION_ID, GROUP_ID, memberId, amount, providerId, new string[](0));
+        groupJoin.join(address(token), SCORED_ACTION_ID, GROUP_ID, memberId, amount, providerId, new string[](0));
     }
 
     function _sponsor(uint256 providerId, uint256 memberId, uint256 amount) private {

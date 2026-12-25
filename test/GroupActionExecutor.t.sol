@@ -3,7 +3,7 @@ pragma solidity =0.8.37;
 
 import {GroupActionExecutor} from "../src/GroupActionExecutor.sol";
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
-import {IGroupActionJoinErrors, JoinInfo, ProviderQuotaInfo} from "../src/interfaces/IGroupActionJoin.sol";
+import {IGroupJoinErrors, JoinInfo, ProviderQuotaInfo} from "../src/interfaces/IGroupJoin.sol";
 import {IGroupActionExecutorErrors} from "../src/interfaces/IGroupActionExecutor.sol";
 import {IMemberRewardExecutor, MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
@@ -65,7 +65,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         uint256 totalFinal = memberFinal1 + memberFinal2;
         require(executor.totalActionFinalScore(address(token), 2, ACTION_ID) == totalFinal, "total final score");
         require(
-            executor.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER2_ID) == PROVIDER_QUOTA,
+            groupJoin.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER2_ID) == PROVIDER_QUOTA,
             "provider quota counted as join amount"
         );
 
@@ -98,7 +98,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         require(token.balanceOf(MEMBER2) - balanceBefore == expected2, "member 2 paid");
 
         require(mint.mintRewardCalls() == 1, "single reward pull");
-        require(executor.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER2_ID) == PROVIDER_QUOTA, "second member joined");
+        require(groupJoin.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER2_ID) == PROVIDER_QUOTA, "second member joined");
         (pending, minted, status) = rewards.memberReward(address(token), 2, ACTION_ID, MEMBER1_ID);
         require(pending == 0 && minted == expected1 && status == MemberRewardStatus.Settled, "settlement recorded");
     }
@@ -296,15 +296,15 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
     function testJoinedAmountQueryGuards() external {
         _prepareRound();
 
-        require(executor.joinedAmountByActionId(address(token), 2, ACTION_ID) == 100e18 + PROVIDER_QUOTA, "round total");
+        require(groupJoin.joinedAmountByActionId(address(token), 2, ACTION_ID) == 100e18 + PROVIDER_QUOTA, "round total");
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, 3, 2));
-        executor.joinedAmountByActionId(address(token), 3, ACTION_ID);
+        groupJoin.joinedAmountByActionId(address(token), 3, ACTION_ID);
         require(
-            executor.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER1_ID) == 100e18,
+            groupJoin.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER1_ID) == 100e18,
             "member round amount"
         );
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.RoundNotStarted.selector, 3, 2));
-        executor.joinedAmountByMemberId(address(token), 3, ACTION_ID, MEMBER1_ID);
+        groupJoin.joinedAmountByMemberId(address(token), 3, ACTION_ID, MEMBER1_ID);
         require(executor.joinTokenAddress(address(token), ACTION_ID) == address(joinToken), "join token");
         require(executor.currentJoinRound() == 2, "join round getter");
         require(executor.currentVoteRound() == 3, "vote round getter");
@@ -319,18 +319,18 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         _grantQuota(PROVIDER_ID, MEMBER1_ID, 50e18);
 
         vm.prank(MEMBER2);
-        executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 120e18, PROVIDER_ID, new string[](0));
+        groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 120e18, PROVIDER_ID, new string[](0));
         _join(MEMBER1_ID, 50e18, PROVIDER_ID);
 
-        JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
+        JoinInfo memory info = groupJoin.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
         require(info.providerId == PROVIDER_ID && info.providerAmount == 120e18, "single provider source");
 
         (ProviderQuotaInfo[] memory grants, uint256 totalCount) =
-            executor.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
+            groupJoin.providerQuotasByProviderId(PROVIDER_ID, address(joinToken), GROUP_ID, 0, 10, false);
         require(totalCount == 2, "fully used grant stays listed");
         require(grants[0].memberId == MEMBER2_ID && grants[0].quotaAmount == 200e18 && grants[0].usedAmount == 120e18, "partially used row");
         require(grants[1].memberId == MEMBER1_ID && grants[1].quotaAmount == 50e18 && grants[1].usedAmount == 50e18, "fully used row");
-        require(info.ownAmount + info.providerAmount == executor.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER2_ID), "join info totals");
+        require(info.ownAmount + info.providerAmount == groupJoin.joinedAmountByMemberId(address(token), 2, ACTION_ID, MEMBER2_ID), "join info totals");
     }
 
     function testOneProviderSourcePerAction() external {
@@ -344,20 +344,20 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         _fundJoinTokenFor(secondProvider, 2e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 2e18);
         vm.prank(secondProvider);
-        executor.addProviderQuotas(address(joinToken), GROUP_ID, secondProviderId, _ids(MEMBER2_ID), _ids(2e18));
+        groupJoin.addProviderQuotas(address(joinToken), GROUP_ID, secondProviderId, _ids(MEMBER2_ID), _ids(2e18));
 
         _join(MEMBER2_ID, 1e18, PROVIDER_ID);
         vm.prank(MEMBER2);
         vm.expectRevert(
             abi.encodeWithSelector(
-                IGroupActionJoinErrors.ProviderSourceConflict.selector, MEMBER2_ID, PROVIDER_ID, secondProviderId
+                IGroupJoinErrors.ProviderSourceConflict.selector, MEMBER2_ID, PROVIDER_ID, secondProviderId
             )
         );
-        executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 1e18, secondProviderId, new string[](0));
+        groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER2_ID, 1e18, secondProviderId, new string[](0));
 
         _exit(MEMBER2_ID);
         _join(MEMBER2_ID, 1e18, secondProviderId);
-        JoinInfo memory info = executor.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
+        JoinInfo memory info = groupJoin.joinInfo(address(token), 2, ACTION_ID, MEMBER2_ID);
         require(info.providerId == secondProviderId && info.providerAmount == 1e18, "provider can replace after exit");
     }
 
@@ -369,7 +369,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
 
         GroupActionExecutor fresh;
         {
-            fresh = new GroupActionExecutor(address(mint), address(groupManager), address(groupMemberRelation));
+            fresh = new GroupActionExecutor(address(mint), address(groupJoin));
         }
 
         phase.setCurrentPhase(0);
@@ -477,7 +477,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         _fundJoinTokenFor(MEMBER1, 100e18);
         _join(MEMBER1_ID, 100e18, 0);
         require(
-            executor.joinedAmountByMemberId(address(token), 5, ACTION_ID, MEMBER1_ID) == 100e18,
+            groupJoin.joinedAmountByMemberId(address(token), 5, ACTION_ID, MEMBER1_ID) == 100e18,
             "round 5 participation"
         );
 

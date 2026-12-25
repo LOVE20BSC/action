@@ -10,7 +10,7 @@ library ParticipationIndexes {
 
     struct Storage {
         // tokenAddress => memberId => actions with a positive balance
-        mapping(address => mapping(uint256 => Uint256Set.Storage)) joinedActionIdsByMemberId;
+        mapping(address => mapping(uint256 => Uint256Set.Storage)) currentActionIdsByMemberId;
         // tokenAddress => actionId => members with a positive balance, by join round
         mapping(address => mapping(uint256 => RoundHistoryUint256Set.Storage)) memberIdsByActionId;
     }
@@ -22,7 +22,7 @@ library ParticipationIndexes {
         uint256 actionId,
         uint256 memberId
     ) internal {
-        self.joinedActionIdsByMemberId[tokenAddress][memberId].add(actionId);
+        self.currentActionIdsByMemberId[tokenAddress][memberId].add(actionId);
         self.memberIdsByActionId[tokenAddress][actionId].add(round, memberId);
     }
 
@@ -33,11 +33,11 @@ library ParticipationIndexes {
         uint256 actionId,
         uint256 memberId
     ) internal {
-        self.joinedActionIdsByMemberId[tokenAddress][memberId].remove(actionId);
+        self.currentActionIdsByMemberId[tokenAddress][memberId].remove(actionId);
         self.memberIdsByActionId[tokenAddress][actionId].remove(round, memberId);
     }
 
-    function joinedActionIdsByMemberId(
+    function currentActionIdsByMemberId(
         Storage storage self,
         address tokenAddress,
         uint256 memberId,
@@ -45,7 +45,7 @@ library ParticipationIndexes {
         uint256 limit,
         bool reverse
     ) internal view returns (uint256[] memory actionIds, uint256 totalCount) {
-        return self.joinedActionIdsByMemberId[tokenAddress][memberId].values(offset, limit, reverse);
+        return self.currentActionIdsByMemberId[tokenAddress][memberId].values(offset, limit, reverse);
     }
 
     function memberIdsByActionId(

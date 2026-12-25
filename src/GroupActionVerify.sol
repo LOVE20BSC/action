@@ -39,7 +39,6 @@ library GroupActionVerify {
 
     uint256 private constant VERIFIER_VOTE_DATA_BYTES = 32;
     uint256 private constant MAX_VERIFIER_DUTIES = 3;
-    uint256 private constant PROVIDER_OWN_CACHE_SIZE = 16;
 
     struct RecentDuties {
         uint256[MAX_VERIFIER_DUTIES] pendingRounds;
@@ -64,7 +63,15 @@ library GroupActionVerify {
     struct BatchScoring {
         uint256 round;
         uint256 traceDepth;
-        ProviderOwn[PROVIDER_OWN_CACHE_SIZE] providerOwnCache;
+        // Cache two providers per layer for consecutive or alternating paths in this group batch.
+        ProviderOwn[MAX_PROVIDER_LAYERS] providerOwnCache;
+        ProviderOwn[MAX_PROVIDER_LAYERS] previousProviderOwn;
+    }
+
+    struct RosterPage {
+        uint256[] memberIds;
+        uint256[] amounts;
+        uint256 totalCount;
     }
 
     struct ScoredMember {
@@ -116,7 +123,7 @@ library GroupActionVerify {
         uint256 actionId,
         uint256 memberId
     ) external view returns (uint256 score, bool verified) {
-        return self.originScoreAt(tokenAddress, round, actionId, memberId);
+        return self.originScore(tokenAddress, round, actionId, memberId);
     }
 
     function finalScore(
@@ -126,7 +133,7 @@ library GroupActionVerify {
         uint256 actionId,
         uint256 memberId
     ) external view returns (uint256 score, bool verified) {
-        return self.finalScoreAt(tokenAddress, round, actionId, memberId);
+        return self.finalScore(tokenAddress, round, actionId, memberId);
     }
 
     function totalActionFinalScore(
@@ -145,7 +152,7 @@ library GroupActionVerify {
         uint256 actionId,
         uint256 groupId
     ) external view returns (uint256) {
-        return self.verifiedMemberCountByGroupId[tokenAddress][actionId][round][groupId];
+        return self.verificationByGroupId[tokenAddress][actionId][round][groupId].verifiedMemberCount;
     }
 
     function isRoundVerified(
@@ -429,24 +436,6 @@ library GroupActionVerify {
         }
     }
 
-    function verificationSchema(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 actionId
-    ) external view returns (string[] memory keys, string[] memory descriptions) {
-        return (self.verificationKeysByActionId[tokenAddress][actionId], self.verificationDescriptionsByActionId[tokenAddress][actionId]);
-    }
-
-    function verificationInfosByRound(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId
-    ) external view returns (string[] memory keys, string[] memory values) {
-        return _verificationValues(self, tokenAddress, round, actionId, memberId);
-    }
-
     function onProposalVoted(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
@@ -562,7 +551,7 @@ library GroupActionVerify {
         // The winner is known after voting in R. The roster freezes after joining in R+1.
         if (round >= ActionRoundAxis.joinRoundAtPhase(phase)) return VerifierElectionStatus.Pending;
         if (self.roundVerified[tokenAddress][actionId][round]) return VerifierElectionStatus.Completed;
-        if (self.groupIdsByRound[tokenAddress][actionId].countByRound(round) == 0) return VerifierElectionStatus.NotRequired;
+        if (_groupCount(self, tokenAddress, round, actionId) == 0) return VerifierElectionStatus.NotRequired;
         if (round >= GroupActionRoundAxis.verifyRoundAtPhase(phase)) return VerifierElectionStatus.Pending;
         return VerifierElectionStatus.Failed;
     }
@@ -588,26 +577,18 @@ library GroupActionVerify {
         GroupActionStorage.Layout storage self,
         OriginSubmission memory submission,
         uint256 round,
-        uint256 memberCount,
+        RosterPage memory members,
         uint256[] calldata originScores
     ) internal returns (bool groupVerified) {
-        (uint256[] memory memberIds,) = _memberIds(
-            self,
-            submission.tokenAddress,
-            round,
-            submission.actionId,
-            submission.groupId,
-            submission.startIndex,
-            originScores.length
-        );
-        uint256 batchTotal = _scoreMembers(protocol, self, submission, round, memberIds, originScores);
+        uint256 batchTotal = _scoreMembers(protocol, self, submission, round, members, originScores);
         uint256 groupScore =
             self.finalScoreByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId] + batchTotal;
         self.finalScoreByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId] = groupScore;
         self.totalActionFinalScore[submission.tokenAddress][submission.actionId][round] += batchTotal;
         uint256 newVerifiedCount = submission.startIndex + originScores.length;
-        self.verifiedMemberCountByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId] = newVerifiedCount;
-        groupVerified = _markGroupVerified(self, submission.tokenAddress, round, submission.actionId, newVerifiedCount, memberCount);
+        self.verificationByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId]
+            .verifiedMemberCount = newVerifiedCount;
+        groupVerified = _markGroupVerified(self, submission.tokenAddress, round, submission.actionId, newVerifiedCount, members.totalCount);
         if (groupVerified && groupScore != 0) {
             self.verifiedActionIdsByGroupId[submission.tokenAddress][round][submission.groupId].push(submission.actionId);
         }
@@ -618,7 +599,7 @@ library GroupActionVerify {
         GroupActionStorage.Layout storage self,
         OriginSubmission memory submission,
         uint256 round,
-        uint256[] memory memberIds,
+        RosterPage memory members,
         uint256[] calldata originScores
     ) private returns (uint256 batchTotal) {
         BatchScoring memory batch;
@@ -628,13 +609,22 @@ library GroupActionVerify {
         uint256[MAX_PROVIDER_LAYERS] memory ownerRemainder;
         GroupActionStorage.ProviderScores storage scores =
             self.providerScoresByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId];
+        GroupActionStorage.GroupVerification storage verification =
+            self.verificationByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId];
         ScoredMember memory member;
         for (uint256 i = 0; i < originScores.length; ++i) {
-            member.memberId = memberIds[i];
+            member.memberId = members.memberIds[i];
+            member.amount = members.amounts[i];
             member.originScore = originScores[i];
-            (member.weighted, member.amount) = _scoreMember(
-                self, submission.tokenAddress, round, submission.actionId, member.memberId, member.originScore
-            );
+            if (member.originScore < GroupActionStorage.MAX_ORIGIN_SCORE) {
+                uint256 index = submission.startIndex + i;
+                uint256 width = GroupActionStorage.SCORES_PER_SLOT;
+                verification.deductionsBySlot[index / width][index % width] =
+                    // A validated 0–100 score has a deduction of at most 100.
+                    // forge-lint: disable-next-line(unsafe-typecast)
+                    uint8(GroupActionStorage.MAX_ORIGIN_SCORE - member.originScore);
+            }
+            member.weighted = member.amount * member.originScore;
             batchTotal += member.weighted;
             if (member.weighted != 0 && batch.traceDepth != 0) {
                 _recordProviderScores(protocol, self, submission, batch, scores, member, ownerRemainder);
@@ -670,7 +660,7 @@ library GroupActionVerify {
             if (providerId == submission.groupId) {
                 ownerRemainder[layer] += member.weighted;
             } else {
-                uint256 own = _effectiveProviderOwn(self, submission, batch, providerId);
+                uint256 own = _effectiveProviderOwn(self, submission, batch, providerId, layer);
                 uint256 providerScore = Math.min(member.amount, own) * member.originScore;
                 if (providerScore != 0) {
                     scores.scoreByProviderIdAtLayer[layer][providerId] += providerScore;
@@ -685,31 +675,20 @@ library GroupActionVerify {
         GroupActionStorage.Layout storage self,
         OriginSubmission memory submission,
         BatchScoring memory batch,
-        uint256 providerId
+        uint256 providerId,
+        uint256 layer
     ) private view returns (uint256 own) {
-        uint256 slot = providerId % PROVIDER_OWN_CACHE_SIZE;
-        uint256 insertSlot = PROVIDER_OWN_CACHE_SIZE;
-        for (uint256 probe = 0; probe < PROVIDER_OWN_CACHE_SIZE; ++probe) {
-            ProviderOwn memory entry = batch.providerOwnCache[slot];
-            if (entry.providerId == providerId) return entry.amount;
-            if (entry.providerId == 0) {
-                insertSlot = slot;
-                break;
-            }
-            slot = slot + 1 == PROVIDER_OWN_CACHE_SIZE ? 0 : slot + 1;
-        }
-
-        // Load-bearing: own history has no group key. Both histories must be read at the verified round.
-        if (self.groupIdHistoryByMemberId[submission.tokenAddress][submission.actionId][providerId].value(batch.round)
-            == submission.groupId)
-        {
-            own = self.ownAmountHistoryByMemberId[submission.tokenAddress][submission.actionId][providerId].value(batch.round);
-        }
-        if (insertSlot != PROVIDER_OWN_CACHE_SIZE) {
-            ProviderOwn memory entry = batch.providerOwnCache[insertSlot];
-            entry.providerId = providerId;
-            entry.amount = own;
-        }
+        ProviderOwn memory entry = batch.providerOwnCache[layer];
+        if (entry.providerId == providerId) return entry.amount;
+        ProviderOwn memory previous = batch.previousProviderOwn[layer];
+        if (previous.providerId == providerId) return previous.amount;
+        previous.providerId = entry.providerId;
+        previous.amount = entry.amount;
+        own = self.GROUP_JOIN.ownAmountByMemberId(
+            submission.tokenAddress, batch.round, submission.actionId, submission.groupId, providerId
+        );
+        entry.providerId = providerId;
+        entry.amount = own;
     }
 
     function _recordOwnerScores(
@@ -779,39 +758,19 @@ library GroupActionVerify {
         // Load-bearing: a round only ever becomes verified through this branch, and `isRoundVerified`
         // no longer re-derives it. A missed write leaves the round unsettled forever with no revert.
         uint256 verifiedGroups = ++self.verifiedGroupCountByRound[tokenAddress][actionId][round];
-        if (verifiedGroups == self.groupIdsByRound[tokenAddress][actionId].countByRound(round)) {
+        if (verifiedGroups == _groupCount(self, tokenAddress, round, actionId)) {
             self.roundVerified[tokenAddress][actionId][round] = true;
         }
         return true;
     }
 
-    function _scoreMember(
+    function _groupCount(
         GroupActionStorage.Layout storage self,
         address tokenAddress,
         uint256 round,
-        uint256 actionId,
-        uint256 memberId,
-        uint256 score
-    ) internal returns (uint256 weighted, uint256 amount) {
-        if (score < GroupActionStorage.MAX_ORIGIN_SCORE) {
-            uint256 deduction = GroupActionStorage.MAX_ORIGIN_SCORE - score;
-            self.originScoreDeductionByMemberId[tokenAddress][actionId][round][memberId] = deduction;
-        }
-        amount = self.memberAmountAt(tokenAddress, round, actionId, memberId);
-        weighted = amount * score;
-    }
-
-    function _memberIds(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit
-    ) internal view returns (uint256[] memory memberIds, uint256 total) {
-        RoundHistoryUint256Set.Storage storage memberSet = self.memberIdsByGroupId[tokenAddress][actionId][groupId];
-        return memberSet.valuesByRound(round, offset, limit, false);
+        uint256 actionId
+    ) private view returns (uint256 totalCount) {
+        (, totalCount) = self.GROUP_JOIN.groupIdsByActionId(tokenAddress, round, actionId, 0, 0, false);
     }
 
     function _checkElectedVerifier(
@@ -842,20 +801,6 @@ library GroupActionVerify {
         self.verifierCandidates[tokenAddress][actionId][verifierId].electedRounds.push(round);
     }
 
-    function _verificationValues(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId
-    ) internal view returns (string[] memory keys, string[] memory values) {
-        keys = self.verificationKeysByActionId[tokenAddress][actionId];
-        values = new string[](keys.length);
-        for (uint256 i = 0; i < keys.length; i++) {
-            values[i] = self.verificationValueHistory[tokenAddress][actionId][memberId][i].value(round);
-        }
-    }
-
     // forge-lint: disable-next-item(require-revert-in-loop)
     function _submitOriginScores(
         GroupActionStorage.Layout storage self,
@@ -879,23 +824,31 @@ library GroupActionVerify {
         {
             _checkElectedVerifier(self, submission.tokenAddress, round, submission.actionId, submission.verifierId);
 
-            uint256 memberCount = self.memberIdsByGroupId[submission.tokenAddress][submission.actionId][submission.groupId]
-                .countByRound(round);
-            uint256 verifiedCount =
-                self.verifiedMemberCountByGroupId[submission.tokenAddress][submission.actionId][round][submission.groupId];
-            if (memberCount != 0 && verifiedCount == memberCount) {
+            RosterPage memory members;
+            (members.memberIds, members.amounts, members.totalCount) = self.GROUP_JOIN.memberAmountsByGroupId(
+                submission.tokenAddress,
+                round,
+                submission.actionId,
+                submission.groupId,
+                submission.startIndex,
+                originScores.length,
+                false
+            );
+            uint256 verifiedCount = self.verificationByGroupId[submission.tokenAddress][submission.actionId][round]
+                [submission.groupId].verifiedMemberCount;
+            if (members.totalCount != 0 && verifiedCount == members.totalCount) {
                 revert IGroupActionVerifyErrors.GroupVerificationAlreadyComplete(submission.groupId, round);
             }
             if (submission.startIndex != verifiedCount) {
                 revert IGroupActionVerifyErrors.StartIndexMismatch(verifiedCount, submission.startIndex);
             }
-            if (submission.startIndex + originScores.length > memberCount) {
+            if (submission.startIndex + originScores.length > members.totalCount) {
                 revert IGroupActionVerifyErrors.ScoreCountExceeded(
-                    submission.startIndex, originScores.length, memberCount
+                    submission.startIndex, originScores.length, members.totalCount
                 );
             }
 
-            groupVerified = _scoreBatch(protocol, self, submission, round, memberCount, originScores);
+            groupVerified = _scoreBatch(protocol, self, submission, round, members, originScores);
         }
 
         if (groupVerified && self.roundVerified[submission.tokenAddress][submission.actionId][round]) {

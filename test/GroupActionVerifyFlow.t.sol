@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
+import {IGroupJoinErrors} from "../src/interfaces/IGroupJoin.sol";
+
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {GroupActionCreationParams, IGroupActionExecutorErrors} from "../src/interfaces/IGroupActionExecutor.sol";
 import {
@@ -348,7 +350,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         groupManager.activateGroup(address(token), ACTION_2, GROUP_ID, "group");
         _fundJoinTokenFor(MEMBER1, 1e18);
         vm.prank(MEMBER1);
-        executor.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, new string[](0));
+        groupJoin.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, new string[](0));
         _atPhase(5);
     }
 
@@ -515,7 +517,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         _createActionWith(ACTION_2, _targetDataWithSchema(keys, descriptions));
 
         (string[] memory schemaKeys, string[] memory schemaDescriptions) =
-            executor.verificationSchema(address(token), ACTION_2);
+            groupJoin.verificationSchema(address(token), ACTION_2);
         require(schemaKeys.length == 2 && schemaDescriptions.length == 2, "schema stored");
         require(keccak256(bytes(schemaKeys[0])) == keccak256(bytes("name")), "schema key");
 
@@ -528,14 +530,14 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         string[] memory shortInfos = new string[](1);
         shortInfos[0] = "alice";
         vm.prank(MEMBER1);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.VerificationInfoLengthMismatch.selector, 2, 1));
-        executor.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, shortInfos);
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.VerificationInfoLengthMismatch.selector, 2, 1));
+        groupJoin.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, shortInfos);
 
         string[] memory infos = new string[](2);
         infos[0] = "alice";
         infos[1] = "sh";
         vm.prank(MEMBER1);
-        executor.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, infos);
+        groupJoin.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, infos);
 
         require(
             keccak256(bytes(_verificationValue(address(token), ACTION_2, MEMBER1_ID, "name")))
@@ -543,9 +545,9 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
             "value by key"
         );
         (string[] memory valueKeys, string[] memory values) =
-            executor.verificationInfosByRound(address(token), executor.currentJoinRound(), ACTION_2, MEMBER1_ID);
+            groupJoin.verificationInfosByRound(address(token), executor.currentJoinRound(), ACTION_2, MEMBER1_ID);
         require(valueKeys.length == 2 && keccak256(bytes(values[1])) == keccak256(bytes("sh")), "infos latest");
-        (valueKeys, values) = executor.verificationInfosByRound(address(token), 2, ACTION_2, MEMBER1_ID);
+        (valueKeys, values) = groupJoin.verificationInfosByRound(address(token), 2, ACTION_2, MEMBER1_ID);
         require(values.length == 2 && keccak256(bytes(values[0])) == keccak256(bytes("alice")), "infos by round");
         require(
             bytes(_verificationValue(address(token), ACTION_2, MEMBER1_ID, "missing")).length == 0,
@@ -553,7 +555,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         );
 
         vm.prank(MEMBER1);
-        executor.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, new string[](0));
+        groupJoin.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, new string[](0));
         require(
             keccak256(bytes(_verificationValue(address(token), ACTION_2, MEMBER1_ID, "name")))
                 == keccak256(bytes("alice")),
@@ -580,7 +582,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         first[0] = "alice";
         first[1] = "sh";
         vm.prank(MEMBER1);
-        executor.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, first);
+        groupJoin.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, first);
 
         vote.setVotesNum(address(token), 3, 1000e18);
         vote.setVotesNumByProposalId(address(token), 3, ACTION_2, 1000e18);
@@ -589,13 +591,17 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         updated[0] = "bob";
         updated[1] = "bj";
         vm.prank(MEMBER1);
-        executor.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, updated);
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.VerificationValuesNotAllowedOnAppend.selector));
+        groupJoin.join(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18, 0, updated);
+        vm.prank(MEMBER1);
+        groupJoin.updateVerificationInfo(address(token), ACTION_2, MEMBER1_ID, updated);
+        require(groupJoin.joinedAmountByMemberId(address(token), 3, ACTION_2, MEMBER1_ID) == 1e18, "same position");
 
         // The round-aware entry is the only reader: the current join round carries the latest values,
         // while an earlier round keeps its snapshot.
         require(executor.currentJoinRound() == 3, "second join round");
         (string[] memory valueKeys, string[] memory values) =
-            executor.verificationInfosByRound(address(token), executor.currentJoinRound(), ACTION_2, MEMBER1_ID);
+            groupJoin.verificationInfosByRound(address(token), executor.currentJoinRound(), ACTION_2, MEMBER1_ID);
         require(valueKeys.length == 2, "schema keys");
         require(keccak256(bytes(values[0])) == keccak256(bytes("bob")), "latest value at the current round");
         require(
@@ -614,7 +620,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         uint256 actionId,
         uint256 memberId
     ) private view returns (string[] memory values) {
-        (, values) = executor.verificationInfosByRound(tokenAddress, round, actionId, memberId);
+        (, values) = groupJoin.verificationInfosByRound(tokenAddress, round, actionId, memberId);
     }
 
     function testCallbackGuards() external {

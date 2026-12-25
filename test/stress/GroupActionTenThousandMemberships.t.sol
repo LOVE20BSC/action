@@ -94,6 +94,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
                 require(mintedId == id, "one MemberNFT per participant");
             }
             token.approve(address(group), type(uint256).max);
+            token.approve(address(groupJoin), type(uint256).max);
             token.approve(address(groupManager), type(uint256).max);
             vm.stopPrank();
         }
@@ -148,7 +149,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
                 // The cohort keeps its first-join attribution even when it self-funds later actions.
                 uint256 providerId = i == 0 ? _firstJoinProvider(id) : 0;
                 vm.prank(_participant(id));
-                group.join(address(token), actionId, OWNER_ID, id, 1, providerId, values);
+                groupJoin.join(address(token), actionId, OWNER_ID, id, 1, providerId, values);
             }
         }
     }
@@ -156,13 +157,13 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
     function _grantFirstActionQuotas(uint256 actionId) private {
         uint256 topProviderId = FIRST_SPONSORED_ID - 1;
         vm.prank(_participant(topProviderId));
-        group.join(address(token), actionId, OWNER_ID, topProviderId, 1, 0, new string[](0));
+        groupJoin.join(address(token), actionId, OWNER_ID, topProviderId, 1, 0, new string[](0));
         for (uint256 providerId = topProviderId; providerId > FIRST_PROVIDER_ID; --providerId) {
             uint256 memberId = providerId - 1;
             vm.prank(_participant(providerId));
-            group.addProviderQuotas(address(token), OWNER_ID, providerId, _one(memberId), _one(1));
+            groupJoin.addProviderQuotas(address(token), OWNER_ID, providerId, _one(memberId), _one(1));
             vm.prank(_participant(memberId));
-            group.join(address(token), actionId, OWNER_ID, memberId, 1, providerId, new string[](0));
+            groupJoin.join(address(token), actionId, OWNER_ID, memberId, 1, providerId, new string[](0));
         }
 
         uint256[] memory ids = new uint256[](BATCH_SIZE);
@@ -171,7 +172,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
         for (uint256 offset; offset < SPONSORED_COUNT; offset += BATCH_SIZE) {
             for (uint256 i; i < BATCH_SIZE; ++i) ids[i] = FIRST_SPONSORED_ID + offset + i;
             vm.prank(_participant(FIRST_PROVIDER_ID));
-            group.addProviderQuotas(address(token), OWNER_ID, FIRST_PROVIDER_ID, ids, amounts);
+            groupJoin.addProviderQuotas(address(token), OWNER_ID, FIRST_PROVIDER_ID, ids, amounts);
         }
     }
 
@@ -208,7 +209,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
     }
 
     function _assertSourceAndServiceRewards() private view returns (Rewards memory expected) {
-        (, uint256 uniqueParticipants) = group.joinedMemberIds(0, 0, false);
+        (, uint256 uniqueParticipants) = groupJoin.currentMemberIds(0, 0, false);
         require(uniqueParticipants == PARTICIPANT_COUNT, "same cohort across all actions");
         (uint256 budget, bool minted) = _proposalReward(address(token), round, serviceActionId);
         require(budget == PROPOSAL_REWARD && !minted, "service budget matches the vote split");

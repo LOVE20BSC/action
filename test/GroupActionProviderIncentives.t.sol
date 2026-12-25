@@ -4,7 +4,7 @@ pragma solidity =0.8.37;
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 import {IGroupActionExecutorEvents} from "../src/interfaces/IGroupActionExecutor.sol";
 import {MAX_PROVIDER_LAYERS} from "../src/ProviderIncentives.sol";
-import {IGroupActionJoinErrors} from "../src/interfaces/IGroupActionJoin.sol";
+import {IGroupJoinErrors} from "../src/interfaces/IGroupJoin.sol";
 import {MockGroupActionToken} from "./mocks/GroupActionExecutorMocks.sol";
 
 contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
@@ -82,14 +82,14 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         uint256[] memory memberIds = _ids(memberId);
         uint256[] memory amounts = _ids(amount);
         vm.prank(memberNFT.ownerOf(providerId));
-        executor.addProviderQuotas(address(joinToken), GROUP_ID, providerId, memberIds, amounts);
+        groupJoin.addProviderQuotas(address(joinToken), GROUP_ID, providerId, memberIds, amounts);
         vm.prank(memberNFT.ownerOf(memberId));
-        executor.join(address(token), actionId, GROUP_ID, memberId, amount, providerId, new string[](0));
+        groupJoin.join(address(token), actionId, GROUP_ID, memberId, amount, providerId, new string[](0));
     }
 
     function _joinSelfFunded(uint256 actionId, uint256 memberId, uint256 amount) private {
         vm.prank(memberNFT.ownerOf(memberId));
-        executor.join(address(token), actionId, GROUP_ID, memberId, amount, 0, new string[](0));
+        groupJoin.join(address(token), actionId, GROUP_ID, memberId, amount, 0, new string[](0));
     }
 
     function testDistinctExitedProvidersHaveZeroCapAndNoPositiveIndexes() external {
@@ -130,11 +130,11 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
             }
             _joinSelfFunded(actionId, providerId, 1e18);
             vm.prank(memberNFT.ownerOf(providerId));
-            executor.exit(address(token), actionId, providerId);
+            groupJoin.exit(address(token), actionId, providerId);
             for (uint256 id = providerId; id > actorId + 1; --id) {
                 _joinWithProvider(actionId, id - 1, 1e18, id);
                 vm.prank(memberNFT.ownerOf(id - 1));
-                executor.exit(address(token), actionId, id - 1);
+                groupJoin.exit(address(token), actionId, id - 1);
             }
             _joinWithProvider(actionId, actorId, 1e18, actorId + 1);
         }
@@ -541,7 +541,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _establishProvider(GROUP_ID, PROVIDER_ID);
         _fundJoinTokenFor(PROVIDER, PROVIDER_QUOTA);
         _grantQuota(PROVIDER_ID, MEMBER1_ID, PROVIDER_QUOTA);
-        (uint256 providerId, uint256 relationPhase) = executor.providerAttribution(GROUP_ID, MEMBER1_ID);
+        (uint256 providerId, uint256 relationPhase) = groupMemberRelation.parentId(GROUP_ID, MEMBER1_ID);
         require(providerId == 0 && relationPhase == 0, "quota is not attribution");
 
         uint256 firstRound = executor.currentJoinRound();
@@ -561,8 +561,8 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _fundJoinTokenFor(MEMBER1, 100e18);
         joinToken.setTransferFeeBps(1000);
         vm.prank(MEMBER1);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.InexactJoinTokenTransfer.selector, 100e18, 90e18));
-        executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 100e18, 0, new string[](0));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.InexactJoinTokenTransfer.selector, 100e18, 90e18));
+        groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 100e18, 0, new string[](0));
         _assertAttribution(GROUP_ID, MEMBER1_ID, 0, 0);
 
         joinToken.setTransferFeeBps(0);
@@ -596,7 +596,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _assertAttribution(GROUP_ID, GROUP_ID, 0, 0);
         _assertAttribution(GROUP_ID, GROUP_B_ID, GROUP_ID, phase.currentPhase());
         vm.prank(GROUP_OWNER);
-        executor.addProviderQuotas(address(joinToken), GROUP_ID, GROUP_B_ID, _ids(MEMBER1_ID), _ids(PROVIDER_QUOTA));
+        groupJoin.addProviderQuotas(address(joinToken), GROUP_ID, GROUP_B_ID, _ids(MEMBER1_ID), _ids(PROVIDER_QUOTA));
         uint256 firstRound = executor.currentJoinRound();
         _join(MEMBER1_ID, 100e18, GROUP_B_ID);
         _quotaRemoveFromSameWallet();
@@ -630,7 +630,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
 
     function _quotaRemoveFromSameWallet() private {
         vm.prank(GROUP_OWNER);
-        executor.removeProviderQuotas(address(joinToken), GROUP_ID, GROUP_B_ID, _ids(MEMBER1_ID));
+        groupJoin.removeProviderQuotas(address(joinToken), GROUP_ID, GROUP_B_ID, _ids(MEMBER1_ID));
     }
 
     function _indirectReward(uint256 round, uint256 providerId) private view returns (uint256) {
@@ -641,7 +641,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         private
         view
     {
-        (uint256 providerId, uint256 relationPhase) = executor.providerAttribution(groupId, memberId);
+        (uint256 providerId, uint256 relationPhase) = groupMemberRelation.parentId(groupId, memberId);
         require(providerId == expectedProvider && relationPhase == expectedRound, "first join attribution");
     }
 

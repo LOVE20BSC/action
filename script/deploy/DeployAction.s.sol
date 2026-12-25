@@ -7,6 +7,8 @@ import {LpExecutor} from "../../src/LpExecutor.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
 import {GroupManager} from "../../src/GroupManager.sol";
+import {GroupJoin} from "../../src/GroupJoin.sol";
+import {IGroupJoinExecutor} from "../../src/interfaces/IGroupJoinExecutor.sol";
 import {GroupMemberRelation} from "../../src/GroupMemberRelation.sol";
 import {ILaunch} from "@core/interfaces/ILaunch.sol";
 import {IMint} from "@core/interfaces/IMint.sol";
@@ -28,6 +30,7 @@ contract DeployAction is Script {
         address lpExecutor;
         address groupManager;
         address groupMemberRelation;
+        address groupJoin;
         address groupActionExecutor;
         address groupServiceExecutor;
     }
@@ -95,7 +98,7 @@ contract DeployAction is Script {
         // Cross-check Mint's derivation graph against the addresses core recorded before this run.
         // Without it, a contract with code that answers the four getters with self-consistent but
         // wrong addresses would pass both _validateConfig and _validateDeployment, and 21_check.sh
-        // would only catch it after the four action contracts were broadcast.
+        // would only catch it after the action contracts were broadcast.
         require(
             memberNFT == config.expectedMemberNFT, "Mint memberNFTAddress mismatch with core params"
         );
@@ -141,12 +144,12 @@ contract DeployAction is Script {
         addrs.groupManager = address(new GroupManager(mint));
         console2.log("GroupManager deployed at:", addrs.groupManager);
 
-        addrs.groupMemberRelation = address(new GroupMemberRelation(addrs.groupManager));
+        addrs.groupJoin = address(new GroupJoin(addrs.groupManager));
+        console2.log("GroupJoin deployed at:", addrs.groupJoin);
+        addrs.groupMemberRelation = GroupJoin(addrs.groupJoin).GROUP_MEMBER_RELATION_ADDRESS();
         console2.log("GroupMemberRelation deployed at:", addrs.groupMemberRelation);
 
-        addrs.groupActionExecutor = address(
-            new GroupActionExecutor(mint, addrs.groupManager, addrs.groupMemberRelation)
-        );
+        addrs.groupActionExecutor = address(new GroupActionExecutor(mint, addrs.groupJoin));
         console2.log("GroupActionExecutor deployed at:", addrs.groupActionExecutor);
 
         addrs.groupServiceExecutor = address(new GroupServiceExecutor(addrs.groupActionExecutor));
@@ -168,6 +171,7 @@ contract DeployAction is Script {
         require(lpExecutor.PHASE_ADDRESS() == mint.PHASE_ADDRESS(), "LpExecutor phase mismatch");
 
         GroupActionExecutor groupActionExecutor = GroupActionExecutor(addrs.groupActionExecutor);
+        _validateBinding(IGroupJoinExecutor.GROUP_JOIN_ADDRESS.selector, addrs.groupJoin, groupActionExecutor.GROUP_JOIN_ADDRESS());
         address actual = groupActionExecutor.GROUP_MANAGER_ADDRESS();
         _validateBinding(IGroupActionExecutor.GROUP_MANAGER_ADDRESS.selector, addrs.groupManager, actual);
         actual = groupActionExecutor.GROUP_MEMBER_RELATION_ADDRESS();
@@ -184,6 +188,13 @@ contract DeployAction is Script {
         );
         require(groupActionExecutor.PHASE_ADDRESS() == mint.PHASE_ADDRESS(), "GroupActionExecutor phase mismatch");
 
+        GroupJoin groupJoin = GroupJoin(addrs.groupJoin);
+        require(groupJoin.GROUP_MANAGER_ADDRESS() == addrs.groupManager, "GroupJoin manager mismatch");
+        require(groupJoin.GROUP_MEMBER_RELATION_ADDRESS() == addrs.groupMemberRelation, "GroupJoin relation mismatch");
+        require(groupJoin.MEMBER_NFT_ADDRESS() == mint.MEMBER_NFT_ADDRESS(), "GroupJoin member NFT mismatch");
+        require(groupJoin.PHASE_ADDRESS() == mint.PHASE_ADDRESS(), "GroupJoin phase mismatch");
+        require(groupJoin.SUBMIT_ADDRESS() == mint.SUBMIT_ADDRESS(), "GroupJoin submit mismatch");
+
         GroupManager groupManager = GroupManager(addrs.groupManager);
         actual = groupManager.SUBMIT_ADDRESS();
         _validateBinding(IGroupManager.SUBMIT_ADDRESS.selector, mint.SUBMIT_ADDRESS(), actual);
@@ -193,6 +204,8 @@ contract DeployAction is Script {
         _validateBinding(IMint.PHASE_ADDRESS.selector, mint.PHASE_ADDRESS(), actual);
 
         GroupMemberRelation groupMemberRelation = GroupMemberRelation(addrs.groupMemberRelation);
+        actual = groupMemberRelation.GROUP_JOIN_ADDRESS();
+        _validateBinding(IGroupMemberRelation.GROUP_JOIN_ADDRESS.selector, addrs.groupJoin, actual);
         actual = groupMemberRelation.GROUP_MANAGER_ADDRESS();
         _validateBinding(IGroupMemberRelation.GROUP_MANAGER_ADDRESS.selector, addrs.groupManager, actual);
         actual = groupMemberRelation.MEMBER_NFT_ADDRESS();
@@ -221,6 +234,7 @@ contract DeployAction is Script {
         console2.log("LP_EXECUTOR_ADDRESS=", addrs.lpExecutor);
         console2.log("GROUP_MANAGER_ADDRESS=", addrs.groupManager);
         console2.log("GROUP_MEMBER_RELATION_ADDRESS=", addrs.groupMemberRelation);
+        console2.log("GROUP_JOIN_ADDRESS=", addrs.groupJoin);
         console2.log("GROUP_ACTION_EXECUTOR_ADDRESS=", addrs.groupActionExecutor);
         console2.log("GROUP_SERVICE_EXECUTOR_ADDRESS=", addrs.groupServiceExecutor);
     }

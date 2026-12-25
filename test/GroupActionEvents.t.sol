@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {IActionExecutorEvents} from "../src/interfaces/IActionExecutor.sol";
+import {GroupJoinCallbacks} from "../src/GroupJoinCallbacks.sol";
+import {IActionExecutorErrors, IActionExecutorEvents} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupActionExecutorEvents} from "../src/interfaces/IGroupActionExecutor.sol";
-import {IGroupActionJoinErrors, IGroupActionJoinEvents} from "../src/interfaces/IGroupActionJoin.sol";
+import {IGroupJoinErrors, IGroupJoinEvents} from "../src/interfaces/IGroupJoin.sol";
 import {IGroupActionVerifyEvents} from "../src/interfaces/IGroupActionVerify.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {GroupActionExecutorTestBase, GroupActionExecutorVm} from "./GroupActionExecutorTestBase.sol";
@@ -12,7 +13,7 @@ import {IGroupManagerEvents} from "../src/interfaces/IGroupManager.sol";
 
 contract GroupActionEventsTest is
     GroupActionExecutorTestBase,
-    IGroupActionJoinEvents,
+    IGroupJoinEvents,
     IGroupActionVerifyEvents,
     IGroupManagerEvents,
     IGroupActionExecutorEvents,
@@ -26,15 +27,20 @@ contract GroupActionEventsTest is
         vm.recordLogs();
         _createAction(ACTION_2);
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
-        require(logs.length == 1, "one creation event");
-        require(logs[0].emitter == address(executor), "emitter is the executor");
+        require(logs.length == 2, "registration and creation events");
+        require(logs[0].emitter == address(groupJoin), "registration emitter");
+        require(logs[0].topics[0] == GroupJoinRegistered.selector, "registration signature");
+        require(logs[0].topics[3] == bytes32(uint256(uint160(address(executor)))), "registered executor");
+        uint8 flags = GroupJoinCallbacks.JOIN | GroupJoinCallbacks.WITHDRAW;
+        require(keccak256(logs[0].data) == keccak256(abi.encode(address(joinToken), flags, CREATION_PHASE)), "registration data");
+        require(logs[1].emitter == address(executor), "emitter is the executor");
         require(
-            logs[0].topics[0]
+            logs[1].topics[0]
                 == keccak256("GroupActionCreated(address,uint256,address,uint256,uint256,uint256,uint256,uint256,uint256,string[],string[])"),
             "creation signature"
         );
-        require(logs[0].topics[1] == bytes32(uint256(uint160(address(token)))), "token topic");
-        require(logs[0].topics[2] == bytes32(ACTION_2), "action topic");
+        require(logs[1].topics[1] == bytes32(uint256(uint160(address(token)))), "token topic");
+        require(logs[1].topics[2] == bytes32(ACTION_2), "action topic");
         (
             address joinTokenAddress,
             uint256 activationStakeAmount,
@@ -45,7 +51,7 @@ contract GroupActionEventsTest is
             uint256 providerTraceDepth,
             string[] memory keys,
             string[] memory descriptions
-        ) = abi.decode(logs[0].data, (address, uint256, uint256, uint256, uint256, uint256, uint256, string[], string[]));
+        ) = abi.decode(logs[1].data, (address, uint256, uint256, uint256, uint256, uint256, uint256, string[], string[]));
         require(joinTokenAddress == address(joinToken), "join token");
         require(activationStakeAmount == ACTIVATION_STAKE, "activation stake");
         require(minJoinAmount == 1e18, "min join amount");
@@ -94,10 +100,10 @@ contract GroupActionEventsTest is
 
         vm.recordLogs();
         vm.prank(PROVIDER);
-        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, memberIds, amounts);
+        groupJoin.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, memberIds, amounts);
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
         require(logs.length == 2, "one quota event per member");
-        require(logs[0].emitter == address(executor), "quota event emitted by the executor");
+        require(logs[0].emitter == address(groupJoin), "quota event emitted by GroupJoin");
         require(
             logs[0].topics[0]
                 == keccak256("ProviderQuotaAdded(address,uint256,uint256,uint256,uint256,uint256)"),
@@ -115,7 +121,7 @@ contract GroupActionEventsTest is
         require(quotaAmount == 40e18, "second grant total");
 
         vm.prank(PROVIDER);
-        vm.expectEmit(true, true, true, true, address(executor));
+        vm.expectEmit(true, true, true, true, address(groupJoin));
         emit ProviderQuotaAdded({
             quotaTokenAddress: address(joinToken),
             groupId: GROUP_ID,
@@ -124,9 +130,9 @@ contract GroupActionEventsTest is
             amount: 10e18,
             quotaAmount: 70e18
         });
-        executor.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(10e18));
+        groupJoin.addProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(10e18));
 
-        vm.expectEmit(true, true, true, true, address(executor));
+        vm.expectEmit(true, true, true, true, address(groupJoin));
         emit GroupActionJoined({
             tokenAddress: address(token),
             actionId: ACTION_ID,
@@ -139,7 +145,7 @@ contract GroupActionEventsTest is
         });
         _join(MEMBER2_ID, 60e18, PROVIDER_ID);
 
-        vm.expectEmit(true, true, true, true, address(executor));
+        vm.expectEmit(true, true, true, true, address(groupJoin));
         emit ProviderQuotaRemoved({
             quotaTokenAddress: address(joinToken),
             groupId: GROUP_ID,
@@ -163,7 +169,7 @@ contract GroupActionEventsTest is
 
         string[] memory values = _strings("alice", "alice-gh");
         vm.prank(MEMBER1);
-        vm.expectEmit(true, true, true, true, address(executor));
+        vm.expectEmit(true, true, true, true, address(groupJoin));
         emit GroupActionJoined({
             tokenAddress: address(token),
             actionId: ACTION_ID,
@@ -174,7 +180,7 @@ contract GroupActionEventsTest is
             amount: 100e18,
             verificationValues: values
         });
-        executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 100e18, 0, values);
+        groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 100e18, 0, values);
     }
 
     /// 追加加入不提交验证值：事件里的空数组表示「本次无新值」，折叠不得清空既有值。
@@ -188,10 +194,10 @@ contract GroupActionEventsTest is
         _fundJoinTokenFor(MEMBER1, 200e18);
 
         vm.prank(MEMBER1);
-        executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 100e18, 0, _strings("alice"));
+        groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 100e18, 0, _strings("alice"));
 
         vm.prank(MEMBER1);
-        vm.expectEmit(true, true, true, true, address(executor));
+        vm.expectEmit(true, true, true, true, address(groupJoin));
         emit GroupActionJoined({
             tokenAddress: address(token),
             actionId: ACTION_ID,
@@ -202,7 +208,7 @@ contract GroupActionEventsTest is
             amount: 100e18,
             verificationValues: _strings()
         });
-        executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 100e18, 0, _strings());
+        groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 100e18, 0, _strings());
 
         require(
             keccak256(bytes(_verificationValue(address(token), ACTION_ID, MEMBER1_ID, "twitter")))
@@ -211,7 +217,80 @@ contract GroupActionEventsTest is
         );
     }
 
-    function testGroupActionJoinedEmitsFromTheExecutor() external {
+    function testVerificationRequiredOnFirstJoinAndReentryAndUpdatedSeparately() external {
+        _deployFreshExecutor();
+        _createActionWith(ACTION_ID, _targetDataWithSchema(_strings("proof"), _strings("Link")));
+        _openJoinPhase();
+        _fundJoinTokenFor(GROUP_OWNER, 4e18);
+        _grantQuota(GROUP_ID, MEMBER1_ID, 4e18);
+        _fundJoinTokenFor(MEMBER1, 2e18);
+
+        bytes memory notJoined = abi.encodeWithSelector(IGroupJoinErrors.NotJoined.selector, address(token), ACTION_ID, MEMBER1_ID);
+        vm.expectRevert(notJoined);
+        _updateProof("early");
+        bytes memory missing = abi.encodeWithSelector(IGroupJoinErrors.VerificationInfoLengthMismatch.selector, 1, 0);
+        vm.expectRevert(missing);
+        _join(MEMBER1_ID, 2e18, GROUP_ID);
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.VerificationValueEmpty.selector, 0));
+        vm.prank(MEMBER1);
+        groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 2e18, GROUP_ID, _strings(""));
+        require(!groupJoin.isJoined(address(token), ACTION_ID, MEMBER1_ID), "missing proof");
+        require(groupJoin.providerQuota(address(joinToken), GROUP_ID, GROUP_ID, MEMBER1_ID).usedAmount == 0, "unused");
+
+        vm.prank(MEMBER1);
+        groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 2e18, GROUP_ID, _strings("first"));
+        _join(MEMBER1_ID, 2e18, 0);
+        _withdraw(MEMBER1_ID, 2e18);
+        _assertProof(2, "first");
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotMemberOwner.selector, MEMBER1_ID));
+        vm.prank(MEMBER2);
+        groupJoin.updateVerificationInfo(address(token), ACTION_ID, MEMBER1_ID, _strings("other"));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.VerificationValueEmpty.selector, 0));
+        _updateProof("");
+        _updateProof("second");
+        vm.expectEmit(true, true, true, true, address(groupJoin));
+        emit GroupActionVerificationInfoUpdated({
+            tokenAddress: address(token),
+            actionId: ACTION_ID,
+            memberId: MEMBER1_ID,
+            round: 2,
+            verificationValues: _strings("last")
+        });
+        _updateProof("last");
+        _assertProof(2, "last");
+        require(groupJoin.joinInfo(address(token), 2, ACTION_ID, MEMBER1_ID).providerAmount == 2e18, "still funded");
+
+        _atPhase(4);
+        _deactivateGroup(GROUP_ID);
+        _updateProof("updated");
+        _assertProof(2, "last");
+        _assertProof(3, "updated");
+        _exit(MEMBER1_ID);
+        vm.expectRevert(notJoined);
+        _updateProof("late");
+        _atPhase(5);
+        _activateGroup();
+        vote.setVotesNum(address(token), 4, 1000e18);
+        vote.setVotesNumByProposalId(address(token), 4, ACTION_ID, 1000e18);
+        vm.expectRevert(missing);
+        _join(MEMBER1_ID, 1e18, 0);
+        vm.prank(MEMBER1);
+        groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 1e18, 0, _strings("again"));
+        _assertProof(3, "updated");
+        _assertProof(4, "again");
+    }
+
+    function _updateProof(string memory value) private {
+        vm.prank(MEMBER1);
+        groupJoin.updateVerificationInfo(address(token), ACTION_ID, MEMBER1_ID, _strings(value));
+    }
+
+    function _assertProof(uint256 round, string memory expected) private view {
+        (, string[] memory values) = groupJoin.verificationInfosByRound(address(token), round, ACTION_ID, MEMBER1_ID);
+        require(values.length == 1 && keccak256(bytes(values[0])) == keccak256(bytes(expected)), "proof at round");
+    }
+
+    function testGroupActionJoinedEmitsFromGroupJoin() external {
         _openJoinPhase();
         _fundJoinTokenFor(MEMBER1, 100e18);
         vm.recordLogs();
@@ -221,10 +300,15 @@ contract GroupActionEventsTest is
         require(logs[0].emitter == address(groupMemberRelation), "parent event is emitted by the registry");
         require(
             logs[0].topics[0]
-                == keccak256("ParentSet(uint256,uint256,uint256,uint256,address)"),
+                == keccak256("ParentSet(uint256,uint256,uint256,uint256)"),
             "parent event signature"
         );
-        require(logs[1].emitter == address(executor), "join event is emitted by the executor");
+        require(logs[0].topics.length == 4, "three indexed relation fields");
+        require(logs[0].topics[1] == bytes32(GROUP_ID), "relation group");
+        require(logs[0].topics[2] == bytes32(MEMBER1_ID), "relation member");
+        require(logs[0].topics[3] == bytes32(GROUP_ID), "relation parent");
+        require(logs[0].data.length == 32 && abi.decode(logs[0].data, (uint256)) == phase.currentPhase(), "phase");
+        require(logs[1].emitter == address(groupJoin), "join event is emitted by GroupJoin");
         require(logs[1].topics.length == 4, "three indexed fields");
         require(
             logs[1].topics[0]
@@ -281,7 +365,7 @@ contract GroupActionEventsTest is
         _fundJoinTokenFor(PROVIDER, 150e18);
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 150e18);
 
-        vm.expectEmit(true, true, true, true, address(executor));
+        vm.expectEmit(true, true, true, true, address(groupJoin));
         emit GroupActionJoined({
             tokenAddress: address(token),
             actionId: ACTION_ID,
@@ -301,7 +385,7 @@ contract GroupActionEventsTest is
         require(logs.length == 1, "partial withdraw has one amount event");
         _assertWithdrawal(logs[0], MEMBER1_ID, 0, 40e18);
 
-        vm.expectEmit(true, true, true, true, address(executor));
+        vm.expectEmit(true, true, true, true, address(groupJoin));
         emit ProviderQuotaRemoved({
             quotaTokenAddress: address(joinToken),
             groupId: GROUP_ID,
@@ -311,7 +395,7 @@ contract GroupActionEventsTest is
             quotaAmount: 100e18
         });
         vm.prank(PROVIDER);
-        executor.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(50e18));
+        groupJoin.withdrawProviderQuotas(address(joinToken), GROUP_ID, PROVIDER_ID, _ids(MEMBER2_ID), _ids(50e18));
     }
 
     function testProviderQuotaRemoveWithdrawsTheUsedPart() external {
@@ -321,7 +405,7 @@ contract GroupActionEventsTest is
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 100e18);
         _join(MEMBER2_ID, 60e18, PROVIDER_ID);
 
-        vm.expectEmit(true, true, true, true, address(executor));
+        vm.expectEmit(true, true, true, true, address(groupJoin));
         emit GroupActionWithdrawn({
             tokenAddress: address(token),
             actionId: ACTION_ID,
@@ -331,7 +415,7 @@ contract GroupActionEventsTest is
             providerId: PROVIDER_ID,
             amount: 60e18
         });
-        vm.expectEmit(true, true, true, true, address(executor));
+        vm.expectEmit(true, true, true, true, address(groupJoin));
         emit ProviderQuotaRemoved({
             quotaTokenAddress: address(joinToken),
             groupId: GROUP_ID,
@@ -340,7 +424,7 @@ contract GroupActionEventsTest is
             amount: 100e18,
             quotaAmount: 0
         });
-        vm.expectEmit(true, true, true, true, address(executor));
+        vm.expectEmit(true, true, true, true, address(groupJoin));
         emit GroupActionExited({
             tokenAddress: address(token),
             actionId: ACTION_ID,
@@ -362,8 +446,8 @@ contract GroupActionEventsTest is
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
 
         require(logs.length == 2, "withdrawn, exited");
-        _assertExecutorEvent(logs[0], GroupActionWithdrawn.selector, MEMBER1_ID);
-        _assertExecutorEvent(logs[1], GroupActionExited.selector, MEMBER1_ID);
+        _assertJoinEvent(logs[0], GroupActionWithdrawn.selector, MEMBER1_ID);
+        _assertJoinEvent(logs[1], GroupActionExited.selector, MEMBER1_ID);
         require(
             logs[0].topics[0]
                 == keccak256("GroupActionWithdrawn(address,uint256,uint256,uint256,uint256,uint256,uint256)"),
@@ -419,19 +503,19 @@ contract GroupActionEventsTest is
         uint256 providerId,
         uint256 amount
     ) private view {
-        _assertExecutorEvent(log, GroupActionWithdrawn.selector, memberId);
+        _assertJoinEvent(log, GroupActionWithdrawn.selector, memberId);
         require(
             keccak256(log.data) == keccak256(abi.encode(2, GROUP_ID, providerId, amount)),
             "withdrawal payload"
         );
     }
 
-    function _assertExecutorEvent(
+    function _assertJoinEvent(
         GroupActionExecutorVm.Log memory log,
         bytes32 signature,
         uint256 indexedId
     ) private view {
-        require(log.emitter == address(executor), "executor emitter");
+        require(log.emitter == address(groupJoin), "group join emitter");
         require(log.topics.length == 4 && log.topics[0] == signature, "event signature");
         require(log.topics[1] == bytes32(uint256(uint160(address(token)))), "community topic");
         require(log.topics[2] == bytes32(ACTION_ID), "action topic");
@@ -782,6 +866,7 @@ contract GroupActionEventsTest is
             descriptions[i] = "d";
         }
         bytes memory data = _targetDataWithSchema(keys, descriptions);
+        submit.setProposalExecutor(address(token), ACTION_2, address(executor));
 
         vm.prank(address(submit));
         vm.expectEmit(true, true, true, true, address(executor));
@@ -875,7 +960,7 @@ contract GroupActionEventsTest is
         _fundJoinTokenFor(MEMBER1, 100e18);
 
         vm.prank(MEMBER1);
-        vm.expectEmit(true, true, true, true, address(executor));
+        vm.expectEmit(true, true, true, true, address(groupJoin));
         emit GroupActionJoined({
             tokenAddress: address(token),
             actionId: ACTION_ID,
@@ -886,7 +971,7 @@ contract GroupActionEventsTest is
             amount: 100e18,
             verificationValues: values
         });
-        executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 100e18, 0, values);
+        groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 100e18, 0, values);
     }
 
     /// 边界：17 个 verification value 超过上限时回滚。
@@ -909,8 +994,8 @@ contract GroupActionEventsTest is
             values[i] = "v";
         }
         vm.prank(MEMBER1);
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionJoinErrors.TooManyVerificationValues.selector, 17, 16));
-        executor.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 100e18, 0, values);
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.TooManyVerificationValues.selector, 17, 16));
+        groupJoin.join(address(token), ACTION_ID, GROUP_ID, MEMBER1_ID, 100e18, 0, values);
     }
 
     /// 边界成功值：1024 字节 description 恰好等于上限时接受，并写入激活所在的 phase。

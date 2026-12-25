@@ -42,7 +42,7 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         _joinOn(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18);
 
         (address[] memory tokenAddresses, uint256 tokenTotal) =
-            executor.joinedTokenAddressesByGroupIdByMemberId(GROUP_ID, MEMBER1_ID, 0, 10, false);
+            groupJoin.currentTokenAddressesByGroupIdByMemberId(GROUP_ID, MEMBER1_ID, 0, 10, false);
         require(tokenTotal == 1 && tokenAddresses[0] == address(token), "same token stays one entry");
 
         // Relation 3: second token.
@@ -57,39 +57,39 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         _atPhase(5);
         _joinOn(address(token2), ACTION_3, GROUP_ID, MEMBER1_ID, 1e18);
 
-        (tokenAddresses, tokenTotal) = executor.joinedTokenAddressesByGroupIdByMemberId(GROUP_ID, MEMBER1_ID, 0, 10, false);
+        (tokenAddresses, tokenTotal) = groupJoin.currentTokenAddressesByGroupIdByMemberId(GROUP_ID, MEMBER1_ID, 0, 10, false);
         require(tokenTotal == 2, "two tokens");
-        (uint256[] memory groupIds, uint256 groupTotal) = executor.joinedGroupIdsByMemberId(MEMBER1_ID, 0, 10, false);
+        (uint256[] memory groupIds, uint256 groupTotal) = groupJoin.currentGroupIdsByMemberId(MEMBER1_ID, 0, 10, false);
         require(groupTotal == 1 && groupIds[0] == GROUP_ID, "single group");
         (uint256[] memory memberIds, uint256 memberTotal) =
-            executor.joinedMemberIdsByGroupId(GROUP_ID, 0, 10, false);
+            groupJoin.currentMemberIdsByGroupId(GROUP_ID, 0, 10, false);
         require(memberTotal == 1 && memberIds[0] == MEMBER1_ID, "single member");
-        (memberIds, memberTotal) = executor.joinedMemberIds(0, 10, false);
+        (memberIds, memberTotal) = groupJoin.currentMemberIds(0, 10, false);
         require(memberTotal == 1, "global member set");
-        (groupIds, groupTotal) = executor.joinedGroupIds(0, 10, false);
+        (groupIds, groupTotal) = groupJoin.currentGroupIds(0, 10, false);
         require(groupTotal == 1 && groupIds[0] == GROUP_ID, "global group set");
 
         // Drop the second-token relation: membership survives, that token entry disappears.
         _exitOn(address(token2), ACTION_3, MEMBER1_ID);
         require(executor.isGroupMember(GROUP_ID, MEMBER1_ID), "still a member");
-        (tokenAddresses, tokenTotal) = executor.joinedTokenAddressesByGroupIdByMemberId(GROUP_ID, MEMBER1_ID, 0, 10, false);
+        (tokenAddresses, tokenTotal) = groupJoin.currentTokenAddressesByGroupIdByMemberId(GROUP_ID, MEMBER1_ID, 0, 10, false);
         require(tokenTotal == 1 && tokenAddresses[0] == address(token), "token entry removed");
-        (memberIds, memberTotal) = executor.joinedMemberIdsByGroupId(GROUP_ID, 0, 10, false);
+        (memberIds, memberTotal) = groupJoin.currentMemberIdsByGroupId(GROUP_ID, 0, 10, false);
         require(memberTotal == 1, "member set untouched");
 
         // Drop the remaining relations.
         _exitOn(address(token), ACTION_2, MEMBER1_ID);
         _exit(MEMBER1_ID);
         require(!executor.isGroupMember(GROUP_ID, MEMBER1_ID), "membership cleared");
-        (tokenAddresses, tokenTotal) = executor.joinedTokenAddressesByGroupIdByMemberId(GROUP_ID, MEMBER1_ID, 0, 10, false);
+        (tokenAddresses, tokenTotal) = groupJoin.currentTokenAddressesByGroupIdByMemberId(GROUP_ID, MEMBER1_ID, 0, 10, false);
         require(tokenTotal == 0, "token set cleared");
-        (groupIds, groupTotal) = executor.joinedGroupIdsByMemberId(MEMBER1_ID, 0, 10, false);
+        (groupIds, groupTotal) = groupJoin.currentGroupIdsByMemberId(MEMBER1_ID, 0, 10, false);
         require(groupTotal == 0, "member group set cleared");
-        (memberIds, memberTotal) = executor.joinedMemberIdsByGroupId(GROUP_ID, 0, 10, false);
+        (memberIds, memberTotal) = groupJoin.currentMemberIdsByGroupId(GROUP_ID, 0, 10, false);
         require(memberTotal == 0, "group member set cleared");
-        (memberIds, memberTotal) = executor.joinedMemberIds(0, 10, false);
+        (memberIds, memberTotal) = groupJoin.currentMemberIds(0, 10, false);
         require(memberTotal == 0, "global member set cleared");
-        (groupIds, groupTotal) = executor.joinedGroupIds(0, 10, false);
+        (groupIds, groupTotal) = groupJoin.currentGroupIds(0, 10, false);
         require(groupTotal == 0, "global group set cleared");
     }
 
@@ -102,19 +102,19 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         _join(MEMBER2_ID, 1e18, 0);
         _join(PROVIDER_ID, 1e18, 0);
 
-        (uint256[] memory memberIds, uint256 total) = executor.joinedMemberIdsByGroupId(GROUP_ID, 0, 2, false);
+        (uint256[] memory memberIds, uint256 total) = groupJoin.currentMemberIdsByGroupId(GROUP_ID, 0, 2, false);
         require(total == 3 && memberIds.length == 2, "first page");
         require(memberIds[0] == MEMBER1_ID && memberIds[1] == MEMBER2_ID, "forward order");
-        (memberIds, total) = executor.joinedMemberIdsByGroupId(GROUP_ID, 1, 10, false);
+        (memberIds, total) = groupJoin.currentMemberIdsByGroupId(GROUP_ID, 1, 10, false);
         require(total == 3 && memberIds.length == 2 && memberIds[0] == MEMBER2_ID, "offset page");
-        (memberIds, total) = executor.joinedMemberIdsByGroupId(GROUP_ID, 5, 10, false);
+        (memberIds, total) = groupJoin.currentMemberIdsByGroupId(GROUP_ID, 5, 10, false);
         require(total == 3 && memberIds.length == 0, "out of range");
-        (memberIds, total) = executor.joinedMemberIdsByGroupId(GROUP_ID, 0, 0, false);
+        (memberIds, total) = groupJoin.currentMemberIdsByGroupId(GROUP_ID, 0, 0, false);
         require(total == 3 && memberIds.length == 0, "zero limit returns total only");
-        (memberIds, total) = executor.joinedMemberIdsByGroupId(GROUP_ID, 0, 10, true);
+        (memberIds, total) = groupJoin.currentMemberIdsByGroupId(GROUP_ID, 0, 10, true);
         require(total == 3 && memberIds.length == 3 && memberIds[0] == PROVIDER_ID, "reverse order");
 
-        (uint256[] memory groupIds, uint256 groupTotal) = executor.joinedGroupIds(0, 10, false);
+        (uint256[] memory groupIds, uint256 groupTotal) = groupJoin.currentGroupIds(0, 10, false);
         require(groupTotal == 1 && groupIds[0] == GROUP_ID, "global groups");
     }
 
@@ -127,12 +127,12 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         _deactivateGroup(GROUP_ID);
         require(!groupManager.isGroupActive(address(token), ACTION_ID, GROUP_ID), "inactive");
         require(executor.isGroupMember(GROUP_ID, MEMBER1_ID), "membership untouched");
-        (uint256[] memory memberIds, uint256 total) = executor.joinedMemberIdsByGroupId(GROUP_ID, 0, 10, false);
+        (uint256[] memory memberIds, uint256 total) = groupJoin.currentMemberIdsByGroupId(GROUP_ID, 0, 10, false);
         require(total == 1 && memberIds[0] == MEMBER1_ID, "index untouched");
 
         _exit(MEMBER1_ID);
         require(!executor.isGroupMember(GROUP_ID, MEMBER1_ID), "exit after deactivation");
-        (memberIds, total) = executor.joinedMemberIdsByGroupId(GROUP_ID, 0, 10, false);
+        (memberIds, total) = groupJoin.currentMemberIdsByGroupId(GROUP_ID, 0, 10, false);
         require(total == 0, "cleared on last exit");
     }
 
@@ -150,21 +150,21 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         _join(MEMBER1_ID, 1e18, 0);
         _joinOn(address(token), ACTION_2, GROUP_B_ID, MEMBER1_ID, 1e18);
 
-        (uint256[] memory groupIds, uint256 groupTotal) = executor.joinedGroupIdsByMemberId(MEMBER1_ID, 0, 10, false);
+        (uint256[] memory groupIds, uint256 groupTotal) = groupJoin.currentGroupIdsByMemberId(MEMBER1_ID, 0, 10, false);
         require(groupTotal == 2 && groupIds[0] == GROUP_ID && groupIds[1] == GROUP_B_ID, "two groups");
-        (groupIds, groupTotal) = executor.joinedGroupIds(0, 10, false);
+        (groupIds, groupTotal) = groupJoin.currentGroupIds(0, 10, false);
         require(groupTotal == 2, "global groups two");
-        (uint256[] memory memberIds, uint256 memberTotal) = executor.joinedMemberIdsByGroupId(GROUP_B_ID, 0, 10, false);
+        (uint256[] memory memberIds, uint256 memberTotal) = groupJoin.currentMemberIdsByGroupId(GROUP_B_ID, 0, 10, false);
         require(memberTotal == 1 && memberIds[0] == MEMBER1_ID, "group B member");
 
         _exitOn(address(token), ACTION_2, MEMBER1_ID);
-        (groupIds, groupTotal) = executor.joinedGroupIdsByMemberId(MEMBER1_ID, 0, 10, false);
+        (groupIds, groupTotal) = groupJoin.currentGroupIdsByMemberId(MEMBER1_ID, 0, 10, false);
         require(groupTotal == 1 && groupIds[0] == GROUP_ID, "one group left");
-        (groupIds, groupTotal) = executor.joinedGroupIds(0, 10, false);
+        (groupIds, groupTotal) = groupJoin.currentGroupIds(0, 10, false);
         require(groupTotal == 1 && groupIds[0] == GROUP_ID, "global group removed");
 
         _exit(MEMBER1_ID);
-        (groupIds, groupTotal) = executor.joinedGroupIdsByMemberId(MEMBER1_ID, 0, 10, false);
+        (groupIds, groupTotal) = groupJoin.currentGroupIdsByMemberId(MEMBER1_ID, 0, 10, false);
         require(groupTotal == 0, "all cleared");
     }
 
@@ -180,22 +180,22 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         _join(MEMBER1_ID, 2e18, PROVIDER_ID);
 
         (uint256[] memory memberIds, uint256[] memory joinedRounds, uint256 total) =
-            executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 0, 10, false);
+            groupMemberRelation.memberIdsByParentId(GROUP_ID, PROVIDER_ID, 0, 10, false);
         require(total == 1 && memberIds.length == 1 && memberIds[0] == MEMBER1_ID, "provider downstream");
         require(joinedRounds[0] == round + 1, "relation phase carried");
 
         (uint256[] memory groupIds, uint256 groupTotal) =
-            executor.groupIdsWithAttributionByProviderId(PROVIDER_ID, 0, 10, false);
+            groupMemberRelation.groupIdsWithChildrenByParentId(PROVIDER_ID, 0, 10, false);
         require(groupTotal == 1 && groupIds[0] == GROUP_ID, "provider groups");
 
         (memberIds, joinedRounds, total) =
-            executor.memberIdsWithAttributionByProviderIdByGroupId(GROUP_ID, GROUP_ID, 0, 10, false);
+            groupMemberRelation.memberIdsByParentId(GROUP_ID, GROUP_ID, 0, 10, false);
         require(total == 1 && memberIds[0] == PROVIDER_ID && joinedRounds[0] == round + 1, "owner downstream");
 
         // A quota grant is an authorisation, not an attribution: the roster only moves on a join.
         _grantQuota(PROVIDER_ID, MEMBER2_ID, 1e18);
         (memberIds,, total) =
-            executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 0, 10, false);
+            groupMemberRelation.memberIdsByParentId(GROUP_ID, PROVIDER_ID, 0, 10, false);
         require(total == 1 && memberIds[0] == MEMBER1_ID, "grant alone stays out");
     }
 
@@ -212,7 +212,7 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         _exit(MEMBER1_ID);
         require(!executor.isGroupMember(GROUP_ID, MEMBER1_ID), "membership ends on last exit");
         (uint256[] memory memberIds, uint256[] memory joinedRounds, uint256 total) =
-            executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 0, 10, false);
+            groupMemberRelation.memberIdsByParentId(GROUP_ID, PROVIDER_ID, 0, 10, false);
         require(total == 1 && memberIds[0] == MEMBER1_ID, "attribution outlives the membership index");
 
         uint256 laterRound = firstRound + 1;
@@ -222,10 +222,10 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         _join(MEMBER1_ID, 1e18, 0);
 
         (memberIds, joinedRounds, total) =
-            executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 0, 10, false);
+            groupMemberRelation.memberIdsByParentId(GROUP_ID, PROVIDER_ID, 0, 10, false);
         require(total == 1 && memberIds[0] == MEMBER1_ID && joinedRounds[0] == firstRound + 1, "first hop is permanent");
         (memberIds,, total) =
-            executor.memberIdsWithAttributionByProviderIdByGroupId(GROUP_ID, GROUP_ID, 0, 10, false);
+            groupMemberRelation.memberIdsByParentId(GROUP_ID, GROUP_ID, 0, 10, false);
         require(total == 1 && memberIds[0] == PROVIDER_ID, "re-join does not repoint the first hop");
     }
 
@@ -247,13 +247,44 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         _joinOn(address(token), ACTION_2, GROUP_ID, MEMBER1_ID, 1e18);
 
         (uint256[] memory memberIds, uint256[] memory joinedRounds, uint256 total) =
-            executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 0, 10, false);
+            groupMemberRelation.memberIdsByParentId(GROUP_ID, PROVIDER_ID, 0, 10, false);
         require(total == 1 && memberIds[0] == MEMBER1_ID, "one entry across actions");
-        (uint256 attributedTo, uint256 attributedRound) = executor.providerAttribution(GROUP_ID, MEMBER1_ID);
+        (uint256 attributedTo, uint256 attributedRound) = groupMemberRelation.parentId(GROUP_ID, MEMBER1_ID);
         require(attributedTo == PROVIDER_ID && joinedRounds[0] == attributedRound, "phase matches");
         (uint256[] memory groupIds, uint256 groupTotal) =
-            executor.groupIdsWithAttributionByProviderId(PROVIDER_ID, 0, 10, false);
+            groupMemberRelation.groupIdsWithChildrenByParentId(PROVIDER_ID, 0, 10, false);
         require(groupTotal == 1 && groupIds[0] == GROUP_ID, "group listed once");
+    }
+
+    function testGroupsWithParentArePermanentUniqueAndPaginated() external {
+        _openJoinPhase();
+        memberNFT.setOwner(GROUP_B_ID, GROUP_OWNER);
+        _activateGroupWith(GROUP_B_ID, "group B");
+        _fundJoinTokenFor(MEMBER1, 4e18);
+        _fundJoinTokenFor(GROUP_OWNER, 1e18);
+        _join(GROUP_ID, 1e18, 0);
+        _join(MEMBER1_ID, 1e18, 0);
+        _join(MEMBER1_ID, 1e18, 0);
+        _exit(MEMBER1_ID);
+        _joinAt(GROUP_B_ID, MEMBER1_ID, 1e18, 0);
+        _exit(MEMBER1_ID);
+        _join(MEMBER1_ID, 1e18, 0);
+        _exit(MEMBER1_ID);
+
+        (, uint256 currentCount) = groupJoin.currentGroupIdsByMemberId(MEMBER1_ID, 0, 0, false);
+        require(currentCount == 0, "all memberships ended");
+        (uint256[] memory ids, uint256 total) = groupMemberRelation.groupIdsWithParentByMemberId(MEMBER1_ID, 0, 2, false);
+        require(total == 2 && ids.length == 2 && ids[0] == GROUP_ID && ids[1] == GROUP_B_ID, "first relation order");
+        (ids, total) = groupMemberRelation.groupIdsWithParentByMemberId(MEMBER1_ID, 0, 1, true);
+        require(total == 2 && ids.length == 1 && ids[0] == GROUP_B_ID, "reverse page");
+        (ids, total) = groupMemberRelation.groupIdsWithParentByMemberId(MEMBER1_ID, 1, 2, true);
+        require(total == 2 && ids.length == 1 && ids[0] == GROUP_ID, "reverse offset");
+        (ids, total) = groupMemberRelation.groupIdsWithParentByMemberId(MEMBER1_ID, 2, 1, false);
+        require(total == 2 && ids.length == 0, "past end");
+        (ids, total) = groupMemberRelation.groupIdsWithParentByMemberId(MEMBER1_ID, 0, 0, false);
+        require(total == 2 && ids.length == 0, "count only");
+        (ids, total) = groupMemberRelation.groupIdsWithParentByMemberId(GROUP_ID, 0, 1, false);
+        require(total == 0 && ids.length == 0, "root has no parent");
     }
 
     function testAttributionIndexSeparatesGroups() external {
@@ -276,19 +307,19 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         uint256[] memory memberIds = _ids(MEMBER1_ID);
         uint256[] memory amounts = _ids(2e18);
         vm.prank(PROVIDER);
-        executor.addProviderQuotas(address(joinToken), GROUP_B_ID, PROVIDER_ID, memberIds, amounts);
+        groupJoin.addProviderQuotas(address(joinToken), GROUP_B_ID, PROVIDER_ID, memberIds, amounts);
         _join(MEMBER1_ID, 1e18, PROVIDER_ID);
         vm.prank(MEMBER1);
-        executor.join(address(token), ACTION_2, GROUP_B_ID, MEMBER1_ID, 1e18, PROVIDER_ID, new string[](0));
+        groupJoin.join(address(token), ACTION_2, GROUP_B_ID, MEMBER1_ID, 1e18, PROVIDER_ID, new string[](0));
 
         (uint256[] memory groupIds, uint256 groupTotal) =
-            executor.groupIdsWithAttributionByProviderId(PROVIDER_ID, 0, 10, false);
+            groupMemberRelation.groupIdsWithChildrenByParentId(PROVIDER_ID, 0, 10, false);
         require(groupTotal == 2 && groupIds[0] == GROUP_ID && groupIds[1] == GROUP_B_ID, "both groups listed");
         (uint256[] memory ids, uint256[] memory joinedRounds, uint256 total) =
-            executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 0, 10, false);
+            groupMemberRelation.memberIdsByParentId(GROUP_ID, PROVIDER_ID, 0, 10, false);
         require(total == 1 && ids[0] == MEMBER1_ID && joinedRounds[0] == 4, "group A page");
         (ids, joinedRounds, total) =
-            executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_B_ID, 0, 10, false);
+            groupMemberRelation.memberIdsByParentId(GROUP_B_ID, PROVIDER_ID, 0, 10, false);
         require(total == 1 && ids[0] == MEMBER1_ID && joinedRounds[0] == 4, "group B page");
     }
 
@@ -309,26 +340,26 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         _join(VERIFIER_ID, 1e18, PROVIDER_ID);
 
         (uint256[] memory memberIds, uint256[] memory joinedRounds, uint256 total) =
-            executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 0, 2, false);
+            groupMemberRelation.memberIdsByParentId(GROUP_ID, PROVIDER_ID, 0, 2, false);
         require(total == 3 && memberIds.length == 2, "first page");
         require(memberIds[0] == MEMBER1_ID && memberIds[1] == MEMBER2_ID, "forward order");
         require(joinedRounds[0] == round + 1 && joinedRounds[1] == round + 1, "phases align by index");
 
         (memberIds, joinedRounds, total) =
-            executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 1, 10, false);
+            groupMemberRelation.memberIdsByParentId(GROUP_ID, PROVIDER_ID, 1, 10, false);
         require(total == 3 && memberIds.length == 2 && memberIds[0] == MEMBER2_ID, "offset page");
         require(joinedRounds.length == memberIds.length, "rounds follow the page");
 
         (memberIds,, total) =
-            executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 5, 10, false);
+            groupMemberRelation.memberIdsByParentId(GROUP_ID, PROVIDER_ID, 5, 10, false);
         require(total == 3 && memberIds.length == 0, "out of range");
         (memberIds,, total) =
-            executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 0, 0, false);
+            groupMemberRelation.memberIdsByParentId(GROUP_ID, PROVIDER_ID, 0, 0, false);
         require(total == 3 && memberIds.length == 0, "zero limit returns total only");
 
         // Attribution is write-once, so the page order is insertion order and its reverse is stable.
         (memberIds,, total) =
-            executor.memberIdsWithAttributionByProviderIdByGroupId(PROVIDER_ID, GROUP_ID, 0, 10, true);
+            groupMemberRelation.memberIdsByParentId(GROUP_ID, PROVIDER_ID, 0, 10, true);
         require(total == 3 && memberIds.length == 3, "reverse page");
         require(
             memberIds[0] == VERIFIER_ID && memberIds[1] == MEMBER2_ID && memberIds[2] == MEMBER1_ID,
@@ -336,7 +367,7 @@ contract GroupActionIndexesTest is GroupActionExecutorTestBase {
         );
 
         for (uint256 i; i < 3; i++) {
-            (uint256 providerId,) = executor.providerAttribution(GROUP_ID, memberIds[i]);
+            (uint256 providerId,) = groupMemberRelation.parentId(GROUP_ID, memberIds[i]);
             require(providerId == PROVIDER_ID, "index mirrors the record");
         }
     }

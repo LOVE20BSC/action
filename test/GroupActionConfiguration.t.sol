@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
+import {IGroupJoinErrors} from "../src/interfaces/IGroupJoin.sol";
+
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {MAX_PROVIDER_LAYERS} from "../src/ProviderIncentives.sol";
 import {GroupActionCreationParams, IGroupActionExecutorErrors} from "../src/interfaces/IGroupActionExecutor.sol";
-import {IGroupActionManagerErrors} from "../src/interfaces/IGroupActionManager.sol";
 import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 import {ISubmitErrors} from "@core/interfaces/ISubmit.sol";
 
-contract GroupActionManagerTest is GroupActionExecutorTestBase {
+contract GroupActionConfigurationTest is GroupActionExecutorTestBase {
     uint256 internal constant ACTION_2 = 22;
     uint256 internal constant GROUP_8 = 8;
     uint256 internal constant GROUP_99 = 99;
@@ -228,10 +229,11 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
     }
 
     function testJoinTokenWithoutTotalSupplyIsRejected() external {
+        submit.setProposalExecutor(address(token), ACTION_2, address(executor));
         bytes memory wrongToken = _targetDataWith(address(0xdead), 0, 0, 0);
         vm.prank(address(submit));
         vm.expectRevert(
-            abi.encodeWithSelector(IGroupActionExecutorErrors.InvalidJoinTokenAddress.selector, address(0xdead))
+            abi.encodeWithSelector(IGroupJoinErrors.InvalidJoinTokenAddress.selector, address(0xdead))
         );
         executor.onProposalCreated(address(token), ACTION_2, wrongToken);
 
@@ -285,6 +287,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
     }
 
     function testOnProposalCreatedReverts() external {
+        submit.setProposalExecutor(address(token), ACTION_2, address(executor));
         bytes memory creationData = _targetData();
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotSubmit.selector, address(this)));
         executor.onProposalCreated(address(token), ACTION_2, creationData);
@@ -292,7 +295,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         GroupActionCreationParams memory params = _groupCreationParams();
         params.joinTokenAddress = address(0);
         vm.prank(address(submit));
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.ZeroJoinTokenAddress.selector));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.ZeroJoinTokenAddress.selector));
         executor.onProposalCreated(address(token), ACTION_2, abi.encode(params));
 
         params = _groupCreationParams();
@@ -314,7 +317,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         descriptions[0] = "a";
         descriptions[1] = "b";
         vm.prank(address(submit));
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionExecutorErrors.VerificationInfoLengthMismatch.selector, 1, 2));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.VerificationInfoLengthMismatch.selector, 1, 2));
         executor.onProposalCreated(address(token), ACTION_2, _targetDataWithSchema(keys, descriptions));
 
         string[] memory tooManyKeys = new string[](17);
@@ -325,7 +328,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         }
         vm.prank(address(submit));
         vm.expectRevert(
-            abi.encodeWithSelector(IGroupActionManagerErrors.TooManyVerificationEntries.selector, 17, 16)
+            abi.encodeWithSelector(IGroupJoinErrors.TooManyVerificationEntries.selector, 17, 16)
         );
         executor.onProposalCreated(
             address(token), ACTION_2, _targetDataWithSchema(tooManyKeys, tooManyDescriptions)
@@ -337,7 +340,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         oneDescription[0] = "d";
         vm.prank(address(submit));
         vm.expectRevert(
-            abi.encodeWithSelector(IGroupActionManagerErrors.VerificationKeyTooLong.selector, 0, 1025, 1024)
+            abi.encodeWithSelector(IGroupJoinErrors.VerificationKeyTooLong.selector, 0, 1025, 1024)
         );
         executor.onProposalCreated(address(token), ACTION_2, _targetDataWithSchema(longKey, oneDescription));
 
@@ -347,7 +350,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         longDescription[0] = string(new bytes(1025));
         vm.prank(address(submit));
         vm.expectRevert(
-            abi.encodeWithSelector(IGroupActionManagerErrors.VerificationDescriptionTooLong.selector, 0, 1025, 1024)
+            abi.encodeWithSelector(IGroupJoinErrors.VerificationDescriptionTooLong.selector, 0, 1025, 1024)
         );
         executor.onProposalCreated(address(token), ACTION_2, _targetDataWithSchema(oneKey, longDescription));
     }
@@ -385,59 +388,16 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         );
     }
 
-    function testOnProposalCreatedAtPhaseZeroGuardsDuplicateWithPersistentConfig() external {
+    function testMockedPhaseZeroCallbackStillGuardsAgainstDuplicateConfiguration() external {
+        // Core requires governance power before it calls the executor. Only the mock can do this at phase 0.
         _atPhase(0);
-        vm.prank(address(submit));
-        executor.onProposalCreated(address(token), ACTION_2, _targetData());
-
-        require(phase.currentPhase() == 0, "phase zero retained");
-        require(
-            executor.joinTokenAddress(address(token), ACTION_2) == address(joinToken),
-            "phase-zero join token stored"
-        );
-        require(
-            executor.requiredGroupActivationStakeAmount(address(token), ACTION_2) == ACTIVATION_STAKE,
-            "phase-zero activation stake stored"
-        );
-        require(
-            executor.maxJoinAmountRatio(address(token), ACTION_2) == PRECISION,
-            "phase-zero maximum ratio stored"
-        );
+        _createAction(ACTION_2);
+        require(!executor.isGroupActionCreated(address(token), ACTION_2), "zero means not created");
 
         vm.prank(address(submit));
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                IActionExecutorErrors.AlreadyCreated.selector,
-                address(token),
-                ACTION_2
-            )
-        );
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.AlreadyCreated.selector, address(token), ACTION_2));
         executor.onProposalCreated(address(token), ACTION_2, "");
-
-        bytes memory replacement =
-            _targetDataWith(address(token), 0, 0, 0);
-        vm.prank(address(submit));
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                IActionExecutorErrors.AlreadyCreated.selector,
-                address(token),
-                ACTION_2
-            )
-        );
-        executor.onProposalCreated(address(token), ACTION_2, replacement);
-
-        require(
-            executor.joinTokenAddress(address(token), ACTION_2) == address(joinToken),
-            "phase-zero join token retained"
-        );
-        require(
-            executor.requiredGroupActivationStakeAmount(address(token), ACTION_2) == ACTIVATION_STAKE,
-            "phase-zero activation stake retained"
-        );
-        require(
-            executor.maxJoinAmountRatio(address(token), ACTION_2) == PRECISION,
-            "phase-zero maximum ratio retained"
-        );
+        require(executor.joinTokenAddress(address(token), ACTION_2) == address(joinToken), "configuration retained");
     }
 
     function testOnProposalCreatedRejectsMalformedConfig() external {
@@ -478,6 +438,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
     }
 
     function testVerificationKeysMustBeNonemptyAndUnique() external {
+        submit.setProposalExecutor(address(token), ACTION_2, address(executor));
         string[] memory keys = new string[](3);
         keys[0] = "proof";
         keys[1] = "account";
@@ -485,17 +446,17 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
         string[] memory descriptions = new string[](3);
 
         vm.prank(address(submit));
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionManagerErrors.DuplicateVerificationKey.selector, 2, 0));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.DuplicateVerificationKey.selector, 2, 0));
         executor.onProposalCreated(address(token), ACTION_2, _targetDataWithSchema(keys, descriptions));
 
         keys[2] = "";
         vm.prank(address(submit));
-        vm.expectRevert(abi.encodeWithSelector(IGroupActionManagerErrors.VerificationKeyEmpty.selector, 2));
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.VerificationKeyEmpty.selector, 2));
         executor.onProposalCreated(address(token), ACTION_2, _targetDataWithSchema(keys, descriptions));
 
         keys[2] = "link";
         _createActionWith(ACTION_2, _targetDataWithSchema(keys, descriptions));
-        (string[] memory storedKeys,) = executor.verificationSchema(address(token), ACTION_2);
+        (string[] memory storedKeys,) = groupJoin.verificationSchema(address(token), ACTION_2);
         require(storedKeys.length == 3 && keccak256(bytes(storedKeys[2])) == keccak256(bytes("link")), "valid schema stored");
 
         vm.prank(address(submit));
@@ -602,7 +563,7 @@ contract GroupActionManagerTest is GroupActionExecutorTestBase {
     }
 }
 
-contract GroupActionManagerActivationPhaseTest is GroupActionExecutorTestBase {
+contract GroupActionActivationPhaseTest is GroupActionExecutorTestBase {
     function testActivationRecordsTheCurrentPhaseAndLocksThatPhase() external {
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
         _activateGroup();
@@ -640,7 +601,7 @@ contract GroupActionManagerActivationPhaseTest is GroupActionExecutorTestBase {
     }
 }
 
-contract GroupActionManagerMaxJoinAmountTest is GroupActionExecutorTestBase {
+contract GroupActionMaxJoinAmountTest is GroupActionExecutorTestBase {
     function testMaxJoinAmountSkipsActionsWithoutAJoinToken() external {
         uint256 unknownActionId = 999;
         _atPhase(CREATION_PHASE + 1);

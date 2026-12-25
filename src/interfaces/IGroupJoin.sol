@@ -2,6 +2,9 @@
 pragma solidity =0.8.37;
 
 import {IActionParticipation} from "./IActionParticipation.sol";
+import {IActionParticipationIndexes} from "./IActionParticipationIndexes.sol";
+import {IGroupActionIndexes} from "./IGroupActionIndexes.sol";
+import {IVerificationInfo} from "./IVerificationInfo.sol";
 
 struct JoinInfo {
     uint256 joinedRound;
@@ -24,7 +27,24 @@ struct ProviderQuotaInfo {
     uint256 boundActionId;
 }
 
-interface IGroupActionJoinEvents {
+interface IGroupJoinEvents {
+    event GroupJoinRegistered(
+        address indexed tokenAddress,
+        uint256 indexed actionId,
+        address indexed executor,
+        address joinTokenAddress,
+        uint8 callbackFlags,
+        uint256 createdPhase
+    );
+    event GroupJoinCallbackFailed(
+        address indexed tokenAddress,
+        uint256 indexed actionId,
+        uint256 indexed memberId,
+        uint256 round,
+        bytes4 callbackSelector,
+        uint256 errorLength,
+        bytes32 errorPrefix
+    );
     event GroupActionJoined(
         address indexed tokenAddress,
         uint256 indexed actionId,
@@ -51,6 +71,13 @@ interface IGroupActionJoinEvents {
         uint256 round,
         uint256 groupId
     );
+    event GroupActionVerificationInfoUpdated(
+        address indexed tokenAddress,
+        uint256 indexed actionId,
+        uint256 indexed memberId,
+        uint256 round,
+        string[] verificationValues
+    );
     event ProviderQuotaAdded(
         address indexed quotaTokenAddress,
         uint256 indexed groupId,
@@ -76,7 +103,21 @@ interface IGroupActionJoinEvents {
     );
 }
 
-interface IGroupActionJoinErrors {
+interface IGroupJoinErrors {
+    error ZeroJoinTokenAddress();
+    error InvalidJoinTokenAddress(address joinTokenAddress);
+    error InvalidGroupJoinCallbackFlags(uint8 callbackFlags);
+    error NoVerificationFields(
+        address tokenAddress,
+        uint256 actionId
+    );
+    error VerificationValueEmpty(uint256 index);
+    error VerificationValuesNotAllowedOnAppend();
+    error InvalidGroupJoinExecutor(
+        address tokenAddress,
+        uint256 actionId,
+        address executor
+    );
     error InexactJoinTokenTransfer(
         uint256 expected,
         uint256 received
@@ -97,19 +138,6 @@ interface IGroupActionJoinErrors {
         address tokenAddress,
         uint256 actionId,
         uint256 memberId
-    );
-    error ActionMaxJoinAmountExceeded(
-        uint256 memberId,
-        uint256 actual,
-        uint256 limit
-    );
-    error BelowMinJoinAmount(
-        uint256 actual,
-        uint256 minAmount
-    );
-    error WithdrawBelowMinJoinAmount(
-        uint256 actual,
-        uint256 minAmount
     );
     error WithdrawAmountExceeded(
         uint256 amount,
@@ -155,6 +183,29 @@ interface IGroupActionJoinErrors {
         uint256 existingProviderId,
         uint256 requestedProviderId
     );
+    error VerificationInfoLengthMismatch(
+        uint256 expected,
+        uint256 actual
+    );
+    error TooManyVerificationEntries(
+        uint256 count,
+        uint256 maxCount
+    );
+    error VerificationKeyEmpty(uint256 index);
+    error DuplicateVerificationKey(
+        uint256 index,
+        uint256 previousIndex
+    );
+    error VerificationKeyTooLong(
+        uint256 index,
+        uint256 length,
+        uint256 maxLength
+    );
+    error VerificationDescriptionTooLong(
+        uint256 index,
+        uint256 length,
+        uint256 maxLength
+    );
     error TooManyVerificationValues(
         uint256 count,
         uint256 maxCount
@@ -166,7 +217,48 @@ interface IGroupActionJoinErrors {
     );
 }
 
-interface IGroupActionJoin is IGroupActionJoinEvents, IGroupActionJoinErrors, IActionParticipation {
+interface IGroupJoin is
+    IGroupJoinEvents,
+    IGroupJoinErrors,
+    IVerificationInfo,
+    IActionParticipation,
+    IActionParticipationIndexes,
+    IGroupActionIndexes
+{
+    function GROUP_MANAGER_ADDRESS() external view returns (address);
+    function GROUP_MEMBER_RELATION_ADDRESS() external view returns (address);
+    function MEMBER_NFT_ADDRESS() external view returns (address);
+    function PHASE_ADDRESS() external view returns (address);
+    function SUBMIT_ADDRESS() external view returns (address);
+
+    function registerAction(
+        address tokenAddress,
+        uint256 actionId,
+        address participationTokenAddress,
+        string[] calldata verificationKeys,
+        string[] calldata verificationDescriptions,
+        uint8 callbackFlags
+    ) external;
+
+    function currentJoinRound() external view returns (uint256 round);
+
+    function ownAmountByMemberId(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 memberId
+    ) external view returns (uint256 amount);
+
+    // One-based position in the group's forward roster for this round. Returns (0, 0) if absent.
+    function memberPosition(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 memberId
+    ) external view returns (uint256 groupId, uint256 indexPlusOne);
+
+    // Supply every configured value on first entry and re-entry. Appends require an empty array.
     function join(
         address tokenAddress,
         uint256 actionId,
@@ -174,6 +266,14 @@ interface IGroupActionJoin is IGroupActionJoinEvents, IGroupActionJoinErrors, IA
         uint256 memberId,
         uint256 amount,
         uint256 providerId,
+        string[] calldata verificationValues
+    ) external;
+
+    // Only a participating member's current NFT holder can replace all values for the join round.
+    function updateVerificationInfo(
+        address tokenAddress,
+        uint256 actionId,
+        uint256 memberId,
         string[] calldata verificationValues
     ) external;
 
@@ -210,9 +310,10 @@ interface IGroupActionJoin is IGroupActionJoinEvents, IGroupActionJoinErrors, IA
         uint256 round,
         uint256 actionId,
         uint256 groupId
-    ) external view returns (uint256);
+    ) external view returns (uint256 amount);
 
-    function groupIdsByRound(
+    // Only groups with a positive participation balance in this action and round.
+    function groupIdsByActionId(
         address tokenAddress,
         uint256 round,
         uint256 actionId,
@@ -227,14 +328,25 @@ interface IGroupActionJoin is IGroupActionJoinEvents, IGroupActionJoinErrors, IA
             uint256 totalCount
         );
 
-    function joinedActionIdsByGroupId(
+    function actionIdsByGroupId(
         address tokenAddress,
-        uint256 groupId,
         uint256 round,
+        uint256 groupId,
         uint256 offset,
         uint256 limit,
         bool reverse
     ) external view returns (uint256[] memory actionIds, uint256 totalCount);
+
+    // Each amount is the sum of the corresponding member's own and provider balances for this round.
+    function memberAmountsByGroupId(
+        address tokenAddress,
+        uint256 round,
+        uint256 actionId,
+        uint256 groupId,
+        uint256 offset,
+        uint256 limit,
+        bool reverse
+    ) external view returns (uint256[] memory memberIds, uint256[] memory amounts, uint256 totalCount);
 
     function memberIdsByGroupId(
         address tokenAddress,
@@ -266,33 +378,6 @@ interface IGroupActionJoin is IGroupActionJoinEvents, IGroupActionJoinErrors, IA
         uint256 providerId,
         uint256[] calldata memberIds
     ) external;
-
-    function providerAttribution(
-        uint256 groupId,
-        uint256 memberId
-    ) external view returns (uint256 providerId, uint256 phase);
-
-    function groupIdsWithAttributionByProviderId(
-        uint256 providerId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory groupIds, uint256 totalCount);
-
-    function memberIdsWithAttributionByProviderIdByGroupId(
-        uint256 providerId,
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    )
-        external
-        view
-        returns (
-            uint256[] memory memberIds,
-            uint256[] memory phases,
-            uint256 totalCount
-        );
 
     function providerQuota(
         address quotaTokenAddress,

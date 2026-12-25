@@ -31,10 +31,10 @@ ANVIL_ACTION_KEYS = (
     "LP_EXECUTOR_ADDRESS",
     "GROUP_MANAGER_ADDRESS",
     "GROUP_MEMBER_RELATION_ADDRESS",
+    "GROUP_JOIN_ADDRESS",
     "GROUP_ACTION_EXECUTOR_ADDRESS",
     "GROUP_SERVICE_EXECUTOR_ADDRESS",
-    "GROUP_ACTION_JOIN_LIBRARY_ADDRESS",
-    "GROUP_ACTION_MANAGER_LIBRARY_ADDRESS",
+    "GROUP_JOIN_STORAGE_LIBRARY_ADDRESS",
     "GROUP_ACTION_REWARDS_LIBRARY_ADDRESS",
     "GROUP_ACTION_VERIFY_LIBRARY_ADDRESS",
     "GROUP_SERVICE_MEMBER_REWARDS_LIBRARY_ADDRESS",
@@ -153,7 +153,8 @@ CONSTRUCTOR_SLOTS = {
     "LpExecutor": ["MINT_ADDRESS"],
     "GroupManager": ["MINT_ADDRESS"],
     "GroupMemberRelation": ["GROUP_MANAGER_ADDRESS"],
-    "GroupActionExecutor": ["MINT_ADDRESS", "GROUP_MANAGER_ADDRESS", "GROUP_MEMBER_RELATION_ADDRESS"],
+    "GroupJoin": ["GROUP_MANAGER_ADDRESS"],
+    "GroupActionExecutor": ["MINT_ADDRESS", "GROUP_JOIN_ADDRESS"],
     "GroupServiceExecutor": ["GROUP_ACTION_EXECUTOR_ADDRESS"],
 }
 
@@ -405,15 +406,13 @@ def main():
             stub.write_text("#!/bin/sh\nexec " + shlex.quote(sys.executable) + " "
                             + shlex.quote(str(Path(__file__).resolve())) + " --fake " + tool + ' "$@"\n')
             stub.chmod(0o755)
-        names = ["LP_EXECUTOR", "GROUP_MANAGER", "GROUP_MEMBER_RELATION",
+        names = ["LP_EXECUTOR", "GROUP_MANAGER", "GROUP_MEMBER_RELATION", "GROUP_JOIN",
                  "GROUP_ACTION_EXECUTOR", "GROUP_SERVICE_EXECUTOR"]
         env = {name + "_ADDRESS": f"0x{index + 10:040x}" for index, name in enumerate(names)}
         contracts = list(env)
         libraries = [
-            {"name": "GroupActionJoin", "path": "src/GroupActionJoin.sol",
-             "field": "GROUP_ACTION_JOIN_LIBRARY_ADDRESS", "executor": "GROUP_ACTION_EXECUTOR"},
-            {"name": "GroupActionManager", "path": "src/GroupActionManager.sol",
-             "field": "GROUP_ACTION_MANAGER_LIBRARY_ADDRESS", "executor": "GROUP_ACTION_EXECUTOR"},
+            {"name": "GroupJoinStorage", "path": "src/GroupJoinStorage.sol",
+             "field": "GROUP_JOIN_STORAGE_LIBRARY_ADDRESS", "executor": "GROUP_JOIN"},
             {"name": "GroupActionVerify", "path": "src/GroupActionVerify.sol",
              "field": "GROUP_ACTION_VERIFY_LIBRARY_ADDRESS", "executor": "GROUP_ACTION_EXECUTOR"},
             {"name": "GroupActionRewards", "path": "src/GroupActionRewards.sol",
@@ -451,11 +450,20 @@ def main():
             "PHASE_ADDRESS()(address)": "PHASE_ADDRESS"
         })
         getters("GROUP_MEMBER_RELATION", {
+            "GROUP_JOIN_ADDRESS()(address)": "GROUP_JOIN_ADDRESS",
             "GROUP_MANAGER_ADDRESS()(address)": "GROUP_MANAGER_ADDRESS",
             "MEMBER_NFT_ADDRESS()(address)": "MEMBER_NFT_ADDRESS",
             "PHASE_ADDRESS()(address)": "PHASE_ADDRESS"
         })
+        getters("GROUP_JOIN", {
+            "GROUP_MANAGER_ADDRESS()(address)": "GROUP_MANAGER_ADDRESS",
+            "GROUP_MEMBER_RELATION_ADDRESS()(address)": "GROUP_MEMBER_RELATION_ADDRESS",
+            "MEMBER_NFT_ADDRESS()(address)": "MEMBER_NFT_ADDRESS",
+            "PHASE_ADDRESS()(address)": "PHASE_ADDRESS",
+            "SUBMIT_ADDRESS()(address)": "SUBMIT_ADDRESS"
+        })
         getters("GROUP_ACTION_EXECUTOR", {
+            "GROUP_JOIN_ADDRESS()(address)": "GROUP_JOIN_ADDRESS",
             "GROUP_MANAGER_ADDRESS()(address)": "GROUP_MANAGER_ADDRESS",
             "GROUP_MEMBER_RELATION_ADDRESS()(address)": "GROUP_MEMBER_RELATION_ADDRESS"
         })
@@ -479,6 +487,7 @@ def main():
             executor = env[lib["executor"] + "_ADDRESS"].lower()
             code[executor] = code.get(executor, "0x") + env[lib["field"]][2:].lower()
         executor_contracts = {
+            "GROUP_JOIN": "GroupJoin",
             "GROUP_ACTION_EXECUTOR": "GroupActionExecutor",
             "GROUP_SERVICE_EXECUTOR": "GroupServiceExecutor",
         }
@@ -548,7 +557,7 @@ def main():
         def write_broadcast(omit=None, executor_addresses=None, extra_return=False, extra_library=False):
             # 故意打乱顺序：任何按位置切片解析库的回归都会与期望映射不符。
             order = ["GroupServicePartners", "GroupActionRewards", "GroupServiceMemberRewards",
-                     "GroupActionVerify", "GroupActionJoin", "GroupActionManager"]
+                     "GroupActionVerify", "GroupJoinStorage"]
             entries = [fqn(lib) + ":" + env[lib["field"]]
                        for name in order for lib in libraries
                        if lib["name"] == name and lib["field"] != omit]
@@ -620,16 +629,20 @@ def main():
             expected_sources = ["src/LpExecutor.sol:LpExecutor",
                                 "src/GroupManager.sol:GroupManager",
                                 "src/GroupMemberRelation.sol:GroupMemberRelation",
+                                "src/GroupJoin.sol:GroupJoin",
                                 "src/GroupActionExecutor.sol:GroupActionExecutor",
                                 "src/GroupServiceExecutor.sol:GroupServiceExecutor",
                                 *[fqn(lib) for lib in libraries]]
             assert all(source in by_source for source in expected_sources), (expected_sources, log)
+            group_join = by_source["src/GroupJoin.sol:GroupJoin"]
+            assert library_args(group_join) == expected_library_args("GROUP_JOIN")
             group_action = by_source["src/GroupActionExecutor.sol:GroupActionExecutor"]
             assert library_args(group_action) == expected_library_args("GROUP_ACTION_EXECUTOR")
             group_service = by_source["src/GroupServiceExecutor.sol:GroupServiceExecutor"]
             assert library_args(group_service) == expected_library_args("GROUP_SERVICE_EXECUTOR")
             for source in ("src/LpExecutor.sol:LpExecutor", "src/GroupManager.sol:GroupManager",
-                           "src/GroupMemberRelation.sol:GroupMemberRelation", *[fqn(lib) for lib in libraries]):
+                           "src/GroupMemberRelation.sol:GroupMemberRelation",
+                           *[fqn(lib) for lib in libraries]):
                 assert library_args(by_source[source]) == []
 
         write_account()
@@ -644,7 +657,7 @@ def main():
                          + "GROUPSERVICE_ADDR=" + env["GROUP_SERVICE_EXECUTOR_ADDRESS"] + "\n")
         result, _ = run("21_check.sh", False, ("test",))
         assert "key set mismatch" in result.stdout + result.stderr, result.stdout + result.stderr
-        legacy_fields = contracts + [lib["field"] for lib in libraries[:3]]
+        legacy_fields = contracts + [lib["field"] for lib in libraries if lib["executor"] == "GROUP_ACTION_EXECUTOR"]
         saved.write_text("".join(f"{field}={env[field]}\n" for field in legacy_fields)
                          + "GROUP_PARTNERS_LIBRARY_ADDRESS=0x" + "11" * 20 + "\n")
         result, log = run("21_check.sh", False, ("test",))
@@ -652,14 +665,14 @@ def main():
         assert "key set mismatch" in output and "script/deploy/one_click_deploy.sh test" in output, output
         assert not log, log
         # 地址格式非法（这里是零地址）：在逐项 cast 之前显式失败，不误报成「未部署」。
-        saved.write_text(address_file_text(overrides={"GROUP_ACTION_JOIN_LIBRARY_ADDRESS": "0x0"}))
+        saved.write_text(address_file_text(overrides={"GROUP_ACTION_REWARDS_LIBRARY_ADDRESS": "0x0"}))
         result, _ = run("21_check.sh", False, ("test",))
         assert "missing or invalid" in result.stdout + result.stderr, result.stdout + result.stderr
         saved.write_text(address_file_text())
         # 同一 Executor 内互换两个库地址：仅检查地址出现会误通过，完整字节码比对必须失败。
         saved.write_text(address_file_text(overrides={
-            "GROUP_ACTION_JOIN_LIBRARY_ADDRESS": env["GROUP_ACTION_VERIFY_LIBRARY_ADDRESS"],
-            "GROUP_ACTION_VERIFY_LIBRARY_ADDRESS": env["GROUP_ACTION_JOIN_LIBRARY_ADDRESS"]}))
+            "GROUP_ACTION_REWARDS_LIBRARY_ADDRESS": env["GROUP_ACTION_VERIFY_LIBRARY_ADDRESS"],
+            "GROUP_ACTION_VERIFY_LIBRARY_ADDRESS": env["GROUP_ACTION_REWARDS_LIBRARY_ADDRESS"]}))
         result, _ = run("21_check.sh", False, ("test",))
         assert "GroupActionExecutor runtime does not match" in result.stdout + result.stderr, \
             result.stdout + result.stderr
@@ -682,6 +695,9 @@ def main():
         for contract, signature in [("LP_EXECUTOR", "MINT_ADDRESS()(address)"),
                 ("LP_EXECUTOR", "SUBMIT_ADDRESS()(address)"), ("LP_EXECUTOR", "VOTE_ADDRESS()(address)"),
                 ("LP_EXECUTOR", "STAKE_ADDRESS()(address)"), ("LP_EXECUTOR", "PAIR_FACTORY_ADDRESS()(address)"),
+                ("GROUP_JOIN", "GROUP_MEMBER_RELATION_ADDRESS()(address)"),
+                ("GROUP_MEMBER_RELATION", "GROUP_JOIN_ADDRESS()(address)"),
+                ("GROUP_ACTION_EXECUTOR", "GROUP_JOIN_ADDRESS()(address)"),
                 ("GROUP_SERVICE_EXECUTOR", "PHASE_ADDRESS()(address)"),
                 ("GROUP_SERVICE_EXECUTOR", "LAUNCH_ADDRESS()(address)"),
                 ("STAKE", "MEMBER_NFT_ADDRESS()(address)"),
@@ -690,10 +706,10 @@ def main():
                 ("LAUNCH", "PAIR_FACTORY_ADDRESS()(address)")]:
             wrong_value = "0x" + "98" * 20 if signature.endswith("(address)") else "false" if signature.endswith("(bool)") else "[999]"
             run("21_check.sh", False, ("test",), BAD_CALL=env[contract + "_ADDRESS"].lower() + "/" + signature, BAD_VALUE=wrong_value)
-        # 地址无代码时每个对象只计一次失败（3 合约 + 6 库 + Stake 派生源 3 = 12），
-        # 不因 runtime 比对重复计数。
+        # 每个合约、链接库和三个外部依赖（Stake、Factory、Router）各计一次失败。
         result, _ = run("21_check.sh", False, ("test",), RPC_CODE_ERROR="1")
-        assert "14 verification(s) failed" in result.stdout, result.stdout
+        expected_failures = len(all_fields) + 3
+        assert f"{expected_failures} verification(s) failed" in result.stdout, result.stdout
         run("21_check.sh", False, ("test",), INSPECT_FAIL="1")
         run("21_check.sh", False, ("test",), RPC_CHAIN="56")
         # 地址比较大小写不敏感：配置写大写、链上读到小写，仍应通过（配置值由步骤自行载入）。
@@ -802,7 +818,7 @@ def main():
         # 产物出现未知库：不能静默忽略。
         write_broadcast(extra_library=True)
         result, _ = run("11_deploy.sh", False, ("test",))
-        assert "Expected 6 linked libraries, found 7" in result.stdout + result.stderr, \
+        assert "Expected 5 linked libraries, found 6" in result.stdout + result.stderr, \
             result.stdout + result.stderr
         assert saved.read_text() == saved_before, saved.read_text()
         # 广播已上链后校验失败：日志必须保留，地址记录只能从它恢复。
@@ -837,41 +853,42 @@ def main():
         assert kept_log.exists(), kept_log
         kept_log.unlink()
         # 地址文件缺库地址且环境未提供：验证步必须在提交任何请求前失败。
-        saved.write_text(address_file_text(omit="GROUP_ACTION_JOIN_LIBRARY_ADDRESS"))
-        missing_library = base.pop("GROUP_ACTION_JOIN_LIBRARY_ADDRESS")
+        saved.write_text(address_file_text(omit="GROUP_ACTION_REWARDS_LIBRARY_ADDRESS"))
+        missing_library = base.pop("GROUP_ACTION_REWARDS_LIBRARY_ADDRESS")
         result, log = run("31_verify.sh", False, ("test",))
-        base["GROUP_ACTION_JOIN_LIBRARY_ADDRESS"] = missing_library
-        assert "GROUP_ACTION_JOIN_LIBRARY_ADDRESS" in result.stdout + result.stderr, result.stdout + result.stderr
+        base["GROUP_ACTION_REWARDS_LIBRARY_ADDRESS"] = missing_library
+        assert "GROUP_ACTION_REWARDS_LIBRARY_ADDRESS" in result.stdout + result.stderr, result.stdout + result.stderr
         assert not any(call[0] == "forge" for call in log)
         saved.write_text(address_file_text())
         result, _ = run("31_verify.sh", False, ("test",), VERIFY_FAIL="src/LpExecutor.sol:LpExecutor")
         assert "Source verification succeeded" not in result.stdout
         result, log = run("31_verify.sh", False, ("test",), VERIFY_FAIL="src/GroupServiceExecutor.sol:GroupServiceExecutor")
         assert source_of(verify_calls(log)[-1]) == "src/GroupServiceExecutor.sol:GroupServiceExecutor", log
-        result, log = run("31_verify.sh", False, ("test",), VERIFY_FAIL="src/GroupActionJoin.sol:GroupActionJoin")
-        assert any(source_of(call) == "src/GroupActionJoin.sol:GroupActionJoin" for call in verify_calls(log)), log
+        result, log = run("31_verify.sh", False, ("test",), VERIFY_FAIL="src/GroupJoin.sol:GroupJoin")
+        assert any(source_of(call) == "src/GroupJoin.sol:GroupJoin" for call in verify_calls(log)), log
         assert "Source verification succeeded" not in result.stdout
         _, log = run("31_verify.sh", args=("test",))
         assert_verify_plan(log)
         # Executor、Manager 与 Relation 的构造参数必须回填，且逐槽与 CONSTRUCTOR_SLOTS 对齐；
         encoder_calls = [call for call in log if call[:2] == ["cast", "abi-encode"]]
-        assert len(encoder_calls) == 5, encoder_calls
+        assert len(encoder_calls) == 6, encoder_calls
         for contract in CONSTRUCTOR_SLOTS:
             verify_constructor_arguments(action, contract, log, env)
         by_source = verifies_by_source(log)
         for source in ("src/LpExecutor.sol:LpExecutor", "src/GroupManager.sol:GroupManager",
                        "src/GroupMemberRelation.sol:GroupMemberRelation",
+                       "src/GroupJoin.sol:GroupJoin",
                        "src/GroupActionExecutor.sol:GroupActionExecutor",
                        "src/GroupServiceExecutor.sol:GroupServiceExecutor"):
             assert by_source[source][by_source[source].index("--constructor-args") + 1] == "0x1234", by_source[source]
         # 首个 constructor(address) 编码失败时，在任何源码验证前中止。
         ctor_address_calls = [call for call in encoder_calls if call[2] == "constructor(address)"]
-        assert len(ctor_address_calls) == 4, ctor_address_calls
+        assert len(ctor_address_calls) == 5, ctor_address_calls
         result, log = run("31_verify.sh", False, ("test",), ABI_ENCODE_FAIL="constructor(address)")
         assert "Failed to encode LpExecutor constructor arguments" in result.stdout, result.stdout
         assert not any(call[0] == "forge" for call in log)
         for arg_key, label in [("GROUP_MANAGER_ADDRESS", "GroupMemberRelation"),
-                               ("GROUP_MEMBER_RELATION_ADDRESS", "GroupActionExecutor"),
+                               ("GROUP_JOIN_ADDRESS", "GroupActionExecutor"),
                                ("GROUP_ACTION_EXECUTOR_ADDRESS", "GroupServiceExecutor")]:
             result, log = run("31_verify.sh", False, ("test",), ABI_ENCODE_FAIL_ARG=env[arg_key])
             assert f"Failed to encode {label} constructor arguments" in result.stdout, result.stdout

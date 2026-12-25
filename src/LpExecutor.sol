@@ -466,14 +466,14 @@ contract LpExecutor is ILpExecutor, ExecutorBase {
         return _joinedAmountByMemberId[tokenAddress][actionId][memberId].value(round);
     }
 
-    function joinedActionIdsByMemberId(
+    function currentActionIdsByMemberId(
         address tokenAddress,
         uint256 memberId,
         uint256 offset,
         uint256 limit,
         bool reverse
     ) external view override returns (uint256[] memory actionIds, uint256 totalCount) {
-        return ParticipationIndexes.joinedActionIdsByMemberId(
+        return ParticipationIndexes.currentActionIdsByMemberId(
             _participationIndexes, tokenAddress, memberId, offset, limit, reverse
         );
     }

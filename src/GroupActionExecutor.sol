@@ -5,20 +5,20 @@ import {MAX_PROVIDER_LAYERS as PROVIDER_LAYER_LIMIT} from "./ProviderIncentives.
 import {GroupActionStorage} from "./GroupActionStorage.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
 import {GroupActionRewards} from "./GroupActionRewards.sol";
-import {GroupActionManager} from "./GroupActionManager.sol";
-import {GroupActionJoin} from "./GroupActionJoin.sol";
+import {GroupJoinCallbacks} from "./GroupJoinCallbacks.sol";
+import {IGroupJoin, JoinInfo} from "./interfaces/IGroupJoin.sol";
+import {GroupJoinContext} from "./interfaces/IGroupJoinExecutor.sol";
 import {GroupActionVerify} from "./GroupActionVerify.sol";
 import {ProposalReward} from "./ProposalReward.sol";
-import {IGroupManager} from "./interfaces/IGroupManager.sol";
 import {IGroupManagerExecutorErrors} from "./interfaces/IGroupManagerExecutor.sol";
-import {IGroupMemberRelation} from "./interfaces/IGroupMemberRelation.sol";
 import {ExecutorBase} from "./ExecutorBase.sol";
-import {IGroupActionExecutor, IGroupActionExecutorErrors} from "./interfaces/IGroupActionExecutor.sol";
+import {IGroupActionExecutor, GroupActionCreationParams} from "./interfaces/IGroupActionExecutor.sol";
 import {VerifierElectionStatus, VerifierStakeWithdrawalStatus} from "./interfaces/IGroupActionVerify.sol";
 import {MemberRewardStatus} from "./interfaces/IMemberRewardExecutor.sol";
-import {JoinInfo, ProviderQuotaInfo} from "./interfaces/IGroupActionJoin.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
-import {LowLevelCall} from "@openzeppelin/contracts/utils/LowLevelCall.sol";
+import {IVote} from "@core/interfaces/IVote.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     uint256 public constant MAX_PROVIDER_LAYERS = PROVIDER_LAYER_LIMIT;
@@ -28,11 +28,21 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     address public immutable GROUP_MEMBER_RELATION_ADDRESS;
 
     // forge-lint: disable-next-item(missing-zero-check)
-    constructor(address mintAddress, address groupManagerAddress, address groupMemberRelationAddress)
+    constructor(address mintAddress, address groupJoinAddress)
         ExecutorBase(mintAddress)
     {
-        GROUP_MANAGER_ADDRESS = groupManagerAddress;
-        GROUP_MEMBER_RELATION_ADDRESS = groupMemberRelationAddress;
+        _layout.GROUP_JOIN = IGroupJoin(groupJoinAddress);
+        GROUP_MANAGER_ADDRESS = _layout.GROUP_JOIN.GROUP_MANAGER_ADDRESS();
+        GROUP_MEMBER_RELATION_ADDRESS = _layout.GROUP_JOIN.GROUP_MEMBER_RELATION_ADDRESS();
+    }
+
+    function GROUP_JOIN_ADDRESS() external view returns (address groupJoinAddress) {
+        return address(_layout.GROUP_JOIN);
+    }
+
+    modifier onlyGroupJoin() {
+        if (msg.sender != address(_layout.GROUP_JOIN)) revert NotGroupJoin(msg.sender);
+        _;
     }
 
     modifier onlyGroupManager() {
@@ -42,11 +52,8 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
 
     function _protocol() internal view returns (GroupActionStorage.Protocol memory protocol) {
         protocol.mintAddress = MINT_ADDRESS;
-        protocol.stakeAddress = STAKE_ADDRESS;
         protocol.memberNFTAddress = MEMBER_NFT_ADDRESS;
         protocol.phaseAddress = PHASE_ADDRESS;
-        protocol.voteAddress = VOTE_ADDRESS;
-        protocol.groupManagerAddress = GROUP_MANAGER_ADDRESS;
         protocol.groupMemberRelationAddress = GROUP_MEMBER_RELATION_ADDRESS;
     }
 
@@ -80,10 +87,6 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256,
         uint256
     ) external view override onlyGroupManager {}
-
-    function minJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256) {
-        return _layout.minJoinAmountByActionId[tokenAddress][actionId];
-    }
 
     function maxJoinAmountRatio(address tokenAddress, uint256 actionId) external view returns (uint256) {
         return _layout.maxJoinAmountRatioByActionId[tokenAddress][actionId];
@@ -318,13 +321,67 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         if (_layout.joinTokenAddressByActionId[tokenAddress][proposalId] != address(0)) {
             revert AlreadyCreated(tokenAddress, proposalId);
         }
-        try GroupActionManager.onProposalCreated(_layout, _protocol(), tokenAddress, proposalId, creationData) {}
-        catch (bytes memory reason) {
-            try GroupActionManager.checkCreationEncoding(creationData) {} catch {
-                revert IGroupActionExecutorErrors.InvalidGroupActionCreationData(creationData.length);
-            }
-            LowLevelCall.bubbleRevert(reason);
+        // Only decoding failures are translated. Creation and registration errors propagate unchanged.
+        try this.decodeCreationParams(creationData) returns (GroupActionCreationParams memory params) {
+            _createAction(tokenAddress, proposalId, params);
+        } catch {
+            revert InvalidGroupActionCreationData(creationData.length);
         }
+    }
+
+    function decodeCreationParams(bytes calldata creationData)
+        external
+        pure
+        returns (GroupActionCreationParams memory params)
+    {
+        return abi.decode(creationData, (GroupActionCreationParams));
+    }
+
+    // GroupActionCreated below records the full configuration after registration succeeds.
+    // forge-lint: disable-next-item(missing-events-access-control)
+    function _createAction(address tokenAddress, uint256 actionId, GroupActionCreationParams memory params) private {
+        if (params.providerTraceDepth > MAX_PROVIDER_LAYERS) {
+            revert ProviderTraceDepthExceeded(params.providerTraceDepth, MAX_PROVIDER_LAYERS);
+        }
+        if (params.maxJoinAmountRatio > GroupActionStorage.PRECISION) {
+            revert InvalidMaxJoinAmountRatio(params.maxJoinAmountRatio);
+        }
+        if (params.verifierPunishmentRatio == 0 || params.verifierPunishmentRatio >= GroupActionStorage.PRECISION) {
+            revert InvalidVerifierPunishmentRatio(params.verifierPunishmentRatio);
+        }
+
+        if (params.minJoinAmount == 0) revert ZeroMinJoinAmount();
+        _layout.minJoinAmountByActionId[tokenAddress][actionId] = params.minJoinAmount;
+        _layout.joinTokenAddressByActionId[tokenAddress][actionId] = params.joinTokenAddress;
+        // Fixed at action creation. GroupManager records the amount paid by each group for its refund.
+        _layout.requiredGroupActivationStakeAmountByActionId[tokenAddress][actionId] = params.activationStakeAmount;
+        _layout.maxJoinAmountRatioByActionId[tokenAddress][actionId] = params.maxJoinAmountRatio;
+        _layout.requiredVerifierStakeByActionId[tokenAddress][actionId] = params.verifierStakeAmount;
+        _layout.verifierPunishmentRatioByActionId[tokenAddress][actionId] = params.verifierPunishmentRatio;
+        _layout.providerTraceDepthByActionId[tokenAddress][actionId] = params.providerTraceDepth;
+        _layout.createdRoundByActionId[tokenAddress][actionId] = _currentPhase();
+
+        _layout.GROUP_JOIN.registerAction(
+            tokenAddress,
+            actionId,
+            params.joinTokenAddress,
+            params.verificationKeys,
+            params.verificationDescriptions,
+            GroupJoinCallbacks.JOIN | GroupJoinCallbacks.WITHDRAW
+        );
+        emit GroupActionCreated({
+            tokenAddress: tokenAddress,
+            actionId: actionId,
+            joinTokenAddress: params.joinTokenAddress,
+            activationStakeAmount: params.activationStakeAmount,
+            minJoinAmount: params.minJoinAmount,
+            maxJoinAmountRatio: params.maxJoinAmountRatio,
+            verifierStakeAmount: params.verifierStakeAmount,
+            verifierPunishmentRatio: params.verifierPunishmentRatio,
+            providerTraceDepth: params.providerTraceDepth,
+            verificationKeys: params.verificationKeys,
+            verificationDescriptions: params.verificationDescriptions
+        });
     }
 
     function onProposalVoted(
@@ -339,320 +396,38 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     }
 
     function isGroupMember(uint256 groupId, uint256 memberId) external view returns (bool) {
-        return _layout.membershipCountByGroupIdByMemberId[groupId][memberId] != 0;
+        return _layout.GROUP_JOIN.isGroupMember(groupId, memberId);
     }
 
-    function providerAttribution(
-        uint256 groupId,
-        uint256 memberId
-    ) external view returns (uint256 providerId, uint256 phase) {
-        return IGroupMemberRelation(GROUP_MEMBER_RELATION_ADDRESS).parentId(groupId, memberId);
+    function isJoined(address tokenAddress, uint256 actionId, uint256 memberId) external view returns (bool joined) {
+        return _layout.createdRoundByActionId[tokenAddress][actionId] != 0
+            && _layout.GROUP_JOIN.isJoined(tokenAddress, actionId, memberId);
     }
 
-    function groupIdsWithAttributionByProviderId(
-        uint256 providerId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
-        return GroupActionJoin.groupIdsWithAttributionByProviderId(
-            _layout, _protocol(), providerId, offset, limit, reverse
-        );
-    }
-
-    function memberIdsWithAttributionByProviderIdByGroupId(
-        uint256 providerId,
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    )
+    function onGroupActionJoined(GroupJoinContext calldata context, string[] calldata)
         external
         view
-        returns (
-            uint256[] memory memberIds,
-            uint256[] memory phases,
-            uint256 totalCount
-        )
+        onlyGroupJoin
     {
-        return GroupActionJoin.memberIdsWithAttributionByProviderIdByGroupId(
-            _layout, _protocol(), providerId, groupId, offset, limit, reverse
+        uint256 minimum = _layout.minJoinAmountByActionId[context.tokenAddress][context.actionId];
+        JoinInfo memory info = _layout.GROUP_JOIN.joinInfo(
+            context.tokenAddress, context.round, context.actionId, context.memberId
         );
+        uint256 sourceAmount = context.providerId == 0 ? info.ownAmount : info.providerAmount;
+        if (sourceAmount < minimum) revert BelowMinJoinAmount(sourceAmount, minimum);
+        uint256 total = info.ownAmount + info.providerAmount;
+        uint256 maximum = maxJoinAmount(context.tokenAddress, context.actionId);
+        if (total > maximum) revert ActionMaxJoinAmountExceeded(context.memberId, total, maximum);
     }
 
-    // forge-lint: disable-next-item(missing-events-access-control)
-    function join(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 groupId,
-        uint256 memberId,
-        uint256 amount,
-        uint256 providerId,
-        string[] calldata verificationValues
-    ) external nonReentrant {
-        GroupActionJoin.join(
-            _layout, _protocol(), tokenAddress, actionId, groupId, memberId, amount, providerId, verificationValues
+    function onGroupActionWithdrawn(GroupJoinContext calldata context) external view onlyGroupJoin {
+        uint256 minimum = _layout.minJoinAmountByActionId[context.tokenAddress][context.actionId];
+        uint256 ownAmount = _layout.GROUP_JOIN.ownAmountByMemberId(
+            context.tokenAddress, context.round, context.actionId, context.groupId, context.memberId
         );
-    }
-
-    // forge-lint: disable-next-item(missing-events-access-control)
-    function withdraw(address tokenAddress, uint256 actionId, uint256 memberId, uint256 amount) external nonReentrant {
-        GroupActionJoin.withdraw(_layout, _protocol(), tokenAddress, actionId, memberId, amount);
-    }
-
-    // forge-lint: disable-next-item(missing-events-access-control)
-    function withdrawProviderQuotas(
-        address quotaTokenAddress,
-        uint256 groupId,
-        uint256 providerId,
-        uint256[] calldata memberIds,
-        uint256[] calldata amounts
-    ) external nonReentrant {
-        GroupActionJoin.withdrawProviderQuotas(
-            _layout, _protocol(), quotaTokenAddress, groupId, providerId, memberIds, amounts
-        );
-    }
-
-    // forge-lint: disable-next-item(missing-events-access-control)
-    function exit(address tokenAddress, uint256 actionId, uint256 memberId) external nonReentrant {
-        GroupActionJoin.exit(_layout, _protocol(), tokenAddress, actionId, memberId);
-    }
-
-    function joinInfo(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId
-    ) external view returns (JoinInfo memory info) {
-        _checkJoinRound(round);
-        return GroupActionJoin.joinInfo(_layout, tokenAddress, round, actionId, memberId);
-    }
-
-    function isJoined(
-        address tokenAddress,
-        uint256 actionId,
-        uint256 memberId
-    ) external view returns (bool joined) {
-        uint256 round = _joinRound();
-        if (round == 0) {
-            return false;
+        if (ownAmount != 0 && ownAmount < minimum) {
+            revert WithdrawBelowMinJoinAmount(ownAmount, minimum);
         }
-        return GroupActionStorage.memberAmountAt(_layout, tokenAddress, round, actionId, memberId) != 0;
-    }
-
-    function joinedAmountByGroupId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 groupId
-    ) external view returns (uint256) {
-        _checkJoinRound(round);
-        return GroupActionJoin.joinedAmountByGroupId(_layout, tokenAddress, round, actionId, groupId);
-    }
-
-    function groupIdsByRound(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
-        _checkJoinRound(round);
-        return GroupActionJoin.groupIdsByRound(_layout, tokenAddress, round, actionId, offset, limit, reverse);
-    }
-
-    function joinedActionIdsByGroupId(
-        address tokenAddress,
-        uint256 groupId,
-        uint256 round,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory actionIds, uint256 totalCount) {
-        _checkJoinRound(round);
-        return GroupActionJoin.joinedActionIdsByGroupId(_layout, tokenAddress, groupId, round, offset, limit, reverse);
-    }
-
-    function memberIdsByGroupId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory memberIds, uint256 totalCount) {
-        _checkJoinRound(round);
-        return GroupActionJoin.memberIdsByGroupId(_layout, tokenAddress, round, actionId, groupId, offset, limit, reverse);
-    }
-
-    function joinedActionIdsByMemberId(
-        address tokenAddress,
-        uint256 memberId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view override returns (uint256[] memory actionIds, uint256 totalCount) {
-        return GroupActionJoin.joinedActionIdsByMemberId(_layout, tokenAddress, memberId, offset, limit, reverse);
-    }
-
-    function memberIdsByActionId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view override returns (uint256[] memory memberIds, uint256 totalCount) {
-        _checkJoinRound(round);
-        return GroupActionJoin.memberIdsByActionId(_layout, tokenAddress, round, actionId, offset, limit, reverse);
-    }
-
-    // forge-lint: disable-next-item(missing-events-access-control)
-    function addProviderQuotas(
-        address quotaTokenAddress,
-        uint256 groupId,
-        uint256 providerId,
-        uint256[] calldata memberIds,
-        uint256[] calldata amounts
-    ) external nonReentrant {
-        GroupActionJoin.addProviderQuotas(
-            _layout, _protocol(), quotaTokenAddress, groupId, providerId, memberIds, amounts
-        );
-    }
-
-    // forge-lint: disable-next-item(missing-events-access-control)
-    function removeProviderQuotas(
-        address quotaTokenAddress,
-        uint256 groupId,
-        uint256 providerId,
-        uint256[] calldata memberIds
-    ) external nonReentrant {
-        GroupActionJoin.removeProviderQuotas(
-            _layout, _protocol(), quotaTokenAddress, groupId, providerId, memberIds
-        );
-    }
-
-    function providerQuota(
-        address quotaTokenAddress,
-        uint256 groupId,
-        uint256 providerId,
-        uint256 memberId
-    ) external view returns (ProviderQuotaInfo memory quota) {
-        return GroupActionJoin.providerQuota(_layout, quotaTokenAddress, groupId, providerId, memberId);
-    }
-
-    function quotaTokenAddressesByMemberId(
-        uint256 memberId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (address[] memory quotaTokenAddresses, uint256 totalCount) {
-        return GroupActionJoin.quotaTokenAddressesByMemberId(_layout, memberId, offset, limit, reverse);
-    }
-
-    function quotaGroupIdsByMemberId(
-        uint256 memberId,
-        address quotaTokenAddress,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
-        return GroupActionJoin.quotaGroupIdsByMemberId(
-            _layout, memberId, quotaTokenAddress, offset, limit, reverse
-        );
-    }
-
-    function providerQuotasByMemberId(
-        uint256 memberId,
-        address quotaTokenAddress,
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (ProviderQuotaInfo[] memory quotas, uint256 totalCount) {
-        return GroupActionJoin.providerQuotasByMemberId(
-            _layout, memberId, quotaTokenAddress, groupId, offset, limit, reverse
-        );
-    }
-
-    function quotaTokenAddressesByProviderId(
-        uint256 providerId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (address[] memory quotaTokenAddresses, uint256 totalCount) {
-        return GroupActionJoin.quotaTokenAddressesByProviderId(_layout, providerId, offset, limit, reverse);
-    }
-
-    function quotaGroupIdsByProviderId(
-        uint256 providerId,
-        address quotaTokenAddress,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
-        return GroupActionJoin.quotaGroupIdsByProviderId(
-            _layout, providerId, quotaTokenAddress, offset, limit, reverse
-        );
-    }
-
-    function providerQuotasByProviderId(
-        uint256 providerId,
-        address quotaTokenAddress,
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (ProviderQuotaInfo[] memory quotas, uint256 totalCount) {
-        return GroupActionJoin.providerQuotasByProviderId(
-            _layout, providerId, quotaTokenAddress, groupId, offset, limit, reverse
-        );
-    }
-
-    function joinedGroupIds(
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
-        return GroupActionJoin.joinedGroupIds(_layout, offset, limit, reverse);
-    }
-
-    function joinedGroupIdsByMemberId(
-        uint256 memberId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory groupIds, uint256 totalCount) {
-        return GroupActionJoin.joinedGroupIdsByMemberId(_layout, memberId, offset, limit, reverse);
-    }
-
-    function joinedTokenAddressesByGroupIdByMemberId(
-        uint256 groupId,
-        uint256 memberId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (address[] memory tokenAddresses, uint256 totalCount) {
-        return GroupActionJoin.joinedTokenAddressesByGroupIdByMemberId(_layout, groupId, memberId, offset, limit, reverse);
-    }
-
-    function joinedMemberIds(
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory memberIds, uint256 totalCount) {
-        return GroupActionJoin.joinedMemberIds(_layout, offset, limit, reverse);
-    }
-
-    function joinedMemberIdsByGroupId(
-        uint256 groupId,
-        uint256 offset,
-        uint256 limit,
-        bool reverse
-    ) external view returns (uint256[] memory memberIds, uint256 totalCount) {
-        return GroupActionJoin.joinedMemberIdsByGroupId(_layout, groupId, offset, limit, reverse);
     }
 
     // forge-lint: disable-next-item(missing-events-access-control)
@@ -708,7 +483,7 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 actionId,
         uint256 groupId
     ) external view returns (uint256) {
-        return _layout.verifiedMemberCountByGroupId[tokenAddress][actionId][round][groupId];
+        return _layout.verificationByGroupId[tokenAddress][actionId][round][groupId].verifiedMemberCount;
     }
 
     function isRoundVerified(
@@ -867,45 +642,32 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return GroupActionVerify.voterIdsByVerifierId(_layout, tokenAddress, round, actionId, verifierId, offset, limit, reverse);
     }
 
-    function verificationSchema(
-        address tokenAddress,
-        uint256 actionId
-    ) external view returns (string[] memory keys, string[] memory descriptions) {
-        return GroupActionVerify.verificationSchema(_layout, tokenAddress, actionId);
+    function minJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256) {
+        return _layout.minJoinAmountByActionId[tokenAddress][actionId];
     }
 
-    function verificationInfosByRound(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId
-    ) external view returns (string[] memory keys, string[] memory values) {
-        _checkJoinRound(round);
-        return GroupActionVerify.verificationInfosByRound(_layout, tokenAddress, round, actionId, memberId);
-    }
-
-    // forge-lint: disable-next-item(missing-events-access-control)
-    function maxJoinAmount(address tokenAddress, uint256 actionId) external view returns (uint256) {
-        return GroupActionManager.maxJoinAmount(_layout, _protocol(), tokenAddress, actionId);
-    }
-
-    function joinedAmountByActionId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId
-    ) external view returns (uint256 amount) {
-        _checkJoinRound(round);
-        return GroupActionJoin.joinedAmountByActionId(_layout, tokenAddress, round, actionId);
-    }
-
-    function joinedAmountByMemberId(
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 memberId
-    ) external view returns (uint256 amount) {
-        _checkJoinRound(round);
-        return GroupActionJoin.joinedAmountByMemberId(_layout, tokenAddress, round, actionId, memberId);
+    function maxJoinAmount(address tokenAddress, uint256 actionId) public view returns (uint256) {
+        uint256 round = _joinRound();
+        if (round == 0) {
+            return 0;
+        }
+        uint256 totalVoteAmount = IVote(VOTE_ADDRESS).totalVoteAmount(tokenAddress, round);
+        if (totalVoteAmount == 0) {
+            return 0;
+        }
+        uint256 actionVoteAmount = IVote(VOTE_ADDRESS).voteAmountByProposalId(tokenAddress, round, actionId);
+        if (actionVoteAmount == 0) {
+            return 0;
+        }
+        address participationTokenAddress = _layout.joinTokenAddressByActionId[tokenAddress][actionId];
+        if (participationTokenAddress == address(0)) return 0;
+        uint256 totalMinted = IERC20(participationTokenAddress).totalSupply();
+        uint256 baseAmount = Math.mulDiv(
+            totalMinted,
+            _layout.maxJoinAmountRatioByActionId[tokenAddress][actionId],
+            GroupActionStorage.PRECISION
+        );
+        return Math.mulDiv(baseAmount, actionVoteAmount, totalVoteAmount);
     }
 
     function memberReward(
