@@ -65,8 +65,6 @@ library GroupActionStorage {
         IGroupJoin GROUP_JOIN;
         // A configured join token guards against duplicate creation callbacks.
         mapping(address => mapping(uint256 => address)) joinTokenAddressByActionId;
-        // tokenAddress => actionId => fixed activation stake required per group
-        mapping(address => mapping(uint256 => uint256)) requiredGroupActivationStakeAmountByActionId;
         // tokenAddress => actionId => max join amount ratio (1e18 precision)
         mapping(address => mapping(uint256 => uint256)) maxJoinAmountRatioByActionId;
         // tokenAddress => actionId => fixed verifier stake required to apply

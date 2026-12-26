@@ -27,23 +27,29 @@ contract GroupActionEventsTest is
         vm.recordLogs();
         _createAction(ACTION_2);
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
-        require(logs.length == 2, "registration and creation events");
-        require(logs[0].emitter == address(groupJoin), "registration emitter");
-        require(logs[0].topics[0] == GroupJoinRegistered.selector, "registration signature");
-        require(logs[0].topics[3] == bytes32(uint256(uint160(address(executor)))), "registered executor");
+        require(logs.length == 3, "two registrations and creation");
+        for (uint256 i; i < logs.length; ++i) {
+            require(logs[i].topics[1] == bytes32(uint256(uint160(address(token)))), "token topic");
+            require(logs[i].topics[2] == bytes32(ACTION_2), "action topic");
+        }
+        require(logs[0].emitter == address(groupManager), "manager emitter");
+        require(logs[0].topics[0] == GroupManagerRegistered.selector, "manager registration signature");
+        require(logs[0].topics[3] == bytes32(uint256(uint160(address(executor)))), "manager executor");
+        require(keccak256(logs[0].data) == keccak256(abi.encode(ACTIVATION_STAKE)), "registered stake");
+        require(logs[1].emitter == address(groupJoin), "join emitter");
+        require(logs[1].topics[0] == GroupJoinRegistered.selector, "join registration signature");
+        require(logs[1].topics[3] == bytes32(uint256(uint160(address(executor)))), "join executor");
         uint8 flags = GroupJoinCallbacks.FIRST_MEMBER_JOIN | GroupJoinCallbacks.LAST_MEMBER_EXIT;
         require(
-            keccak256(logs[0].data) == keccak256(abi.encode(address(joinToken), 1e18, flags, CREATION_PHASE)),
+            keccak256(logs[1].data) == keccak256(abi.encode(address(joinToken), 1e18, flags, CREATION_PHASE)),
             "registration data"
         );
-        require(logs[1].emitter == address(executor), "emitter is the executor");
+        require(logs[2].emitter == address(executor), "emitter is the executor");
         require(
-            logs[1].topics[0]
+            logs[2].topics[0]
                 == keccak256("GroupActionCreated(address,uint256,address,uint256,uint256,uint256,uint256,uint256,uint256,string[],string[])"),
             "creation signature"
         );
-        require(logs[1].topics[1] == bytes32(uint256(uint160(address(token)))), "token topic");
-        require(logs[1].topics[2] == bytes32(ACTION_2), "action topic");
         (
             address joinTokenAddress,
             uint256 activationStakeAmount,
@@ -54,7 +60,7 @@ contract GroupActionEventsTest is
             uint256 providerTraceDepth,
             string[] memory keys,
             string[] memory descriptions
-        ) = abi.decode(logs[1].data, (address, uint256, uint256, uint256, uint256, uint256, uint256, string[], string[]));
+        ) = abi.decode(logs[2].data, (address, uint256, uint256, uint256, uint256, uint256, uint256, string[], string[]));
         require(joinTokenAddress == address(joinToken), "join token");
         require(activationStakeAmount == ACTIVATION_STAKE, "activation stake");
         require(minJoinAmount == 1e18, "min join amount");

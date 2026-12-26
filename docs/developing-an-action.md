@@ -91,11 +91,9 @@ Core 提供 `Callback` 和 `NoCallback` 两种提案执行模式。使用 `Callb
 
 角色增加并不自动意味着要增加独立合约。可以先在一个执行器中记录角色和分配，但需要注意权限、预算和结算顺序是否仍然清晰。如果同一数据被多个角色使用，应分别说明数据的记录者和分配者。
 
-Core 提案直接绑定行动执行器。通过链群加入的行动可复用共享合约。
+执行器向[链群管理合约](specs/03-group-manager.md)登记行动，确定每个链群的激活质押量，链群主就可以激活链群。需要管理成员参与时，再向[链群参与合约](specs/07-group-join.md)登记，成员可用自有代币或资助额度加入行动。
 
-1. 实现 [IGroupManagerExecutor](../src/interfaces/IGroupManagerExecutor.sol)，向 [GroupManager](specs/03-group-manager.md) 提供创建状态、质押要求及激活和停用回调。
-2. 实现 [IGroupJoinExecutor](../src/interfaces/IGroupJoinExecutor.sol)，指定 [GroupJoin](specs/07-group-join.md) 并提供当前单人上限。在提案创建回调中登记参与代币、最低参与量、验证资料模板及[所需回调](../src/GroupJoinCallbacks.sol)。
-3. 只实现选中的[参与回调](specs/07-group-join.md#执行器回调)，核对调用方是指定的 GroupJoin。用 RPC 估算值和提高后的 gas 上限测试跨轮、停用、末人退出和批量撤销，确认预算不足整笔回滚，通知失败仍能退款。
+执行器可以按需选择[参与回调](specs/07-group-join.md#执行器回调)。例如，[链群行动](specs/05-group-action-executor.md#激活与停用)要知道哪些链群需要验证。除了链群的激活和停用，只需关注群内第一位成员加入和最后一位成员退出。
 
 ## 第六层：拆分角色并交给治理者决定
 

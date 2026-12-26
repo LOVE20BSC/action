@@ -109,6 +109,9 @@ contract GroupActionDeactivationTest is GroupActionExecutorTestBase {
         _assertRoster(3, 0);
         _submitScores(_ids(100));
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "previous round remains eligible");
+        _atPhase(5);
+        _fundExecutor(PROPOSAL_REWARD);
+        require(_settle(2, MEMBER1_ID) == PROPOSAL_REWARD, "earlier reward remains claimable after deactivation");
     }
 
     function testReactivationAfterLastMemberExitsKeepsGroupOutOfVerification() external {

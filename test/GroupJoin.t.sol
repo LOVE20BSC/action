@@ -40,8 +40,10 @@ contract OtherGroupExecutor is IGroupManagerExecutor, IGroupJoinExecutor, IGroup
         GROUP_JOIN_ADDRESS = groupJoinAddress;
     }
 
-    function requiredGroupActivationStakeAmount(address, uint256) external pure returns (uint256) { return 0; }
-    function isGroupActionCreated(address, uint256) external pure returns (bool) { return true; }
+    function GROUP_MANAGER_ADDRESS() external view returns (address) {
+        return IGroupJoin(GROUP_JOIN_ADDRESS).GROUP_MANAGER_ADDRESS();
+    }
+
     function onGroupActivated(address, uint256, uint256, uint256, uint256) external pure {}
     function onGroupDeactivated(address, uint256, uint256, uint256, uint256) external pure {}
 
@@ -124,12 +126,18 @@ contract GroupJoinTest is GroupActionExecutorTestBase, IGroupJoinEvents {
         );
     }
 
-    function _openBoth() private {
-        vm.prank(address(other));
-        _register(2e18, FLAGS);
+    function _activateOtherAction(address actionExecutor) private {
+        vm.prank(actionExecutor);
+        groupManager.registerAction(address(token), OTHER_ACTION, 0);
         _openJoinPhase();
         vm.prank(GROUP_OWNER);
         groupManager.activateGroup(address(token), OTHER_ACTION, GROUP_ID, "other");
+    }
+
+    function _openBoth() private {
+        vm.prank(address(other));
+        _register(2e18, FLAGS);
+        _activateOtherAction(address(other));
         _fundJoinTokenFor(GROUP_OWNER, 10e18);
         _grantQuota(GROUP_ID, MEMBER1_ID, 10e18);
     }
@@ -139,9 +147,7 @@ contract GroupJoinTest is GroupActionExecutorTestBase, IGroupJoinEvents {
         submit.setProposalExecutor(address(token), OTHER_ACTION, address(observer));
         vm.prank(address(observer));
         _register(2e18, flags);
-        _openJoinPhase();
-        vm.prank(GROUP_OWNER);
-        groupManager.activateGroup(address(token), OTHER_ACTION, GROUP_ID, "other");
+        _activateOtherAction(address(observer));
     }
 
     function _joinOther(uint256 amount, uint256 providerId) private {
@@ -200,9 +206,7 @@ contract GroupJoinTest is GroupActionExecutorTestBase, IGroupJoinEvents {
         _register(0, 128);
         vm.prank(address(other));
         _register(0, 0);
-        _openJoinPhase();
-        vm.prank(GROUP_OWNER);
-        groupManager.activateGroup(address(token), OTHER_ACTION, GROUP_ID, "other");
+        _activateOtherAction(address(other));
         _fundJoinTokenFor(MEMBER1, 1e18);
         _joinOther(1e18, 0);
         require(other.firstJoins() == 0, "no join hook");
@@ -281,9 +285,7 @@ contract GroupJoinTest is GroupActionExecutorTestBase, IGroupJoinEvents {
         data[0] = "proof";
         vm.prank(address(other));
         groupJoin.registerAction(address(token), OTHER_ACTION, address(joinToken), 2e18, data, data, GroupJoinCallbacks.ALL);
-        _openJoinPhase();
-        vm.prank(GROUP_OWNER);
-        groupManager.activateGroup(address(token), OTHER_ACTION, GROUP_ID, "other");
+        _activateOtherAction(address(other));
         _fundJoinTokenFor(GROUP_OWNER, 6e18);
         _grantQuota(GROUP_ID, MEMBER1_ID, 4e18);
         data[0] = "initial";

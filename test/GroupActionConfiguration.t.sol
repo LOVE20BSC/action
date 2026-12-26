@@ -8,7 +8,6 @@ import {MAX_PROVIDER_LAYERS} from "../src/ProviderIncentives.sol";
 import {GroupActionCreationParams, IGroupActionExecutorErrors} from "../src/interfaces/IGroupActionExecutor.sol";
 import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
-import {ISubmitErrors} from "@core/interfaces/ISubmit.sol";
 
 contract GroupActionConfigurationTest is GroupActionExecutorTestBase {
     uint256 internal constant ACTION_2 = 22;
@@ -27,6 +26,8 @@ contract GroupActionConfigurationTest is GroupActionExecutorTestBase {
         memberNFT.setOwner(GROUP_8, GROUP_OWNER);
         _activateGroupWith(GROUP_8, "group");
         require(groupManager.totalActivationStake(address(token)) == ACTIVATION_STAKE * 2, "both groups staked");
+        require(groupManager.activationStakeByActionId(address(token), ACTION_ID) == ACTIVATION_STAKE * 2, "combined stake");
+        require(groupManager.requiredGroupActivationStakeAmount(address(token), ACTION_ID) == ACTIVATION_STAKE, "per group stake");
 
         (uint256[] memory groupIds, uint256 total) = groupManager.activeGroupIds(address(token), ACTION_ID, 0, 10, false);
         require(total == 2 && groupIds.length == 2, "two active groups");
@@ -108,9 +109,10 @@ contract GroupActionConfigurationTest is GroupActionExecutorTestBase {
         groupManager.activateGroup(address(token), ACTION_ID, GROUP_8, tooLong);
     }
 
-    function testActivationNeedsOnlyTheActionToExist() external {
+    function testActivationUsesTheRegisteredActionFromItsFirstPhase() external {
         _atPhase(1);
         _createActionWith(ACTION_2, _targetDataWith(address(joinToken), ACTIVATION_STAKE, PRECISION, VERIFIER_STAKE));
+        submit.setProposalExecutor(address(token), ACTION_2, address(0));
         memberNFT.setOwner(GROUP_8, GROUP_OWNER);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
 
@@ -379,7 +381,7 @@ contract GroupActionConfigurationTest is GroupActionExecutorTestBase {
             "original join token retained"
         );
         require(
-            executor.requiredGroupActivationStakeAmount(address(token), ACTION_ID) == ACTIVATION_STAKE,
+            groupManager.requiredGroupActivationStakeAmount(address(token), ACTION_ID) == ACTIVATION_STAKE,
             "original activation stake retained"
         );
         require(
@@ -392,7 +394,7 @@ contract GroupActionConfigurationTest is GroupActionExecutorTestBase {
         // Core requires governance power before it calls the executor. Only the mock can do this at phase 0.
         _atPhase(0);
         _createAction(ACTION_2);
-        require(!executor.isGroupActionCreated(address(token), ACTION_2), "zero means not created");
+        require(groupManager.actionExecutor(address(token), ACTION_2) == address(executor), "registered at phase zero");
 
         vm.prank(address(submit));
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.AlreadyCreated.selector, address(token), ACTION_2));
@@ -474,11 +476,9 @@ contract GroupActionConfigurationTest is GroupActionExecutorTestBase {
         _atPhase(3);
         memberNFT.setOwner(GROUP_8, GROUP_OWNER);
 
-        // Without a creation callback the activation stake and the gov floor are still zero, so a
-        // pre-activation would silently enter the action without ever paying the stake.
         vm.prank(GROUP_OWNER);
         vm.expectRevert(
-            abi.encodeWithSelector(ISubmitErrors.ProposalNotFound.selector, address(token), ACTION_2)
+            abi.encodeWithSelector(IActionExecutorErrors.ActionNotCreated.selector, address(token), ACTION_2)
         );
         groupManager.activateGroup(address(token), ACTION_2, GROUP_8, "group");
 
@@ -513,7 +513,7 @@ contract GroupActionConfigurationTest is GroupActionExecutorTestBase {
 
         vm.prank(GROUP_OWNER);
         vm.expectRevert(
-            abi.encodeWithSelector(ISubmitErrors.ProposalNotFound.selector, address(token), ACTION_2)
+            abi.encodeWithSelector(IActionExecutorErrors.ActionNotCreated.selector, address(token), ACTION_2)
         );
         groupManager.activateGroup(address(token), ACTION_2, GROUP_ID, "group");
 

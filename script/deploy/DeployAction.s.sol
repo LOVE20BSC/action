@@ -17,6 +17,7 @@ import {ISubmit} from "@core/interfaces/ISubmit.sol";
 import {IVote} from "@core/interfaces/IVote.sol";
 import {IGroupActionExecutor} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {IGroupManager} from "../../src/interfaces/IGroupManager.sol";
+import {IGroupManagerExecutor} from "../../src/interfaces/IGroupManagerExecutor.sol";
 import {IGroupMemberRelation} from "../../src/interfaces/IGroupMemberRelation.sol";
 
 contract DeployAction is Script {
@@ -173,7 +174,7 @@ contract DeployAction is Script {
         GroupActionExecutor groupActionExecutor = GroupActionExecutor(addrs.groupActionExecutor);
         _validateBinding(IGroupJoinExecutor.GROUP_JOIN_ADDRESS.selector, addrs.groupJoin, groupActionExecutor.GROUP_JOIN_ADDRESS());
         address actual = groupActionExecutor.GROUP_MANAGER_ADDRESS();
-        _validateBinding(IGroupActionExecutor.GROUP_MANAGER_ADDRESS.selector, addrs.groupManager, actual);
+        _validateBinding(IGroupManagerExecutor.GROUP_MANAGER_ADDRESS.selector, addrs.groupManager, actual);
         actual = groupActionExecutor.GROUP_MEMBER_RELATION_ADDRESS();
         _validateBinding(
             IGroupActionExecutor.GROUP_MEMBER_RELATION_ADDRESS.selector, addrs.groupMemberRelation, actual

@@ -17,8 +17,9 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         require(executor.SUBMIT_ADDRESS() == address(submit), "submit");
         require(executor.VOTE_ADDRESS() == address(vote), "vote");
         require(executor.joinTokenAddress(address(token), ACTION_ID) == address(joinToken), "join token stored");
+        require(groupManager.actionExecutor(address(token), ACTION_ID) == address(executor), "registered executor");
         require(
-            executor.requiredGroupActivationStakeAmount(address(token), ACTION_ID) == ACTIVATION_STAKE,
+            groupManager.requiredGroupActivationStakeAmount(address(token), ACTION_ID) == ACTIVATION_STAKE,
             "stake stored"
         );
         require(executor.maxJoinAmountRatio(address(token), ACTION_ID) == PRECISION, "ratio stored");

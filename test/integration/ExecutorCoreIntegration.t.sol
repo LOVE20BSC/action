@@ -424,6 +424,27 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         mint.mintProposalReward(address(token), round, proposalId, address(this));
     }
 
+    function testJoinRegistrationFailureRollsBackProposalAndManagerRegistration() external {
+        GroupActionExecutor group = _newGroupActionExecutor();
+        GroupActionCreationParams memory params = _groupActionParams(address(0));
+        params.activationStakeAmount = 100;
+        _submitActionProposalExpectRevert(
+            1, "Group action", address(group), abi.encode(params), IGroupJoinErrors.ZeroJoinTokenAddress.selector
+        );
+        (, uint256 proposalCount) = submit.proposalIds(address(token), 0, 0, false);
+        require(proposalCount == 0, "proposal rolled back");
+        require(groupManager.actionExecutor(address(token), 1) == address(0), "manager registration rolled back");
+        require(groupManager.requiredGroupActivationStakeAmount(address(token), 1) == 0, "stake rolled back");
+        require(groupJoin.joinTokenAddress(address(token), 1) == address(0), "join registration rolled back");
+
+        params.joinTokenAddress = address(token);
+        uint256 actionId = _submitActionProposal(1, "Group action", address(group), abi.encode(params));
+        require(actionId == 1, "first proposal ID reused");
+        require(groupManager.actionExecutor(address(token), actionId) == address(group), "manager registered");
+        require(groupManager.requiredGroupActivationStakeAmount(address(token), actionId) == 100, "stake registered");
+        require(groupJoin.joinTokenAddress(address(token), actionId) == address(token), "join registered");
+    }
+
     function testGroupActionJoinOpensAfterCreationPhaseThroughCore() external {
         GroupActionExecutor group = _newGroupActionExecutor();
         uint256 createdRound = phase.currentPhase();

@@ -272,7 +272,6 @@ abstract contract GroupActionExecutorTestBase {
     }
 
     function _activateGroupOn(address tokenAddress, uint256 actionId, uint256 groupId) internal {
-        submit.setProposalExecutor(tokenAddress, actionId, address(executor));
         address groupOwner = memberNFT.ownerOf(groupId);
         vm.prank(groupOwner);
         MockGroupActionToken(tokenAddress).approve(address(groupManager), type(uint256).max);

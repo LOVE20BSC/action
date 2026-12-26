@@ -11,6 +11,7 @@ import {IGroupJoin} from "./interfaces/IGroupJoin.sol";
 import {GroupJoinContext} from "./interfaces/IGroupJoinExecutor.sol";
 import {GroupActionVerify} from "./GroupActionVerify.sol";
 import {ProposalReward} from "./ProposalReward.sol";
+import {IGroupManager} from "./interfaces/IGroupManager.sol";
 import {IGroupManagerExecutorErrors} from "./interfaces/IGroupManagerExecutor.sol";
 import {ExecutorBase} from "./ExecutorBase.sol";
 import {IGroupActionExecutor, GroupActionCreationParams} from "./interfaces/IGroupActionExecutor.sol";
@@ -65,15 +66,6 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         return _layout.joinTokenAddressByActionId[tokenAddress][actionId];
     }
 
-    function requiredGroupActivationStakeAmount(address tokenAddress, uint256 actionId)
-        external
-        view
-        override
-        returns (uint256)
-    {
-        return _layout.requiredGroupActivationStakeAmountByActionId[tokenAddress][actionId];
-    }
-
     function onGroupActivated(
         address tokenAddress,
         uint256 phase,
@@ -101,10 +93,6 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
 
     function maxJoinAmountRatio(address tokenAddress, uint256 actionId) external view returns (uint256) {
         return _layout.maxJoinAmountRatioByActionId[tokenAddress][actionId];
-    }
-
-    function isGroupActionCreated(address tokenAddress, uint256 actionId) external view returns (bool) {
-        return _layout.createdRoundByActionId[tokenAddress][actionId] != 0;
     }
 
     function requiredVerifierStake(address tokenAddress, uint256 actionId) external view returns (uint256) {
@@ -363,14 +351,13 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
 
         if (params.minJoinAmount == 0) revert ZeroMinJoinAmount();
         _layout.joinTokenAddressByActionId[tokenAddress][actionId] = params.joinTokenAddress;
-        // Fixed at action creation. GroupManager records the amount paid by each group for its refund.
-        _layout.requiredGroupActivationStakeAmountByActionId[tokenAddress][actionId] = params.activationStakeAmount;
         _layout.maxJoinAmountRatioByActionId[tokenAddress][actionId] = params.maxJoinAmountRatio;
         _layout.requiredVerifierStakeByActionId[tokenAddress][actionId] = params.verifierStakeAmount;
         _layout.verifierPunishmentRatioByActionId[tokenAddress][actionId] = params.verifierPunishmentRatio;
         _layout.providerTraceDepthByActionId[tokenAddress][actionId] = params.providerTraceDepth;
         _layout.createdRoundByActionId[tokenAddress][actionId] = _currentPhase();
 
+        IGroupManager(GROUP_MANAGER_ADDRESS).registerAction(tokenAddress, actionId, params.activationStakeAmount);
         _layout.GROUP_JOIN.registerAction(
             tokenAddress,
             actionId,

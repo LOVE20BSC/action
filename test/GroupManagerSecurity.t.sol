@@ -2,21 +2,19 @@
 pragma solidity =0.8.37;
 
 import {GroupManager} from "../src/GroupManager.sol";
+import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupManagerExecutor} from "../src/interfaces/IGroupManagerExecutor.sol";
 import {IGroupJoinExecutorErrors} from "../src/interfaces/IGroupJoinExecutor.sol";
 import {GroupActionExecutorTestBase, GroupActionExecutorVm} from "./GroupActionExecutorTestBase.sol";
-import {MockGroupActionToken} from "./mocks/GroupActionExecutorMocks.sol";
 import {MockGroupActionMemberNFT} from "./mocks/GroupActionMocks.sol";
 
 contract HostileGroupManagerExecutor is IGroupManagerExecutor {
     error ActivationCallbackFailure();
     error DeactivationCallbackFailure();
 
-    GroupManager public immutable manager;
+    address public immutable GROUP_MANAGER_ADDRESS;
     MockGroupActionMemberNFT public immutable memberNFT;
 
-    uint256 public stakeQuote;
-    address public GROUP_MANAGER_ADDRESS;
     bool public failDeactivation;
     bool public failActivation;
     uint256 public activationCallbackCount;
@@ -26,16 +24,12 @@ contract HostileGroupManagerExecutor is IGroupManagerExecutor {
     bool public reentrantDeactivationSucceeded;
 
     constructor(GroupManager manager_, MockGroupActionMemberNFT memberNFT_) {
-        manager = manager_;
+        GROUP_MANAGER_ADDRESS = address(manager_);
         memberNFT = memberNFT_;
     }
 
-    function setStakeQuote(uint256 amount) external {
-        stakeQuote = amount;
-    }
-
-    function setGroupManagerAddress(address groupManagerAddress) external {
-        GROUP_MANAGER_ADDRESS = groupManagerAddress;
+    function registerAction(address tokenAddress, uint256 actionId, uint256 activationStakeAmount) external {
+        GroupManager(GROUP_MANAGER_ADDRESS).registerAction(tokenAddress, actionId, activationStakeAmount);
     }
 
     function setFailDeactivation(bool value) external {
@@ -50,16 +44,8 @@ contract HostileGroupManagerExecutor is IGroupManagerExecutor {
         changeGroupOwnerOnDeactivation = changeOwner;
     }
 
-    function requiredGroupActivationStakeAmount(address, uint256) external view returns (uint256) {
-        return stakeQuote;
-    }
-
-    function isGroupActionCreated(address, uint256) external pure returns (bool) {
-        return true;
-    }
-
     function onGroupActivated(address, uint256 phase, uint256, uint256, uint256) external {
-        require(msg.sender == address(manager), "only manager calls activation callback");
+        require(msg.sender == GROUP_MANAGER_ADDRESS, "only manager calls activation callback");
         ++activationCallbackCount;
         activationCallbackPhase = phase;
         if (failActivation) revert ActivationCallbackFailure();
@@ -68,10 +54,10 @@ contract HostileGroupManagerExecutor is IGroupManagerExecutor {
     function onGroupDeactivated(address tokenAddress, uint256 phase, uint256 actionId, uint256 groupId, uint256)
         external
     {
-        require(msg.sender == address(manager), "only manager calls deactivation callback");
+        require(msg.sender == GROUP_MANAGER_ADDRESS, "only manager calls deactivation callback");
         deactivationCallbackPhase = phase;
         (reentrantDeactivationSucceeded,) =
-            address(manager).call(abi.encodeCall(GroupManager.deactivateGroup, (tokenAddress, actionId, groupId)));
+            GROUP_MANAGER_ADDRESS.call(abi.encodeCall(GroupManager.deactivateGroup, (tokenAddress, actionId, groupId)));
         if (changeGroupOwnerOnDeactivation) memberNFT.setOwner(groupId, address(0xdead));
         if (failDeactivation) revert DeactivationCallbackFailure();
     }
@@ -85,11 +71,12 @@ contract GroupManagerSecurityTest is GroupActionExecutorTestBase {
     HostileGroupManagerExecutor internal hostileExecutor;
 
     function setUp() public override {
-        super.setUp();
+        _deployMocks();
+        _deployActionInfrastructure();
+        _configurePhase();
         hostileExecutor = new HostileGroupManagerExecutor(groupManager, memberNFT);
-        hostileExecutor.setGroupManagerAddress(address(groupManager));
         submit.setProposalExecutor(address(token), ACTION_ID, address(hostileExecutor));
-        hostileExecutor.setStakeQuote(ACTIVATION_STAKE);
+        hostileExecutor.registerAction(address(token), ACTION_ID, ACTIVATION_STAKE);
     }
 
     function testManagerCallsActivationCallbackAfterRecordingActivation() external {
@@ -132,10 +119,11 @@ contract GroupManagerSecurityTest is GroupActionExecutorTestBase {
         require(token.balanceOf(GROUP_OWNER) == ACTIVATION_STAKE, "owner refunded");
     }
 
-    function testDeactivationUsesRecordedStakeAndCachesRefundRecipientBeforeCallback() external {
+    function testDeactivationUsesFixedStakeAndCachesRefundRecipientBeforeCallback() external {
         _activateHostileGroup(GROUP_ID);
         require(hostileExecutor.activationCallbackPhase() == 2, "activation callback phase");
-        hostileExecutor.setStakeQuote(ACTIVATION_STAKE * 100);
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.AlreadyCreated.selector, address(token), ACTION_ID));
+        hostileExecutor.registerAction(address(token), ACTION_ID, ACTIVATION_STAKE * 100);
         hostileExecutor.setDeactivationAttack(true);
         _atPhase(4);
 
@@ -215,8 +203,8 @@ contract GroupManagerSecurityTest is GroupActionExecutorTestBase {
     }
 
     function testSameExecutorActivationsRemainScopedToTheirActionIds() external {
-        _createActionWith(ACTION_2, _targetData());
         submit.setProposalExecutor(address(token), ACTION_2, address(hostileExecutor));
+        hostileExecutor.registerAction(address(token), ACTION_2, ACTIVATION_STAKE * 2);
         memberNFT.setOwner(GROUP_8, GROUP_OWNER);
         _atPhase(3);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE * 2);
@@ -233,7 +221,7 @@ contract GroupManagerSecurityTest is GroupActionExecutorTestBase {
         require(!firstActive && firstExecutor == address(hostileExecutor), "first action record retained but inactive");
         require(secondActive && secondExecutor == address(hostileExecutor), "second action remains authorized");
         require(
-            groupManager.totalActivationStake(address(token)) == ACTIVATION_STAKE,
+            groupManager.totalActivationStake(address(token)) == ACTIVATION_STAKE * 2,
             "second action stake remains reserved"
         );
     }

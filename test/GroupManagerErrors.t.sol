@@ -2,8 +2,11 @@
 pragma solidity =0.8.37;
 
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
+import {GroupManager} from "../src/GroupManager.sol";
+import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
 import {IGroupManagerExecutorErrors} from "../src/interfaces/IGroupManagerExecutor.sol";
+import {ISubmitErrors} from "@core/interfaces/ISubmit.sol";
 
 /// @dev Token surface used by the GroupManager stake path plus a test-only balance loss.
 ///      The manager's own accounting cannot shrink, so the reserve guard is only reachable
@@ -50,17 +53,38 @@ contract GroupManagerErrorsTest is GroupActionExecutorTestBase {
     uint256 internal constant ACTION_2 = 22;
     uint256 internal constant GROUP_8 = 8;
 
-    function testActivationRejectsAnActionThatWasNeverCreated() external {
+    function testActivationRequiresRegistrationEvenWithAProposalExecutor() external {
         _atPhase(3);
         memberNFT.setOwner(GROUP_8, GROUP_OWNER);
-        // The submit layer points at the real executor, but this id never reached onProposalCreated.
         submit.setProposalExecutor(address(token), ACTION_2, address(executor));
+        require(groupManager.actionExecutor(address(token), ACTION_2) == address(0), "unregistered action");
 
         vm.prank(GROUP_OWNER);
         vm.expectRevert(
-            abi.encodeWithSelector(IGroupManagerExecutorErrors.GroupNotCreated.selector, address(token), ACTION_2)
+            abi.encodeWithSelector(IActionExecutorErrors.ActionNotCreated.selector, address(token), ACTION_2)
         );
         groupManager.activateGroup(address(token), ACTION_2, GROUP_8, "group");
+    }
+
+    function testRegistrationRequiresTheProposalExecutorAndItsConfiguredManager() external {
+        vm.expectRevert(abi.encodeWithSelector(ISubmitErrors.ProposalNotFound.selector, address(token), ACTION_2));
+        vm.prank(address(executor));
+        groupManager.registerAction(address(token), ACTION_2, 0);
+
+        submit.setProposalExecutor(address(token), ACTION_2, address(this));
+        vm.expectRevert(abi.encodeWithSelector(
+            IGroupManagerErrors.InvalidGroupManagerExecutor.selector, address(token), ACTION_2, address(executor)
+        ));
+        vm.prank(address(executor));
+        groupManager.registerAction(address(token), ACTION_2, 0);
+
+        submit.setProposalExecutor(address(token), ACTION_2, address(executor));
+        GroupManager otherManager = new GroupManager(address(mint));
+        vm.expectRevert(abi.encodeWithSelector(
+            IGroupManagerErrors.InvalidGroupManagerExecutor.selector, address(token), ACTION_2, address(executor)
+        ));
+        vm.prank(address(executor));
+        otherManager.registerAction(address(token), ACTION_2, 0);
     }
 
     function testExecutorCallbackRejectsCallersOtherThanTheGroupManager() external {
@@ -89,19 +113,16 @@ contract GroupManagerErrorsTest is GroupActionExecutorTestBase {
         groupManager.activationStakeByPhaseByGroupId(address(0), 3, GROUP_ID);
     }
 
-    function testActivationRejectsAProposalExecutorWithoutCode() external {
-        _atPhase(3);
-        memberNFT.setOwner(GROUP_8, GROUP_OWNER);
+    function testRegistrationRejectsAProposalExecutorWithoutCode() external {
         submit.setProposalExecutor(address(token), ACTION_2, address(0xBEEF));
-
-        vm.prank(GROUP_OWNER);
-        vm.expectRevert(
-            abi.encodeWithSelector(IGroupManagerErrors.InvalidProposalExecutor.selector, address(token), ACTION_2)
-        );
-        groupManager.activateGroup(address(token), ACTION_2, GROUP_8, "group");
+        vm.expectRevert(abi.encodeWithSelector(
+            IGroupManagerErrors.InvalidGroupManagerExecutor.selector, address(token), ACTION_2, address(0xBEEF)
+        ));
+        vm.prank(address(0xBEEF));
+        groupManager.registerAction(address(token), ACTION_2, 0);
     }
 
-    function testActivationRejectsAStakeTransferThatDeliversLessThanQuoted() external {
+    function testActivationRejectsAStakeTransferThatDeliversLessThanRequired() external {
         _atPhase(3);
         _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
         token.setTransferFeeBps(100);

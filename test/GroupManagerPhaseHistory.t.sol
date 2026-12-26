@@ -2,6 +2,7 @@
 pragma solidity =0.8.37;
 
 import {IGroupManagerErrors, IGroupManagerEvents} from "../src/interfaces/IGroupManager.sol";
+import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 
 contract GroupManagerPhaseHistoryTest is GroupActionExecutorTestBase {
@@ -217,9 +218,32 @@ contract GroupManagerPhaseHistoryTest is GroupActionExecutorTestBase {
         );
     }
 
+    function testSameActionIdInDifferentCommunitiesUsesEachRegisteredStake() external {
+        _createActionOn(address(joinToken), ACTION_ID, _targetDataWith(address(token), 1e18, PRECISION, 0));
+        _fundTokenFor(GROUP_OWNER, ACTIVATION_STAKE);
+        joinToken.mint(GROUP_OWNER, 1e18);
+        _activateGroup();
+        _activateGroupOn(address(joinToken), ACTION_ID, GROUP_ID);
+        require(groupManager.totalActivationStake(address(token)) == ACTIVATION_STAKE, "first community stake");
+        require(groupManager.totalActivationStake(address(joinToken)) == 1e18, "second community stake");
+
+        _atPhase(3);
+        vm.prank(GROUP_OWNER);
+        groupManager.deactivateGroup(address(joinToken), ACTION_ID, GROUP_ID);
+        require(joinToken.balanceOf(GROUP_OWNER) == 1e18, "second community refunded");
+        require(groupManager.isGroupActive(address(token), ACTION_ID, GROUP_ID), "first community still active");
+    }
+
     function testZeroStakeActivationRecordsPhaseHistory() external {
         _atPhase(11);
         _createActionWith(ACTION_2, _targetDataWith(address(joinToken), 0, PRECISION, VERIFIER_STAKE));
+        require(groupManager.actionExecutor(address(token), ACTION_2) == address(executor), "zero stake registered");
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.AlreadyCreated.selector, address(token), ACTION_2));
+        vm.prank(address(executor));
+        groupManager.registerAction(address(token), ACTION_2, ACTIVATION_STAKE);
+        require(groupManager.requiredGroupActivationStakeAmount(address(token), ACTION_2) == 0, "zero stake fixed");
+        (,,, address beforeActivation) = groupManager.groupActivation(address(token), ACTION_2, GROUP_8);
+        require(beforeActivation == address(0), "no group activation yet");
         memberNFT.setOwner(GROUP_8, GROUP_OWNER);
         vm.prank(GROUP_OWNER);
         groupManager.activateGroup(address(token), ACTION_2, GROUP_8, "zero");

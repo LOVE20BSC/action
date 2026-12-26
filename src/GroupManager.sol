@@ -3,6 +3,7 @@ pragma solidity =0.8.37;
 
 import {IGroupManager, IGroupManagerErrors, IGroupManagerEvents} from "./interfaces/IGroupManager.sol";
 import {IGroupManagerExecutor} from "./interfaces/IGroupManagerExecutor.sol";
+import {IActionExecutorErrors} from "./interfaces/IActionExecutor.sol";
 import {MIN_NOTIFICATION_GAS, NOTIFICATION_GAS_RESERVE} from "./GroupCallbackGas.sol";
 import {ExecutorMode, ISubmit} from "@core/interfaces/ISubmit.sol";
 import {IPhase} from "@core/interfaces/IPhase.sol";
@@ -11,7 +12,6 @@ import {AddressSet} from "@libs/AddressSet.sol";
 import {Uint256Set} from "@libs/Uint256Set.sol";
 import {RoundHistoryUint256} from "@libs/RoundHistoryUint256.sol";
 import {RoundHistoryString} from "@libs/RoundHistoryString.sol";
-import {IGroupManagerExecutorErrors} from "./interfaces/IGroupManagerExecutor.sol";
 import {IMint} from "@core/interfaces/IMint.sol";
 import {MemberOwner} from "./MemberOwner.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -28,9 +28,12 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
     using RoundHistoryUint256 for RoundHistoryUint256.History;
     using RoundHistoryString for RoundHistoryString.History;
 
-    struct Activation {
+    struct ActionConfig {
         address executor;
-        uint256 stakeAmount;
+        uint256 activationStakeAmount;
+    }
+
+    struct Activation {
         uint256 activatedPhase;
         uint256 deactivatedPhase;
         bool active;
@@ -50,6 +53,7 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
     address public immutable override MEMBER_NFT_ADDRESS;
     address public immutable override PHASE_ADDRESS;
 
+    mapping(address tokenAddress => mapping(uint256 actionId => ActionConfig)) private _actionConfigByActionId;
     mapping(address tokenAddress => mapping(uint256 actionId => mapping(uint256 groupId => Activation))) private
         _activations;
     mapping(address tokenAddress => uint256 amount) private _lockedStakeByToken;
@@ -71,11 +75,47 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
         PHASE_ADDRESS = mint.PHASE_ADDRESS();
     }
 
+    modifier onlyProposalExecutor(address tokenAddress, uint256 actionId) {
+        (address executor, ExecutorMode mode) = ISubmit(SUBMIT_ADDRESS).proposalExecutor(tokenAddress, actionId);
+        if (
+            executor != msg.sender || mode != ExecutorMode.Callback || executor.code.length == 0
+                || IGroupManagerExecutor(executor).GROUP_MANAGER_ADDRESS() != address(this)
+        ) {
+            revert InvalidGroupManagerExecutor(tokenAddress, actionId, msg.sender);
+        }
+        _;
+    }
+
     modifier onlyGroupOwner(uint256 groupId) {
         address owner = MemberOwner.ownerOrZero(MEMBER_NFT_ADDRESS, groupId);
         if (owner == address(0)) revert IGroupManagerErrors.GroupNotExist(groupId);
         if (owner != msg.sender) revert IGroupManagerErrors.NotGroupOwner(groupId);
         _;
+    }
+
+    function registerAction(address tokenAddress, uint256 actionId, uint256 activationStakeAmount)
+        external override nonReentrant onlyProposalExecutor(tokenAddress, actionId)
+    {
+        ActionConfig storage config = _actionConfigByActionId[tokenAddress][actionId];
+        if (config.executor != address(0)) revert IActionExecutorErrors.AlreadyCreated(tokenAddress, actionId);
+        config.executor = msg.sender;
+        config.activationStakeAmount = activationStakeAmount;
+        emit GroupManagerRegistered({
+            tokenAddress: tokenAddress,
+            actionId: actionId,
+            executor: msg.sender,
+            activationStakeAmount: activationStakeAmount
+        });
+    }
+
+    function actionExecutor(address tokenAddress, uint256 actionId) external view override returns (address executor) {
+        return _actionConfigByActionId[tokenAddress][actionId].executor;
+    }
+
+    function requiredGroupActivationStakeAmount(address tokenAddress, uint256 actionId)
+        external view override returns (uint256 activationStakeAmount)
+    {
+        return _actionConfigByActionId[tokenAddress][actionId].activationStakeAmount;
     }
 
     function activateGroup(address tokenAddress, uint256 actionId, uint256 groupId, string calldata description)
@@ -98,28 +138,20 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
         Activation storage record = _activations[tokenAddress][actionId][groupId];
         if (record.active) revert IGroupManagerErrors.GroupAlreadyActivated(groupId);
 
-        (address executor, ExecutorMode executorMode) = ISubmit(SUBMIT_ADDRESS).proposalExecutor(tokenAddress, actionId);
-        if (executorMode != ExecutorMode.Callback || executor.code.length == 0) {
-            revert IGroupManagerErrors.InvalidProposalExecutor(tokenAddress, actionId);
-        }
+        ActionConfig storage config = _actionConfigByActionId[tokenAddress][actionId];
+        if (config.executor == address(0)) revert IActionExecutorErrors.ActionNotCreated(tokenAddress, actionId);
 
         activation.tokenAddress = tokenAddress;
         activation.actionId = actionId;
         activation.groupId = groupId;
-        activation.executor = executor;
-        activation.stakeAmount =
-            IGroupManagerExecutor(executor).requiredGroupActivationStakeAmount(tokenAddress, actionId);
-        if (!IGroupManagerExecutor(executor).isGroupActionCreated(tokenAddress, actionId)) {
-            revert IGroupManagerExecutorErrors.GroupNotCreated(tokenAddress, actionId);
-        }
+        activation.executor = config.executor;
+        activation.stakeAmount = config.activationStakeAmount;
         activation.phase = IPhase(PHASE_ADDRESS).currentPhase();
     }
 
     function _recordActivation(ActivationContext memory activation, string memory description) private {
         _checkDescription(description);
         _activations[activation.tokenAddress][activation.actionId][activation.groupId] = Activation({
-            executor: activation.executor,
-            stakeAmount: activation.stakeAmount,
             activatedPhase: activation.phase,
             deactivatedPhase: 0,
             active: true,
@@ -175,8 +207,8 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
         }
 
         address recipient = IMemberNFT(MEMBER_NFT_ADDRESS).ownerOf(groupId);
-        address executor = record.executor;
-        uint256 stakeAmount = record.stakeAmount;
+        ActionConfig storage config = _actionConfigByActionId[tokenAddress][actionId];
+        uint256 stakeAmount = config.activationStakeAmount;
         record.active = false;
         record.deactivatedPhase = phase;
         _lockedStakeByToken[tokenAddress] -= stakeAmount;
@@ -196,13 +228,13 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
 
         _refundStake(tokenAddress, recipient, stakeAmount);
         (bool callbackSucceeded, bytes memory reason) =
-            _callDeactivationCallback(executor, tokenAddress, phase, actionId, groupId, stakeAmount);
+            _callDeactivationCallback(config.executor, tokenAddress, phase, actionId, groupId, stakeAmount);
         if (!callbackSucceeded) {
             emit GroupDeactivationCallbackFailed({
                 tokenAddress: tokenAddress,
                 actionId: actionId,
                 groupId: groupId,
-                executor: executor,
+                executor: config.executor,
                 reason: reason
             });
         }
@@ -343,7 +375,10 @@ contract GroupManager is IGroupManager, ReentrancyGuard {
         returns (bool active, uint256 activatedPhase, uint256 deactivatedPhase, address executor)
     {
         Activation storage record = _activations[tokenAddress][actionId][groupId];
-        return (record.active, record.activatedPhase, record.deactivatedPhase, record.executor);
+        active = record.active;
+        activatedPhase = record.activatedPhase;
+        deactivatedPhase = record.deactivatedPhase;
+        if (active || deactivatedPhase != 0) executor = _actionConfigByActionId[tokenAddress][actionId].executor;
     }
 
     function _collectStake(address tokenAddress, uint256 stakeAmount) private {

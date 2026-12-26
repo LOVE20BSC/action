@@ -4,6 +4,7 @@ MemberRewardMinted action.participation
 GroupActionCreated action.config
 ServiceActionCreated action.config
 LpActionCreated action.config
+GroupManagerRegistered action.registry
 GroupActivated action.group
 GroupDeactivated action.group
 GroupDeactivationCallbackFailed action.group

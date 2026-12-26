@@ -3,6 +3,7 @@ pragma solidity =0.8.37;
 
 import {ExecutorCoreIntegrationFixture} from "./ExecutorCoreIntegration.t.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
+import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {IGroupManagerErrors} from "../../src/interfaces/IGroupManager.sol";
 import {ISubmitErrors, ExecutorMode, ProposalBody} from "@core/interfaces/ISubmit.sol";
@@ -35,7 +36,7 @@ contract GroupManagerPhaseIntegrationTest is ExecutorCoreIntegrationFixture {
         );
 
         vm.prank(member1);
-        vm.expectRevert(abi.encodeWithSelector(ISubmitErrors.ProposalNotFound.selector, address(token), 1));
+        vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.ActionNotCreated.selector, address(token), 1));
         groupManager.activateGroup(address(token), 1, 1, "unavailable");
         require(groupManager.totalActivationStakeByPhase(address(token), 0) == 0, "no activation stake");
         require(groupManager.activationStakeByPhaseByGroupId(address(token), 0, 1) == 0, "no group stake");
@@ -45,11 +46,35 @@ contract GroupManagerPhaseIntegrationTest is ExecutorCoreIntegrationFixture {
         );
     }
 
-    function testPhaseOneActivationDoesNotCreatePhaseZeroHistory() external {
+    function testManagerRejectsRegistrationByANonCallbackProposalExecutor() external {
         GroupActionExecutor group = _newGroupActionExecutor();
-        uint256 actionId = _submitActionProposal(
+        vm.prank(member1);
+        uint256 actionId = submit.submitNewProposal(
+            address(token),
             1,
-            "Group phase one history",
+            ProposalBody({
+                title: "No callbacks",
+                details: "",
+                executor: address(group),
+                executorMode: ExecutorMode.NoCallback,
+                creationData: ""
+            }),
+            ""
+        );
+
+        vm.expectRevert(abi.encodeWithSelector(
+            IGroupManagerErrors.InvalidGroupManagerExecutor.selector, address(token), actionId, address(group)
+        ));
+        vm.prank(address(group));
+        groupManager.registerAction(address(token), actionId, ACTIVATION_STAKE);
+        require(groupManager.actionExecutor(address(token), actionId) == address(0), "no registration");
+    }
+
+    function _submitGroupAction() private returns (uint256 actionId) {
+        GroupActionExecutor group = _newGroupActionExecutor();
+        actionId = _submitActionProposal(
+            1,
+            "Group phase history",
             address(group),
             abi.encode(GroupActionCreationParams({
                 joinTokenAddress: address(token),
@@ -63,7 +88,10 @@ contract GroupManagerPhaseIntegrationTest is ExecutorCoreIntegrationFixture {
                 verificationDescriptions: new string[](0)
             }))
         );
+    }
 
+    function testPhaseOneActivationDoesNotCreatePhaseZeroHistory() external {
+        uint256 actionId = _submitGroupAction();
         vm.roll(PHASE_ORIGIN);
         require(phase.currentPhase() == 1, "first protocol phase");
         vm.startPrank(member1);
@@ -86,25 +114,30 @@ contract GroupManagerPhaseIntegrationTest is ExecutorCoreIntegrationFixture {
         );
     }
 
-    function testRealPhaseBoundaryPreservesActivationHistoryAndRefundsStake() external {
-        GroupActionExecutor group = _newGroupActionExecutor();
-        uint256 actionId = _submitActionProposal(
-            1,
-            "Group phase history",
-            address(group),
-            abi.encode(GroupActionCreationParams({
-                joinTokenAddress: address(token),
-                activationStakeAmount: ACTIVATION_STAKE,
-                minJoinAmount: 1,
-                maxJoinAmountRatio: 1e18,
-                verifierStakeAmount: 0,
-                verifierPunishmentRatio: 9e17,
-                providerTraceDepth: 2,
-                verificationKeys: new string[](0),
-                verificationDescriptions: new string[](0)
-            }))
-        );
+    function testTransferredGroupRefundsTheNewHolderOnDeactivation() external {
+        uint256 actionId = _submitGroupAction();
+        vm.startPrank(member1);
+        token.approve(address(groupManager), ACTIVATION_STAKE);
+        groupManager.activateGroup(address(token), actionId, 1, "group");
+        memberNFT.transferFrom(member1, member2, 1);
+        vm.stopPrank();
 
+        vm.roll(PHASE_ORIGIN + BLOCKS_PER_PHASE);
+        uint256 oldHolderBalance = token.balanceOf(member1);
+        uint256 newHolderBalance = token.balanceOf(member2);
+        vm.expectRevert(abi.encodeWithSelector(IGroupManagerErrors.NotGroupOwner.selector, 1));
+        vm.prank(member1);
+        groupManager.deactivateGroup(address(token), actionId, 1);
+        vm.prank(member2);
+        groupManager.deactivateGroup(address(token), actionId, 1);
+
+        require(token.balanceOf(member1) == oldHolderBalance, "former holder receives no refund");
+        require(token.balanceOf(member2) == newHolderBalance + ACTIVATION_STAKE, "current holder receives fixed stake");
+        require(groupManager.totalActivationStake(address(token)) == 0, "stake released");
+    }
+
+    function testRealPhaseBoundaryPreservesActivationHistoryAndRefundsStake() external {
+        uint256 actionId = _submitGroupAction();
         (uint256 activationStartBlock, uint256 activationPhaseBlocks) = phase.phaseInfo(11);
         vm.roll(activationStartBlock + activationPhaseBlocks - 1);
         require(phase.currentPhase() == 11, "last block of activation phase");

@@ -3,19 +3,10 @@ pragma solidity =0.8.37;
 
 interface IGroupManagerExecutorErrors {
     error NotGroupManager(address caller);
-    error GroupNotCreated(
-        address tokenAddress,
-        uint256 actionId
-    );
 }
 
 interface IGroupManagerExecutor is IGroupManagerExecutorErrors {
-    function requiredGroupActivationStakeAmount(
-        address tokenAddress,
-        uint256 actionId
-    ) external view returns (uint256);
-
-    function isGroupActionCreated(address tokenAddress, uint256 actionId) external view returns (bool);
+    function GROUP_MANAGER_ADDRESS() external view returns (address);
 
     function onGroupActivated(
         address tokenAddress,

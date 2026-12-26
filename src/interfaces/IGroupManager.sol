@@ -2,6 +2,12 @@
 pragma solidity =0.8.37;
 
 interface IGroupManagerEvents {
+    event GroupManagerRegistered(
+        address indexed tokenAddress,
+        uint256 indexed actionId,
+        address indexed executor,
+        uint256 activationStakeAmount
+    );
     event GroupActivated(
         address indexed tokenAddress,
         uint256 indexed actionId,
@@ -59,9 +65,10 @@ interface IGroupManagerErrors {
     error NotGroupOwner(
         uint256 groupId
     );
-    error InvalidProposalExecutor(
+    error InvalidGroupManagerExecutor(
         address tokenAddress,
-        uint256 actionId
+        uint256 actionId,
+        address executor
     );
     error InexactStakeTransfer(
         uint256 expected,
@@ -84,6 +91,13 @@ interface IGroupManager is IGroupManagerEvents, IGroupManagerErrors {
     function MEMBER_NFT_ADDRESS() external view returns (address);
 
     function PHASE_ADDRESS() external view returns (address);
+
+    function registerAction(address tokenAddress, uint256 actionId, uint256 activationStakeAmount) external;
+
+    function actionExecutor(address tokenAddress, uint256 actionId) external view returns (address executor);
+
+    function requiredGroupActivationStakeAmount(address tokenAddress, uint256 actionId)
+        external view returns (uint256 activationStakeAmount);
 
     function activateGroup(
         address tokenAddress,

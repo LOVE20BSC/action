@@ -73,8 +73,6 @@ interface IGroupActionExecutor is
     IGroupActionExecutorEvents,
     IGroupActionExecutorErrors
 {
-    function GROUP_MANAGER_ADDRESS() external view returns (address);
-
     function GROUP_MEMBER_RELATION_ADDRESS() external view returns (address);
 
     function decodeCreationParams(bytes calldata creationData)
