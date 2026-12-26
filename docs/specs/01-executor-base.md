@@ -60,7 +60,7 @@ Core Mint 按社区、提案和轮次记录整笔提案激励。执行器按成�
 | [链群行动](05-group-action-executor.md#得分验证) | 第 N+3 阶段 | 该行动登记的激励金额 |
 | [链群服务](06-group-service-executor.md#创建与社区) | 第 N+3 阶段 | 绑定的链群行动执行器在指定行动社区登记的激励总额 |
 
-对应记录为零时，执行器调用 [Core Mint 的取消接口](https://love20bsc.github.io/core/specs/07-mint.html#取消未使用预留)。记录为正时回滚 `ProposalRewardStillClaimable`，即使所有个人份额均取整为零。成员延迟领取不影响上述记录。
+对应记录为零时，执行器调用 [Core Mint 的取消接口](https://love20bsc.github.io/core/specs/07-mint.html#取消未使用预留)。记录为正时回滚 `ProposalRewardStillClaimable`，即使所有个人份额均取整为零。成员延后铸造激励不影响上述记录。
 
 ## 各行动的结算单位
 
