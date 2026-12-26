@@ -121,7 +121,7 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
         paid = service.mintProviderRewardBySourceActionIdByGroupId(
             address(token), round, serviceAction, sourceAction, OWNER_ID, TARGET_PROVIDER_ID
         );
-        gasUsed = vm.lastCallGas().gasTotalUsed;
+        gasUsed = vm.lastFrameGas().gasTotalUsed;
         require(paid == expected && token.balanceOf(member2) - balanceBefore == expected, "known share paid");
     }
 
@@ -164,7 +164,7 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
         _coolContracts();
         vm.prank(member2);
         group.submitOriginScores(address(token), sourceAction, TARGET_PROVIDER_ID, OWNER_ID, 0, scores);
-        emit log_named_uint("verify one batch gas", vm.lastCallGas().gasTotalUsed);
+        emit log_named_uint("verify one batch gas", vm.lastFrameGas().gasTotalUsed);
     }
 
     function _configurePartner() private {
@@ -173,7 +173,7 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
         _coolContracts();
         vm.prank(member1);
         service.setPartners(address(token), sourceAction, OWNER_ID, ids, ratios);
-        emit log_named_uint("configure one partner gas", vm.lastCallGas().gasTotalUsed);
+        emit log_named_uint("configure one partner gas", vm.lastFrameGas().gasTotalUsed);
     }
 
     function _coolContracts() private {
