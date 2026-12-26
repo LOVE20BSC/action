@@ -400,19 +400,15 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
             revert QuotaArrayLengthMismatch(memberIds.length, amounts.length);
         }
         if (memberIds.length == 0) return;
-        uint256[] memory quotaAmountsAfter = new uint256[](memberIds.length);
         uint256 totalRefundAmount = 0;
         // forge-lint: disable-next-item(require-revert-in-loop)
         for (uint256 i = 0; i < memberIds.length; ++i) {
-            quotaAmountsAfter[i] = _withdrawProviderQuota(
+            _withdrawProviderQuota(
                 quotaTokenAddress, groupId, providerId, memberIds[i], amounts[i]
             );
             totalRefundAmount += amounts[i];
         }
         _pushToken(IERC20(quotaTokenAddress), totalRefundAmount);
-        _notifyBoundProviderQuotaChanges(
-            _providerQuotas[quotaTokenAddress][groupId][providerId], memberIds, amounts, quotaAmountsAfter, false
-        );
     }
 
     // forge-lint: disable-next-item(require-revert-in-loop)
@@ -422,7 +418,7 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         uint256 providerId,
         uint256 memberId,
         uint256 amount
-    ) private returns (uint256 quotaAmountAfter) {
+    ) private {
         if (amount == 0) revert ZeroQuotaAmount(memberId);
         ProviderQuotaState storage quota =
             _providerQuotas[quotaTokenAddress][groupId][providerId][memberId];
@@ -430,7 +426,7 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         if (amount > available) {
             revert InsufficientProviderQuota(providerId, memberId, amount, available);
         }
-        quotaAmountAfter = quota.quotaAmount - amount;
+        uint256 quotaAmountAfter = quota.quotaAmount - amount;
         if (quotaAmountAfter == 0) {
             _deleteQuotaRecord(quotaTokenAddress, groupId, providerId, memberId);
         } else {
@@ -649,7 +645,6 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
             return;
         }
 
-        uint256[] memory quotaAmountsAfter = new uint256[](memberIds.length);
         uint256 totalAmount = 0;
         for (uint256 i = 0; i < memberIds.length; i++) {
             uint256 memberId = memberIds[i];
@@ -674,13 +669,10 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
                 revert ProviderNotInGroup(groupId, providerId, memberId);
             }
 
-            quotaAmountsAfter[i] = _addProviderQuota(quotaTokenAddress, groupId, providerId, memberId, amounts[i]);
+            _addProviderQuota(quotaTokenAddress, groupId, providerId, memberId, amounts[i]);
             totalAmount += amounts[i];
         }
         _pullToken(IERC20(quotaTokenAddress), totalAmount);
-        _notifyBoundProviderQuotaChanges(
-            _providerQuotas[quotaTokenAddress][groupId][providerId], memberIds, amounts, quotaAmountsAfter, true
-        );
     }
 
     function _addProviderQuota(
@@ -689,14 +681,14 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
         uint256 providerId,
         uint256 memberId,
         uint256 amount
-    ) private returns (uint256 quotaAmountAfter) {
+    ) private {
         ProviderQuotaState storage quota =
             _providerQuotas[quotaTokenAddress][groupId][providerId][memberId];
         if (quota.quotaAmount == 0) {
             GroupJoinStorage.indexQuota(_quotaIndexByMemberId[memberId], quotaTokenAddress, groupId, providerId);
             GroupJoinStorage.indexQuota(_quotaIndexByProviderId[providerId], quotaTokenAddress, groupId, memberId);
         }
-        quotaAmountAfter = quota.quotaAmount + amount;
+        uint256 quotaAmountAfter = quota.quotaAmount + amount;
         quota.quotaAmount = quotaAmountAfter;
         emit ProviderQuotaAdded({
             quotaTokenAddress: quotaTokenAddress,
@@ -759,8 +751,8 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
             GroupJoinContext memory context = removals[i].context;
             if (context.providerAmountBefore == 0) continue;
             GroupJoinStorage.ActionState storage action = _actionState(context.tokenAddress, context.actionId);
-            if (action.callbackFlags & GroupJoinCallbacks.PROVIDER_QUOTA != 0) {
-                notifications[count++] = action.quotaNotification(context, removals[i].refundAmount, 0);
+            if (action.callbackFlags & GroupJoinCallbacks.WITHDRAW != 0) {
+                notifications[count++] = action.withdrawalNotification(context);
             }
             if (context.ownAmountBefore == 0) {
                 _emitGroupActionExited(context);
@@ -811,28 +803,6 @@ contract GroupJoin is IGroupJoin, ReentrancyGuard {
             amount: removal.refundAmount,
             quotaAmount: 0
         });
-    }
-
-    // A member may occur more than once. Keep each item's amount while exposing the settled batch to callbacks.
-    function _notifyBoundProviderQuotaChanges(
-        mapping(uint256 => ProviderQuotaState) storage quotas,
-        uint256[] calldata memberIds,
-        uint256[] calldata amounts,
-        uint256[] memory quotaAmountsAfter,
-        bool added
-    ) private {
-        GroupJoinCallbacks.Notification[] memory notifications = new GroupJoinCallbacks.Notification[](memberIds.length);
-        uint256 count = 0;
-        for (uint256 i = 0; i < memberIds.length; ++i) {
-            ProviderQuotaState storage quota = quotas[memberIds[i]];
-            if (quota.boundTokenAddress == address(0)) continue;
-            GroupJoinStorage.ActionState storage action = _actionState(quota.boundTokenAddress, quota.boundActionId);
-            if (action.callbackFlags & GroupJoinCallbacks.PROVIDER_QUOTA == 0) continue;
-            GroupJoinContext memory context = _groupJoinContext(quota.boundTokenAddress, quota.boundActionId, memberIds[i]);
-            uint256 quotaAmountBefore = added ? quotaAmountsAfter[i] - amounts[i] : quotaAmountsAfter[i] + amounts[i];
-            notifications[count++] = action.quotaNotification(context, quotaAmountBefore, quotaAmountsAfter[i]);
-        }
-        GroupJoinCallbacks.notifyBatch(notifications, count);
     }
 
     function _usedAmount(

@@ -9,8 +9,7 @@ import {
     IGroupJoinCallback,
     IGroupWithdrawCallback,
     IGroupExitCallback,
-    IVerificationInfoCallback,
-    IProviderQuotaCallback
+    IVerificationInfoCallback
 } from "./interfaces/IGroupJoinExecutor.sol";
 
 // An executor selects callbacks per action when it registers with GroupJoin.
@@ -19,12 +18,11 @@ library GroupJoinCallbacks {
     uint8 internal constant WITHDRAW = 1 << 1;
     uint8 internal constant EXIT = 1 << 2;
     uint8 internal constant VERIFICATION_INFO_UPDATE = 1 << 3;
-    uint8 internal constant PROVIDER_QUOTA = 1 << 4;
     // The narrower subscriptions reuse the same callbacks, at most once per operation.
-    uint8 internal constant FIRST_MEMBER_JOIN = 1 << 5;
-    uint8 internal constant LAST_MEMBER_EXIT = 1 << 6;
+    uint8 internal constant FIRST_MEMBER_JOIN = 1 << 4;
+    uint8 internal constant LAST_MEMBER_EXIT = 1 << 5;
     uint8 internal constant ALL =
-        JOIN | WITHDRAW | EXIT | VERIFICATION_INFO_UPDATE | PROVIDER_QUOTA | FIRST_MEMBER_JOIN | LAST_MEMBER_EXIT;
+        JOIN | WITHDRAW | EXIT | VERIFICATION_INFO_UPDATE | FIRST_MEMBER_JOIN | LAST_MEMBER_EXIT;
 
     struct Notification {
         address executor;
@@ -63,8 +61,7 @@ library GroupJoinCallbacks {
         if (self.callbackFlags & WITHDRAW == 0) return;
         if (fullWithdrawal) {
             bool exitFollows = context.providerAmountBefore == 0 && shouldNotifyExit(self, lastMember);
-            bytes memory payload = abi.encodeCall(IGroupWithdrawCallback.onGroupActionWithdrawn, (context));
-            _notify(Notification(self.executor, context, payload), exitFollows ? 2 : 1);
+            _notify(withdrawalNotification(self, context), exitFollows ? 2 : 1);
         } else {
             IGroupWithdrawCallback(self.executor).onGroupActionWithdrawn(context);
         }
@@ -85,16 +82,12 @@ library GroupJoinCallbacks {
         );
     }
 
-    function quotaNotification(
+    function withdrawalNotification(
         GroupJoinStorage.ActionState storage self,
-        GroupJoinContext memory context,
-        uint256 quotaAmountBefore,
-        uint256 quotaAmountAfter
+        GroupJoinContext memory context
     ) internal view returns (Notification memory) {
         return Notification(
-            self.executor,
-            context,
-            abi.encodeCall(IProviderQuotaCallback.onProviderQuotaChanged, (context, quotaAmountBefore, quotaAmountAfter))
+            self.executor, context, abi.encodeCall(IGroupWithdrawCallback.onGroupActionWithdrawn, (context))
         );
     }
 

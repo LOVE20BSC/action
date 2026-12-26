@@ -37,7 +37,8 @@ interface IGroupJoinCallback {
 }
 
 interface IGroupWithdrawCallback {
-    // Reverting rejects a partial withdrawal. A full withdrawal is notification-only.
+    // Only partial withdrawals of own funds can be rejected. Full withdrawals of own funds
+    // and revocations of used quota are notification-only, before any exit notification.
     function onGroupActionWithdrawn(GroupJoinContext calldata context) external;
 }
 
@@ -52,17 +53,5 @@ interface IVerificationInfoCallback {
     function onVerificationInfoUpdated(
         GroupJoinContext calldata context,
         string[] calldata verificationValues
-    ) external;
-}
-
-interface IProviderQuotaCallback {
-    // Only a provider changing the total of an already bound grant triggers this notification.
-    // Notifications follow the batch transfer in input order. For repeated members the
-    // arguments describe each item, while the ledger already shows the batch result.
-    // Joining and exiting only change the used amount and have their own callbacks.
-    function onProviderQuotaChanged(
-        GroupJoinContext calldata context,
-        uint256 quotaAmountBefore,
-        uint256 quotaAmountAfter
     ) external;
 }

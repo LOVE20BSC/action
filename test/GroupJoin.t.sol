@@ -12,8 +12,7 @@ import {
     IGroupJoinCallback,
     IGroupWithdrawCallback,
     IGroupExitCallback,
-    IVerificationInfoCallback,
-    IProviderQuotaCallback
+    IVerificationInfoCallback
 } from "../src/interfaces/IGroupJoinExecutor.sol";
 import {GroupJoinCallbacks} from "../src/GroupJoinCallbacks.sol";
 import {IGroupManagerExecutor} from "../src/interfaces/IGroupManagerExecutor.sol";
@@ -76,16 +75,7 @@ contract OtherGroupExecutor is IGroupManagerExecutor, IGroupJoinExecutor, IGroup
     }
 }
 
-contract NotifiedGroupExecutor is OtherGroupExecutor, IGroupExitCallback, IProviderQuotaCallback, IVerificationInfoCallback {
-    struct QuotaObservation {
-        uint256 memberId;
-        uint256 beforeAmount;
-        uint256 afterAmount;
-        uint256 ledgerAmount;
-        uint256 balance;
-    }
-
-    QuotaObservation[] public observations;
+contract NotifiedGroupExecutor is OtherGroupExecutor, IGroupExitCallback, IVerificationInfoCallback {
     bool public sawExit;
 
     constructor(address groupJoinAddress) OtherGroupExecutor(groupJoinAddress) {}
@@ -93,14 +83,6 @@ contract NotifiedGroupExecutor is OtherGroupExecutor, IGroupExitCallback, IProvi
     function onGroupActionExited(GroupJoinContext calldata context, bool) external {
         if (msg.sender != GROUP_JOIN_ADDRESS) revert NotGroupJoin(msg.sender);
         sawExit = !IGroupJoin(msg.sender).isJoined(context.tokenAddress, context.actionId, context.memberId);
-    }
-
-    function onProviderQuotaChanged(GroupJoinContext calldata context, uint256 beforeAmount, uint256 afterAmount) external {
-        if (msg.sender != GROUP_JOIN_ADDRESS) revert NotGroupJoin(msg.sender);
-        IGroupJoin ledger = IGroupJoin(msg.sender);
-        address asset = ledger.joinTokenAddress(context.tokenAddress, context.actionId);
-        ProviderQuotaInfo memory quota = ledger.providerQuota(asset, context.groupId, context.providerId, context.memberId);
-        observations.push(QuotaObservation(context.memberId, beforeAmount, afterAmount, quota.quotaAmount, _balance(context)));
     }
 
     function onVerificationInfoUpdated(GroupJoinContext calldata context, string[] calldata values) external view {
@@ -204,6 +186,9 @@ contract GroupJoinTest is GroupActionExecutorTestBase, IGroupJoinEvents {
         vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.InvalidGroupJoinCallbackFlags.selector, 128));
         vm.prank(address(other));
         _register(0, 128);
+        vm.expectRevert(abi.encodeWithSelector(IGroupJoinErrors.InvalidGroupJoinCallbackFlags.selector, 64));
+        vm.prank(address(other));
+        _register(0, 64);
         vm.prank(address(other));
         _register(0, 0);
         _activateOtherAction(address(other));
@@ -278,7 +263,7 @@ contract GroupJoinTest is GroupActionExecutorTestBase, IGroupJoinEvents {
         require(other.balanceAtWithdrawal() == 10e18, "full withdrawal after refund");
     }
 
-    function testOptionalCallbacksSeeVerificationAndQuotaChanges() external {
+    function testVerificationAndFailedRevocationNotifications() external {
         other = new NotifiedGroupExecutor(address(groupJoin));
         submit.setProposalExecutor(address(token), OTHER_ACTION, address(other));
         string[] memory data = new string[](1);
@@ -313,16 +298,11 @@ contract GroupJoinTest is GroupActionExecutorTestBase, IGroupJoinEvents {
         vm.expectCall(address(other), update);
         vm.prank(MEMBER1);
         groupJoin.updateVerificationInfo(address(token), OTHER_ACTION, MEMBER1_ID, data);
-        vm.expectCall(address(other), abi.encodeCall(IProviderQuotaCallback.onProviderQuotaChanged, (context, 4e18, 6e18)));
-        _grantQuota(GROUP_ID, MEMBER1_ID, 2e18);
-        vm.expectCall(address(other), abi.encodeCall(IProviderQuotaCallback.onProviderQuotaChanged, (context, 6e18, 5e18)));
-        vm.prank(GROUP_OWNER);
-        groupJoin.withdrawProviderQuotas(address(joinToken), GROUP_ID, GROUP_ID, _ids(MEMBER1_ID), _ids(1e18));
-        vm.expectCall(address(other), abi.encodeCall(IProviderQuotaCallback.onProviderQuotaChanged, (context, 5e18, 0)));
+        vm.expectCall(address(other), abi.encodeCall(IGroupWithdrawCallback.onGroupActionWithdrawn, (context)), 1);
         vm.expectCall(address(other), abi.encodeCall(IGroupExitCallback.onGroupActionExited, (context, true)), 1);
         bytes memory reason = abi.encodeWithSignature("Error(string)", "offline");
         vm.mockCallRevert(address(other), hex"", reason);
-        _expectFailure(IProviderQuotaCallback.onProviderQuotaChanged.selector, reason);
+        _expectFailure(IGroupWithdrawCallback.onGroupActionWithdrawn.selector, reason);
         _expectFailure(IGroupExitCallback.onGroupActionExited.selector, reason);
         _quotaRemove(GROUP_ID, MEMBER1_ID);
         require(joinToken.balanceOf(GROUP_OWNER) == 6e18 && !groupJoin.isGroupMember(GROUP_ID, MEMBER1_ID), "refunded");
@@ -408,12 +388,26 @@ contract GroupJoinTest is GroupActionExecutorTestBase, IGroupJoinEvents {
         groupJoin.removeProviderQuotas(address(joinToken), GROUP_ID, GROUP_ID, memberIds);
     }
 
-    function testQuotaCallbacksSeeSettledBatchAndEachChangeInOrder() external {
+    function testOnlyRevokingUsedQuotaNotifiesWithdrawalWithOwnFundsRemaining() external {
         NotifiedGroupExecutor observer = _openWithCallbacks(GroupJoinCallbacks.ALL);
         _fundJoinTokenFor(GROUP_OWNER, 10e18);
         _grantQuota(GROUP_ID, MEMBER1_ID, 4e18);
         _joinOther(3e18, GROUP_ID);
 
+        _fundJoinTokenFor(MEMBER1, 2e18);
+        _joinOther(2e18, 0);
+        GroupJoinContext memory context = GroupJoinContext({
+            tokenAddress: address(token),
+            actionId: OTHER_ACTION,
+            round: 2,
+            groupId: GROUP_ID,
+            memberId: MEMBER1_ID,
+            providerId: GROUP_ID,
+            ownAmountBefore: 2e18,
+            providerAmountBefore: 3e18
+        });
+        vm.expectCall(address(observer), abi.encodeCall(IGroupWithdrawCallback.onGroupActionWithdrawn, (context)), 1);
+        vm.expectCall(address(observer), abi.encodePacked(IGroupExitCallback.onGroupActionExited.selector), 0);
         uint256[] memory members = new uint256[](3);
         members[0] = MEMBER1_ID;
         members[1] = MEMBER2_ID;
@@ -424,28 +418,14 @@ contract GroupJoinTest is GroupActionExecutorTestBase, IGroupJoinEvents {
         amounts[2] = 3e18;
         vm.prank(GROUP_OWNER);
         groupJoin.addProviderQuotas(address(joinToken), GROUP_ID, GROUP_ID, members, amounts);
-        _checkObservation(observer, 0, 4e18, 5e18, 8e18, 10e18);
-        _checkObservation(observer, 1, 5e18, 8e18, 8e18, 10e18);
+        require(_quota().quotaAmount == 8e18, "repeated grants");
         vm.prank(GROUP_OWNER);
         groupJoin.withdrawProviderQuotas(address(joinToken), GROUP_ID, GROUP_ID, members, amounts);
-        _checkObservation(observer, 2, 8e18, 7e18, 4e18, 4e18);
-        _checkObservation(observer, 3, 7e18, 4e18, 4e18, 4e18);
+        require(_quota().quotaAmount == 4e18 && observer.balanceAtWithdrawal() == 0, "unused changes are silent");
         _quotaRemove(GROUP_ID, MEMBER1_ID);
-        _checkObservation(observer, 4, 4e18, 0, 0, 0);
-        require(observer.sawExit(), "exit after membership removal");
-    }
-
-    function _checkObservation(
-        NotifiedGroupExecutor observer,
-        uint256 index,
-        uint256 expectedBefore,
-        uint256 expectedAfter,
-        uint256 expectedQuota,
-        uint256 expectedBalance
-    ) private view {
-        (uint256 memberId, uint256 prior, uint256 next, uint256 quota, uint256 balance) = observer.observations(index);
-        require(memberId == MEMBER1_ID && prior == expectedBefore && next == expectedAfter, "individual change");
-        require(quota == expectedQuota && balance == expectedBalance, "settled batch");
+        require(observer.balanceAtWithdrawal() == 2e18 && joinToken.balanceOf(GROUP_OWNER) == 10e18, "refund visible");
+        JoinInfo memory info = groupJoin.joinInfo(address(token), 2, OTHER_ACTION, MEMBER1_ID);
+        require(info.ownAmount == 2e18 && info.providerAmount == 0, "own funds remain");
     }
 
     function _expectFailure(bytes4 callbackSelector, bytes memory reason) private {
