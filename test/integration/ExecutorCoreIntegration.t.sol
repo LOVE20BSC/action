@@ -211,6 +211,7 @@ abstract contract ExecutorCoreIntegrationFixture {
         bytes memory creationData
     ) internal returns (uint256 proposalId) {
         address proposer = memberNFT.ownerOf(memberId);
+        uint256 round = phase.currentPhase();
         vm.prank(proposer);
         proposalId = submit.submitNewProposal(
             address(token),
@@ -222,7 +223,8 @@ abstract contract ExecutorCoreIntegrationFixture {
                 executorMode: ExecutorMode.Callback,
                 creationData: creationData
             }),
-            ""
+            "",
+            round
         );
     }
 
@@ -238,8 +240,9 @@ abstract contract ExecutorCoreIntegrationFixture {
         amounts[0] = votes;
         bytes[] memory voteData = new bytes[](1);
         voteData[0] = proposalVoteData;
+        uint256 round = phase.currentPhase();
         vm.prank(memberNFT.ownerOf(memberId));
-        vote.vote(address(token), memberId, proposalIds, amounts, voteData);
+        vote.vote(address(token), memberId, proposalIds, amounts, voteData, round);
     }
 
     function _submitActionProposalExpectRevert(
@@ -250,6 +253,7 @@ abstract contract ExecutorCoreIntegrationFixture {
         bytes4 expectedError
     ) internal {
         address proposer = memberNFT.ownerOf(memberId);
+        uint256 round = phase.currentPhase();
         vm.prank(proposer);
         vm.expectRevert(expectedError);
         submit.submitNewProposal(
@@ -262,7 +266,8 @@ abstract contract ExecutorCoreIntegrationFixture {
                 executorMode: ExecutorMode.Callback,
                 creationData: creationData
             }),
-            ""
+            "",
+            round
         );
     }
 
@@ -279,9 +284,10 @@ abstract contract ExecutorCoreIntegrationFixture {
         amounts[0] = votes;
         bytes[] memory voteData = new bytes[](1);
         voteData[0] = proposalVoteData;
+        uint256 round = phase.currentPhase();
         vm.prank(memberNFT.ownerOf(memberId));
         vm.expectRevert(expectedError);
-        vote.vote(address(token), memberId, proposalIds, amounts, voteData);
+        vote.vote(address(token), memberId, proposalIds, amounts, voteData, round);
     }
 
     function _proposalReward(
@@ -990,7 +996,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
 
         uint256 nextRound = phase.currentPhase();
         vm.prank(member1);
-        submit.submit(address(token), 1, firstId, "");
+        submit.submit(address(token), 1, firstId, "", nextRound);
         (infos, count) = service.votedServiceActionInfosByActionTokenAddress(actionToken, nextRound, 0, 10, false);
         require(count == 0, "re-submission alone is not indexed");
         _voteOne(1, firstId, 1, "");
@@ -1056,6 +1062,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         bytes memory creationData
     ) private returns (uint256 proposalId) {
         address proposer = memberNFT.ownerOf(memberId);
+        uint256 round = phase.currentPhase();
         vm.prank(proposer);
         proposalId = submit.submitNewProposal(
             communityToken,
@@ -1067,7 +1074,8 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
                 executorMode: ExecutorMode.Callback,
                 creationData: creationData
             }),
-            ""
+            "",
+            round
         );
     }
 
@@ -1084,8 +1092,9 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         amounts[0] = votes;
         bytes[] memory voteData = new bytes[](1);
         voteData[0] = proposalVoteData;
+        uint256 round = phase.currentPhase();
         vm.prank(memberNFT.ownerOf(memberId));
-        vote.vote(communityToken, memberId, proposalIds, amounts, voteData);
+        vote.vote(communityToken, memberId, proposalIds, amounts, voteData, round);
     }
 
     function _activateAndJoin(

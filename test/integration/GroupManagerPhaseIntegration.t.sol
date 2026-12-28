@@ -32,7 +32,8 @@ contract GroupManagerPhaseIntegrationTest is ExecutorCoreIntegrationFixture {
                 executorMode: ExecutorMode.Callback,
                 creationData: ""
             }),
-            ""
+            "",
+            0
         );
 
         vm.prank(member1);
@@ -48,6 +49,7 @@ contract GroupManagerPhaseIntegrationTest is ExecutorCoreIntegrationFixture {
 
     function testManagerRejectsRegistrationByANonCallbackProposalExecutor() external {
         GroupActionExecutor group = _newGroupActionExecutor();
+        uint256 round = phase.currentPhase();
         vm.prank(member1);
         uint256 actionId = submit.submitNewProposal(
             address(token),
@@ -59,7 +61,8 @@ contract GroupManagerPhaseIntegrationTest is ExecutorCoreIntegrationFixture {
                 executorMode: ExecutorMode.NoCallback,
                 creationData: ""
             }),
-            ""
+            "",
+            round
         );
 
         vm.expectRevert(abi.encodeWithSelector(

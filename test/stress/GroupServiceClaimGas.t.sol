@@ -405,6 +405,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         uint256[] memory voteAmounts = new uint256[](1);
         voteAmounts[0] = 1;
         actionIds = new uint256[](count);
+        uint256 round = phase.currentPhase();
         vm.startPrank(member1);
         for (uint256 i; i < count; ++i) {
             uint256 actionId = submit.submitNewProposal(
@@ -417,12 +418,13 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
                     executorMode: ExecutorMode.Callback,
                     creationData: creationData
                 }),
-                ""
+                "",
+                round
             );
             if (electVerifier) group.joinVerifierCandidate(address(sourceToken), actionId, MEMBER_ID, "");
             actionIds[i] = actionId;
             proposalIds[0] = actionId;
-            vote.vote(address(sourceToken), MEMBER_ID, proposalIds, voteAmounts, voteData);
+            vote.vote(address(sourceToken), MEMBER_ID, proposalIds, voteAmounts, voteData, round);
         }
         vm.stopPrank();
     }

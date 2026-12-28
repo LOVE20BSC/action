@@ -158,6 +158,7 @@ contract LpExecutorRealIntegrationTest {
     }
 
     function _createLpProposal(address proposer, uint256 memberId) internal returns (uint256 proposalId) {
+        uint256 round = phase.currentPhase();
         vm.prank(proposer);
         proposalId = submit.submitNewProposal(
             address(token),
@@ -169,7 +170,8 @@ contract LpExecutorRealIntegrationTest {
                 executorMode: ExecutorMode.Callback,
                 creationData: _lpTargetData(address(lpPair))
             }),
-            ""
+            "",
+            round
         );
     }
 
@@ -178,8 +180,9 @@ contract LpExecutorRealIntegrationTest {
         proposalIds[0] = proposalId;
         uint256[] memory amounts = new uint256[](1);
         amounts[0] = votes;
+        uint256 round = phase.currentPhase();
         vm.prank(voter);
-        vote.vote(address(token), memberId, proposalIds, amounts, new bytes[](0));
+        vote.vote(address(token), memberId, proposalIds, amounts, new bytes[](0), round);
     }
 
     function _advanceToPhaseStart(uint256 targetPhase) internal {
@@ -502,7 +505,8 @@ contract LpExecutorRealIntegrationTest {
                 executorMode: ExecutorMode.Callback,
                 creationData: _lpTargetData(address(lpPair))
             }),
-            ""
+            "",
+            round
         );
         _voteOne(member1, 1, proposalId, MEMBER1_VOTES);
         _advanceToPhaseStart(round + 1);
@@ -524,6 +528,7 @@ contract LpExecutorRealIntegrationTest {
         bytes memory creationData,
         bytes memory expectedRevert
     ) internal {
+        uint256 round = phase.currentPhase();
         vm.prank(proposer);
         vm.expectRevert(expectedRevert);
         submit.submitNewProposal(
@@ -536,7 +541,8 @@ contract LpExecutorRealIntegrationTest {
                 executorMode: ExecutorMode.Callback,
                 creationData: creationData
             }),
-            ""
+            "",
+            round
         );
     }
 }
