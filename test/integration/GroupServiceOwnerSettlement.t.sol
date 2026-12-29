@@ -231,7 +231,7 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         uint256[] memory scores = new uint256[](1);
         scores[0] = score;
         vm.prank(member2);
-        group.submitOriginScores(address(token), actionId, VERIFIER_ID, groupId, 0, scores);
+        group.submitOriginScores(address(token), actionId, VERIFIER_ID, groupId, 0, scores, round);
     }
 
     function _calculateExpectedRewards() private {

@@ -163,7 +163,7 @@ contract GroupServiceProviderMintGasTest is ExecutorCoreIntegrationFixture {
         }
         _coolContracts();
         vm.prank(member2);
-        group.submitOriginScores(address(token), sourceAction, TARGET_PROVIDER_ID, OWNER_ID, 0, scores);
+        group.submitOriginScores(address(token), sourceAction, TARGET_PROVIDER_ID, OWNER_ID, 0, scores, round);
         emit log_named_uint("verify one batch gas", vm.lastFrameGas().gasTotalUsed);
     }
 

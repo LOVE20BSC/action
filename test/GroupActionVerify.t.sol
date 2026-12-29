@@ -423,7 +423,9 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
 
         phase.setCurrentPhase(4);
         _layout.electedVerifierId[TOKEN][ACTION_ID][ROUND + 1] = VERIFIER_ID;
-        _submit(GROUP_A, 0, _scores(100));
+        GroupActionVerify.submitOriginScores(
+            _layout, _protocol, TOKEN, ACTION_ID, VERIFIER_ID, GROUP_A, 0, _scores(100), ROUND + 1
+        );
 
         (uint256 score1, bool verified1) = GroupActionVerify.originScore(_layout, TOKEN, ROUND, ACTION_ID, 1);
         (uint256 score2, bool verified2) = GroupActionVerify.originScore(_layout, TOKEN, ROUND + 1, ACTION_ID, 1);
@@ -457,7 +459,7 @@ contract GroupActionVerifyTest is IGroupActionVerifyEvents {
     }
 
     function _submit(uint256 groupId, uint256 startIndex, uint256[] memory scores) internal {
-        GroupActionVerify.submitOriginScores(_layout, _protocol, TOKEN, ACTION_ID, VERIFIER_ID, groupId, startIndex, scores);
+        GroupActionVerify.submitOriginScores(_layout, _protocol, TOKEN, ACTION_ID, VERIFIER_ID, groupId, startIndex, scores, ROUND);
     }
 
     function _scores(uint256 a) internal pure returns (uint256[] memory out) {

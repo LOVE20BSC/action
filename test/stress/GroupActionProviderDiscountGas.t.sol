@@ -31,25 +31,18 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
 
     function testGasSharedProvidersFirstWritesAcrossAllSevenLayers() external {
         uint256 round = _prepareBenchmark(true);
-        uint256[] memory scores = _scores(ACTOR_COUNT, ORIGIN_SCORE);
-        _coolExecutor();
-        vm.prank(VERIFIER);
-        executor.submitOriginScores{gas: VERIFY_BUDGET}(address(token), MEASURED_ACTION, VERIFIER_ID, GROUP_ID, 0, scores);
-        emit log_named_uint({key: "shared seven Providers, first 100 actor scores", value: Vm(address(vm)).lastFrameGas().gasTotalUsed});
+        uint256 used = _submitWithinBudget(round, 0, ACTOR_COUNT);
+        emit log_named_uint({key: "shared seven Providers, first 100 actor scores", value: used});
         _checkDiscountedFirstWrites(round, true);
     }
 
     function testGasSharedProvidersWithCollidingIdsStayWithinBudget() external {
         providerStride = 16;
         uint256 round = _prepareBenchmark(true);
-        uint256[] memory scores = _scores(ACTOR_COUNT, ORIGIN_SCORE);
-        _coolExecutor();
-        vm.prank(VERIFIER);
-        // Gas-limited call: exceeding VERIFY_BUDGET reverts and fails the test, so this is a hard gate.
-        executor.submitOriginScores{gas: VERIFY_BUDGET}(address(token), MEASURED_ACTION, VERIFIER_ID, GROUP_ID, 0, scores);
+        uint256 used = _submitWithinBudget(round, 0, ACTOR_COUNT);
         emit log_named_uint({
             key: "shared seven Providers with colliding ids, first 100 actor scores",
-            value: Vm(address(vm)).lastFrameGas().gasTotalUsed
+            value: used
         });
         _checkDiscountedFirstWrites(round, true);
     }
@@ -59,7 +52,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
         uint256[] memory scores = _scores(ACTOR_COUNT, ORIGIN_SCORE);
         _coolExecutor();
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), MEASURED_ACTION, VERIFIER_ID, GROUP_ID, 0, scores);
+        executor.submitOriginScores(address(token), MEASURED_ACTION, VERIFIER_ID, GROUP_ID, 0, scores, round);
         emit log_named_uint({key: "700 distinct Providers, first 100 actor scores", value: Vm(address(vm)).lastFrameGas().gasTotalUsed});
         _checkDiscountedFirstWrites(round, false);
     }
@@ -68,7 +61,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
         uint256 round = _prepareBenchmark(false);
         bytes memory callData = abi.encodeCall(
             executor.submitOriginScores,
-            (address(token), MEASURED_ACTION, VERIFIER_ID, GROUP_ID, 0, _scores(ACTOR_COUNT, ORIGIN_SCORE))
+            (address(token), MEASURED_ACTION, VERIFIER_ID, GROUP_ID, 0, _scores(ACTOR_COUNT, ORIGIN_SCORE), round)
         );
         _coolExecutor();
         vm.prank(VERIFIER);
@@ -80,11 +73,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
         for (uint256 cursor; cursor < ACTOR_COUNT; cursor += DISTINCT_BATCH_SIZE) {
             uint256 remaining = ACTOR_COUNT - cursor;
             uint256 size = remaining < DISTINCT_BATCH_SIZE ? remaining : DISTINCT_BATCH_SIZE;
-            uint256[] memory scores = _scores(size, ORIGIN_SCORE);
-            _coolExecutor();
-            vm.prank(VERIFIER);
-            executor.submitOriginScores{gas: VERIFY_BUDGET}(address(token), MEASURED_ACTION, VERIFIER_ID, GROUP_ID, cursor, scores);
-            uint256 used = Vm(address(vm)).lastFrameGas().gasTotalUsed;
+            uint256 used = _submitWithinBudget(round, cursor, size);
             if (used > maxGas) maxGas = used;
         }
         emit log_named_uint({key: "maximum gas for a distinct batch of six actors", value: maxGas});
@@ -101,13 +90,8 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
         while (!executor.isRoundVerified(address(token), round, MEASURED_ACTION)) {
             uint256 remaining = totalRows - cursor;
             uint256 size = remaining < DISTINCT_BATCH_SIZE ? remaining : DISTINCT_BATCH_SIZE;
-            _coolExecutor();
-            vm.prank(VERIFIER);
             // Every submission is gated by the same budget, including the zero-score provider rows.
-            executor.submitOriginScores{gas: VERIFY_BUDGET}(
-                address(token), MEASURED_ACTION, VERIFIER_ID, GROUP_ID, cursor, _scores(size, ORIGIN_SCORE)
-            );
-            uint256 used = Vm(address(vm)).lastFrameGas().gasTotalUsed;
+            uint256 used = _submitWithinBudget(round, cursor, size);
             if (used > maxGas) maxGas = used;
             totalGas += used;
             cursor += size;
@@ -117,6 +101,16 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
         emit log_named_uint({key: "distinct roster submissions to settle", value: submissions});
         emit log_named_uint({key: "distinct roster peak submission gas", value: maxGas});
         emit log_named_uint({key: "distinct roster total gas", value: totalGas});
+    }
+
+    function _submitWithinBudget(uint256 round, uint256 cursor, uint256 size) private returns (uint256) {
+        uint256[] memory scores = _scores(size, ORIGIN_SCORE);
+        _coolExecutor();
+        vm.prank(VERIFIER);
+        executor.submitOriginScores{gas: VERIFY_BUDGET}(
+            address(token), MEASURED_ACTION, VERIFIER_ID, GROUP_ID, cursor, scores, round
+        );
+        return Vm(address(vm)).lastFrameGas().gasTotalUsed;
     }
 
     function _prepareBenchmark(bool shared) private returns (uint256 round) {
@@ -223,7 +217,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
         for (uint256 i; i < providers; i += ACTOR_COUNT) {
             uint256 count = providers - i < ACTOR_COUNT ? providers - i : ACTOR_COUNT;
             vm.prank(VERIFIER);
-            executor.submitOriginScores(address(token), MEASURED_ACTION, VERIFIER_ID, GROUP_ID, ACTOR_COUNT + i, _scores(count, 0));
+            executor.submitOriginScores(address(token), MEASURED_ACTION, VERIFIER_ID, GROUP_ID, ACTOR_COUNT + i, _scores(count, 0), round);
         }
         require(executor.isRoundVerified(address(token), round, MEASURED_ACTION));
         _assertLayerScores(round, shared);

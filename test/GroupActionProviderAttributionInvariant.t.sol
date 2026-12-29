@@ -77,7 +77,7 @@ contract GroupActionProviderVerificationHandler {
             expected.direct += credited * score;
         }
         vm.prank(VERIFIER);
-        _executor.submitOriginScores(_token, ACTION_ID, VERIFIER_ID, GROUP_ID, verifiedCount, scores);
+        _executor.submitOriginScores(_token, ACTION_ID, VERIFIER_ID, GROUP_ID, verifiedCount, scores, round);
         verifiedCount += length;
     }
 

@@ -210,14 +210,14 @@ contract GroupServiceIndirectProviderTest is ExecutorCoreIntegrationFixture, IGr
             address(token), sourceActionId, GROUP_ID, _single(actorId), _single(0.5e18)
         );
         vm.prank(member2);
-        group.submitOriginScores(address(token), sourceActionId, PROVIDER_ID, GROUP_ID, 0, _single(60));
+        group.submitOriginScores(address(token), sourceActionId, PROVIDER_ID, GROUP_ID, 0, _single(60), round);
         uint256[] memory scores = new uint256[](3);
         // Keep the four participants' original weighted contributions after adding own funds.
         scores[0] = 40;
         scores[1] = 100;
         scores[2] = 100;
         vm.prank(member2);
-        group.submitOriginScores(address(token), sourceActionId, PROVIDER_ID, GROUP_ID, 1, scores);
+        group.submitOriginScores(address(token), sourceActionId, PROVIDER_ID, GROUP_ID, 1, scores, round);
     }
 
     function _mixedRewards() private view returns (Rewards memory expected) {

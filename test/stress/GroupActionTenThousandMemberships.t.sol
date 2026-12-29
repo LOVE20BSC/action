@@ -184,7 +184,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
         for (uint256 i; i < ACTION_COUNT; ++i) {
             uint256 firstIndex = i == SEVEN_LAYER_ACTION_INDEX ? BATCH_SIZE : 0;
             for (uint256 start = firstIndex; start < PARTICIPANT_COUNT; start += BATCH_SIZE) {
-                group.submitOriginScores(address(token), actionIds[i], VERIFIER_ID, OWNER_ID, start, scores);
+                group.submitOriginScores(address(token), actionIds[i], VERIFIER_ID, OWNER_ID, start, scores, round);
             }
         }
         vm.stopPrank();
@@ -197,7 +197,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
         vm.cool(address(group));
         vm.prank(member2);
         uint256 beforeGas = gasleft();
-        group.submitOriginScores{gas: VERIFICATION_GAS_BUDGET}(address(token), actionId, VERIFIER_ID, OWNER_ID, 0, scores);
+        group.submitOriginScores{gas: VERIFICATION_GAS_BUDGET}(address(token), actionId, VERIFIER_ID, OWNER_ID, 0, scores, round);
         uint256 gasUsed = beforeGas - gasleft();
         emit log_named_uint("seven-layer 100-member verification gas", gasUsed);
         require(gasUsed < VERIFICATION_GAS_BUDGET, "verification batch fits the gas budget");

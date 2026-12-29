@@ -121,6 +121,10 @@ interface IGroupActionVerifyErrors {
         uint256 verifierId,
         uint256 round
     );
+    error RoundNotCurrent(
+        uint256 round,
+        uint256 current
+    );
     error OriginScoresEmpty();
     error VerifierNotElected(
         uint256 verifierId,
@@ -180,6 +184,7 @@ interface IGroupActionVerify is IGroupActionVerifyEvents, IGroupActionVerifyErro
         bool reverse
     ) external view returns (uint256[] memory actionIds, uint256 totalCount);
 
+    // Bind each batch to the verification round used to read the roster, including empty groups.
     // A listed group with no members is completed once with startIndex 0 and an empty array.
     function submitOriginScores(
         address tokenAddress,
@@ -187,7 +192,8 @@ interface IGroupActionVerify is IGroupActionVerifyEvents, IGroupActionVerifyErro
         uint256 verifierId,
         uint256 groupId,
         uint256 startIndex,
-        uint256[] calldata originScores
+        uint256[] calldata originScores,
+        uint256 expectedRound
     ) external;
 
     function originScore(

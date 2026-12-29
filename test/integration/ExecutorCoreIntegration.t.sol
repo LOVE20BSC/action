@@ -622,10 +622,10 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         vm.clearMockedCalls();
 
         _advancePhase();
-        _submitScore(group, address(token), sourceActionId, 2, 1, 100);
+        _submitScore(group, address(token), sourceActionId, 2, 1, 100, round);
         require(group.generatedActionReward(address(token), round, sourceActionId) == 0, "empty group still pending");
         vm.prank(member2);
-        group.submitOriginScores(address(token), sourceActionId, 2, 2, 0, new uint256[](0));
+        group.submitOriginScores(address(token), sourceActionId, 2, 2, 0, new uint256[](0), round);
         _advancePhase();
 
         uint256 sourceReward = _unsettledShare(address(token), round, sourceActionId);
@@ -648,7 +648,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         _advancePhase();
         _activateAndJoin(group, address(token), sourceActionId);
         _advancePhase();
-        _submitScore(group, address(token), sourceActionId, 2, 1, 100);
+        _submitScore(group, address(token), sourceActionId, 2, 1, 100, round);
         _advancePhase();
         (uint256 sourceReward, ProposalRewardStatus sourceStatus) =
             mint.proposalRewardSettlement(address(token), round, sourceActionId);
@@ -816,7 +816,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         _advancePhase();
         _activateAndJoin(group, sourceToken, sourceActionId);
         _advancePhase();
-        _submitScore(group, sourceToken, sourceActionId, 2, 1, 100);
+        _submitScore(group, sourceToken, sourceActionId, 2, 1, 100, round);
         _advancePhase();
 
         require(
@@ -895,7 +895,7 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         _advancePhase();
         _activateAndJoin(group, serviceToken, localActionId);
         _advancePhase();
-        _submitScore(group, serviceToken, localActionId, 2, 1, 100);
+        _submitScore(group, serviceToken, localActionId, 2, 1, 100, round);
         _advancePhase();
 
         require(
@@ -1118,12 +1118,13 @@ contract ExecutorCoreIntegrationTest is ExecutorCoreIntegrationFixture {
         uint256 actionId,
         uint256 verifierId,
         uint256 groupId,
-        uint256 score
+        uint256 score,
+        uint256 round
     ) private {
         uint256[] memory scores = new uint256[](1);
         scores[0] = score;
         vm.prank(member2);
-        group.submitOriginScores(communityToken, actionId, verifierId, groupId, 0, scores);
+        group.submitOriginScores(communityToken, actionId, verifierId, groupId, 0, scores, round);
     }
 
     function _unsettledShare(

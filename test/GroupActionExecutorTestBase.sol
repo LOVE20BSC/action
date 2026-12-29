@@ -361,9 +361,9 @@ abstract contract GroupActionExecutorTestBase {
         out[0] = a;
     }
 
-    function _submitScores(uint256[] memory scores) internal {
+    function _submitScores(uint256[] memory scores, uint256 expectedRound) internal {
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, scores);
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, scores, expectedRound);
     }
 
     function _settle(uint256 round, uint256 memberId) internal returns (uint256 mintAmount) {

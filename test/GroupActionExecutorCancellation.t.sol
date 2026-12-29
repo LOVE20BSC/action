@@ -41,7 +41,7 @@ contract GroupActionExecutorCancellationTest is GroupActionExecutorTestBase {
         uint256[] memory scores = new uint256[](2);
         scores[0] = 100;
         scores[1] = 60;
-        _submitScores(scores);
+        _submitScores(scores, 2);
 
         require(
             executor.generatedActionReward(address(token), CREATION_PHASE, ACTION_ID) == PROPOSAL_REWARD,
@@ -68,7 +68,7 @@ contract GroupActionExecutorCancellationTest is GroupActionExecutorTestBase {
         uint256[] memory scores = new uint256[](2);
         scores[0] = 100;
         scores[1] = 60;
-        _submitScores(scores);
+        _submitScores(scores, 2);
         require(
             executor.generatedActionReward(address(token), CREATION_PHASE, ACTION_ID) == 1,
             "verified action registered one unit"
@@ -103,7 +103,7 @@ contract GroupActionExecutorCancellationTest is GroupActionExecutorTestBase {
         _prepareRound();
         _atPhase(4);
         uint256[] memory scores = new uint256[](2);
-        _submitScores(scores);
+        _submitScores(scores, 2);
         require(executor.isRoundVerified(address(token), CREATION_PHASE, ACTION_ID), "round verified");
         require(
             executor.generatedActionReward(address(token), CREATION_PHASE, ACTION_ID) == 0,
@@ -149,7 +149,8 @@ contract GroupActionExecutorCancellationTest is GroupActionExecutorTestBase {
             VERIFIER_ID,
             GROUP_ID,
             0,
-            scores
+            scores,
+            CREATION_PHASE
         );
         require(
             executor.generatedActionReward(address(token), CREATION_PHASE, siblingActionId)

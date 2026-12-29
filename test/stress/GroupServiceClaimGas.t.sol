@@ -477,9 +477,10 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         uint256[] memory scores = new uint256[](withProvider ? MAX_PROVIDER_LAYERS + 2 : 1);
         scores[0] = 100;
         if (withProvider) scores[scores.length - 1] = 100;
+        uint256 round = group.currentVerifyRound();
         vm.startPrank(member1);
         for (uint256 i; i < sourceActionIds.length; ++i) {
-            group.submitOriginScores(address(sourceToken), sourceActionIds[i], MEMBER_ID, groupId, 0, scores);
+            group.submitOriginScores(address(sourceToken), sourceActionIds[i], MEMBER_ID, groupId, 0, scores, round);
         }
         vm.stopPrank();
     }

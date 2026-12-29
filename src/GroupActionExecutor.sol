@@ -422,10 +422,11 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
         uint256 verifierId,
         uint256 groupId,
         uint256 startIndex,
-        uint256[] calldata originScores
+        uint256[] calldata originScores,
+        uint256 expectedRound
     ) external {
         GroupActionVerify.submitOriginScores(
-            _layout, _protocol(), tokenAddress, actionId, verifierId, groupId, startIndex, originScores
+            _layout, _protocol(), tokenAddress, actionId, verifierId, groupId, startIndex, originScores, expectedRound
         );
     }
 

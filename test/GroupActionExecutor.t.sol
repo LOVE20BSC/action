@@ -54,7 +54,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
 
         _atPhase(4);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
-        _submitScores(_scores(100, 60));
+        _submitScores(_scores(100, 60), 2);
 
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "round verified");
         (uint256 verifierId,,) = executor.verifierElectionByRound(address(token), 2, ACTION_ID);
@@ -132,7 +132,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         _prepareRound();
 
         _atPhase(4);
-        _submitScores(_scores(100));
+        _submitScores(_scores(100), 2);
 
         require(
             executor.totalActionFinalScore(address(token), 2, ACTION_ID) == 100e18 * 100,
@@ -160,7 +160,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
     function testBatchMintMemberRewards() external {
         _prepareRound();
         _atPhase(4);
-        _submitScores(_scores(100, 60));
+        _submitScores(_scores(100, 60), 2);
         _atPhase(5);
         _fundExecutor(PROPOSAL_REWARD);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
@@ -201,7 +201,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
     function testBurnedProposalSettlementDoesNotMint() external {
         _prepareRound();
         _atPhase(4);
-        _submitScores(_scores(100, 60));
+        _submitScores(_scores(100, 60), 2);
         _atPhase(5);
         mint.setProposalReward(
             address(token),
@@ -226,7 +226,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
     function testBatchSettlementLocalizesTheFailingElement() external {
         _prepareRound();
         _atPhase(4);
-        _submitScores(_scores(100, 60));
+        _submitScores(_scores(100, 60), 2);
         _atPhase(5);
         _fundExecutor(PROPOSAL_REWARD);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
@@ -266,9 +266,9 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         _joinOn(address(token), secondActionId, GROUP_ID, MEMBER1_ID, 100e18);
 
         _atPhase(4);
-        _submitScores(_scores(100, 60));
+        _submitScores(_scores(100, 60), 2);
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), secondActionId, VERIFIER_ID, GROUP_ID, 0, _scores(100));
+        executor.submitOriginScores(address(token), secondActionId, VERIFIER_ID, GROUP_ID, 0, _scores(100), 2);
         _atPhase(5);
         _fundExecutor(PROPOSAL_REWARD * 2);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
@@ -403,7 +403,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
     function testZeroTotalScoreBlocksSettle() external {
         _prepareRound();
         _atPhase(4);
-        _submitScores(_scores(0, 0));
+        _submitScores(_scores(0, 0), 2);
 
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "verified");
         require(executor.totalActionFinalScore(address(token), 2, ACTION_ID) == 0, "zero total");
@@ -483,7 +483,7 @@ contract GroupActionExecutorTest is GroupActionExecutorTestBase {
         );
 
         _atPhase(7);
-        _submitScores(_scores(100));
+        _submitScores(_scores(100), 5);
         require(executor.isRoundVerified(address(token), 5, ACTION_ID), "round 5 verified");
         (uint256 verifierId,,) = executor.verifierElectionByRound(address(token), 5, ACTION_ID);
         require(verifierId == VERIFIER_ID, "round 5 verifier");

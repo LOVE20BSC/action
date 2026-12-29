@@ -621,7 +621,7 @@ contract GroupActionEventsTest is
             submittedMemberCount: scores.length
         });
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, scores);
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, scores, 2);
 
         require(executor.totalActionFinalScore(address(token), 2, ACTION_ID) == expectedTotal, "ledger total");
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "round verified");
@@ -825,7 +825,7 @@ contract GroupActionEventsTest is
     function testMemberRewardMintedEvent() external {
         _prepareRound();
         _atPhase(4);
-        _submitScores(_scores(100, 60));
+        _submitScores(_scores(100, 60), 2);
 
         _atPhase(5);
         _fundExecutor(PROPOSAL_REWARD);
@@ -905,12 +905,12 @@ contract GroupActionEventsTest is
         uint256[] memory firstBatch = new uint256[](1);
         firstBatch[0] = 10;
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, firstBatch);
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, firstBatch, 2);
 
         uint256[] memory secondBatch = new uint256[](1);
         secondBatch[0] = 20;
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, secondBatch);
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, secondBatch, 2);
 
         GroupActionExecutorVm.Log[] memory logs = vm.getRecordedLogs();
         bytes32 topic = keccak256(

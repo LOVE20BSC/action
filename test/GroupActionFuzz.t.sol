@@ -62,7 +62,7 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
         uint256 score = uint256(scoreSeed) % 101;
         _prepareRound();
         _atPhase(4);
-        _submitScores(_scores(score));
+        _submitScores(_scores(score), 2);
 
         (uint256 decoded, bool verified) = executor.originScore(address(token), 2, ACTION_ID, MEMBER1_ID);
         require(verified && decoded == score, "origin decode");
@@ -76,7 +76,7 @@ contract GroupActionFuzzTest is GroupActionExecutorTestBase {
         uint256 score2 = uint256(score2Seed) % 101;
         _prepareRound();
         _atPhase(4);
-        _submitScores(_scores(score1, score2));
+        _submitScores(_scores(score1, score2), 2);
 
         uint256 final1 = 100e18 * score1;
         uint256 final2 = PROVIDER_QUOTA * score2;

@@ -118,9 +118,9 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
             vm.roll(4 * PHASE_BLOCKS + offset);
             vm.prank(VERIFIER2);
             vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierNotElected.selector, VERIFIER2_ID, 2));
-            executor.submitOriginScores(address(token), ACTION_ID, VERIFIER2_ID, GROUP_ID, 0, _scores(100));
+            executor.submitOriginScores(address(token), ACTION_ID, VERIFIER2_ID, GROUP_ID, 0, _scores(100), 2);
         }
-        _submitScores(_scores(100));
+        _submitScores(_scores(100), 2);
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "winner has the entire period");
     }
 
@@ -141,7 +141,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         _expectWithdrawalBlocked(VerifierStakeWithdrawalBlocker.VerifierDutiesPending, 2);
 
         _atPhase(4);
-        _submitScores(_scores(0, 0));
+        _submitScores(_scores(0, 0), 2);
         _assertElection(2, VERIFIER_ID, VerifierElectionStatus.Completed);
         _withdrawStake();
         (listed,) = executor.verifierCandidateByRound(address(token), 4, ACTION_ID, VERIFIER_ID);
@@ -260,9 +260,9 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         require(status.pendingRounds.length == 2 && status.pendingRounds[0] == 3 && status.pendingRounds[1] == 4, "two pending");
         _expectWithdrawalBlocked(VerifierStakeWithdrawalBlocker.VerifierDutiesPending, 3);
 
-        _submitScores(_scores(100, 100));
+        _submitScores(_scores(100, 100), 3);
         _atPhase(6);
-        _submitScores(_scores(100, 100));
+        _submitScores(_scores(100, 100), 4);
         status = _stakeStatus();
         require(status.canWithdraw && status.pendingRounds.length == 0 && status.refundAmount == 28e18, "remaining duties resolved");
         _withdrawStake();
@@ -281,7 +281,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         uint256 failures;
         for (uint256 bit = 0; bit < 3; bit++) {
             _atPhase(4 + bit);
-            if ((uint256(completedMask) & (uint256(1) << bit)) != 0) _submitScores(_scores(100, 100));
+            if ((uint256(completedMask) & (uint256(1) << bit)) != 0) _submitScores(_scores(100, 100), 2 + bit);
             else failures++;
         }
         _atPhase(7);
@@ -426,23 +426,61 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         require(verifierId == expectedId && status == expectedStatus, "winner and duty status");
     }
 
+    function testDelayedScoresCannotCarryOverToTheSameVerifierAndGroup() external {
+        _prepareRound();
+        _castVotesForAt(VERIFIER_ID, 100, 3);
+        _atPhase(4);
+        uint256 round = executor.currentVerifyRound();
+        _assertElection(round, VERIFIER_ID, VerifierElectionStatus.Pending);
+        uint256[] memory scores = _scores(80, 90);
+        bytes memory delayed = abi.encodeCall(
+            executor.submitOriginScores, (address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, scores, round)
+        );
+
+        _atPhase(5);
+        uint256 next = executor.currentVerifyRound();
+        _assertElection(next, VERIFIER_ID, VerifierElectionStatus.Pending);
+        vm.prank(VERIFIER);
+        (bool success, bytes memory reason) = address(executor).call(delayed);
+        require(!success, "delayed submission reverted");
+        require(
+            keccak256(reason) == keccak256(abi.encodeWithSelector(IGroupActionVerifyErrors.RoundNotCurrent.selector, round, next)),
+            "expected and current verification rounds"
+        );
+        require(executor.verifiedMemberCount(address(token), next, ACTION_ID, GROUP_ID) == 0, "cursor preserved");
+        require(executor.totalActionFinalScore(address(token), next, ACTION_ID) == 0, "no scores recorded");
+        (uint256 score, bool verified) = executor.originScore(address(token), next, ACTION_ID, MEMBER1_ID);
+        require(score == 0 && !verified, "member still pending");
+
+        _submitScores(scores, next);
+        (score, verified) = executor.originScore(address(token), next, ACTION_ID, MEMBER1_ID);
+        require(score == 80 && verified, "same batch accepted for current round");
+        _assertElection(next, VERIFIER_ID, VerifierElectionStatus.Completed);
+        _assertElection(round, VERIFIER_ID, VerifierElectionStatus.Failed);
+    }
+
     function testOriginScoreSubmissionReverts() external {
         _prepareRound();
         _atPhase(4);
 
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.RoundNotCurrent.selector, 0, 2));
+        _submitScores(_scores(100), 0);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.RoundNotCurrent.selector, 3, 2));
+        _submitScores(_scores(100), 3);
+
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.OriginScoresEmpty.selector));
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, new uint256[](0));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, new uint256[](0), 2);
 
         uint256[] memory overMax = new uint256[](1);
         overMax[0] = 101;
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ScoreLimitExceeded.selector, 0, 101, 100));
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, overMax);
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, overMax, 2);
 
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.StartIndexMismatch.selector, 0, 1));
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _scores(100));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _scores(100), 2);
 
         uint256[] memory tooMany = new uint256[](3);
         tooMany[0] = 100;
@@ -450,19 +488,19 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         tooMany[2] = 80;
         vm.prank(VERIFIER);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ScoreCountExceeded.selector, 0, 3, 2));
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, tooMany);
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, tooMany, 2);
 
         vm.prank(MEMBER2);
         vm.expectRevert(abi.encodeWithSelector(IActionExecutorErrors.NotMemberOwner.selector, VERIFIER_ID));
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, _scores(100));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, _scores(100), 2);
 
         vm.prank(MEMBER2);
         vm.expectRevert(
             abi.encodeWithSelector(IGroupActionVerifyErrors.VerifierNotElected.selector, MEMBER2_ID, 2)
         );
-        executor.submitOriginScores(address(token), ACTION_ID, MEMBER2_ID, GROUP_ID, 0, _scores(100));
+        executor.submitOriginScores(address(token), ACTION_ID, MEMBER2_ID, GROUP_ID, 0, _scores(100), 2);
 
-        _submitScores(_scores(100));
+        _submitScores(_scores(100), 2);
 
         vm.prank(MEMBER2);
         vm.expectRevert(
@@ -470,19 +508,19 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
                 IGroupActionVerifyErrors.VerifierNotElected.selector, MEMBER2_ID, 2
             )
         );
-        executor.submitOriginScores(address(token), ACTION_ID, MEMBER2_ID, GROUP_ID, 1, _scores(90));
+        executor.submitOriginScores(address(token), ACTION_ID, MEMBER2_ID, GROUP_ID, 1, _scores(90), 2);
 
         uint256[] memory overMaxByOther = new uint256[](1);
         overMaxByOther[0] = 101;
         vm.prank(MEMBER2);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ScoreLimitExceeded.selector, 0, 101, 100));
-        executor.submitOriginScores(address(token), ACTION_ID, MEMBER2_ID, GROUP_ID, 0, overMaxByOther);
+        executor.submitOriginScores(address(token), ACTION_ID, MEMBER2_ID, GROUP_ID, 0, overMaxByOther, 2);
 
         uint256[] memory secondBatch = new uint256[](1);
         secondBatch[0] = 90;
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, secondBatch);
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, secondBatch, 2);
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "round verified");
 
         uint256[] memory again = new uint256[](1);
@@ -491,7 +529,7 @@ contract GroupActionVerifyFlowTest is GroupActionExecutorTestBase {
         vm.expectRevert(
             abi.encodeWithSelector(IGroupActionVerifyErrors.GroupVerificationAlreadyComplete.selector, GROUP_ID, uint256(2))
         );
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 2, again);
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 2, again, 2);
 
         (uint256[] memory actionIds, uint256 actionCount) =
             executor.actionIdsWithGeneratedActionReward(address(token), 2, 0, 1, false);

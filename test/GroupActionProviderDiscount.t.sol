@@ -267,8 +267,9 @@ contract GroupActionProviderDiscountTest is GroupActionExecutorTestBase {
     }
 
     function _verify(uint256 groupId, uint256 start, uint256[] memory scores) private {
+        uint256 round = executor.currentVerifyRound();
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), SCORED_ACTION_ID, VERIFIER_ID, groupId, start, scores);
+        executor.submitOriginScores(address(token), SCORED_ACTION_ID, VERIFIER_ID, groupId, start, scores, round);
     }
 
     function _pair(uint256 first, uint256 second) private pure returns (uint256[] memory scores) {

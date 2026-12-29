@@ -53,6 +53,7 @@ library GroupActionVerify {
         uint256 groupId;
         uint256 verifierId;
         uint256 startIndex;
+        uint256 expectedRound;
     }
 
     struct ProviderOwn {
@@ -100,7 +101,8 @@ library GroupActionVerify {
         uint256 verifierId,
         uint256 groupId,
         uint256 startIndex,
-        uint256[] calldata originScores
+        uint256[] calldata originScores,
+        uint256 expectedRound
     ) external onlyMemberOwner(self, protocol, verifierId) {
         _submitOriginScores(
             self,
@@ -110,7 +112,8 @@ library GroupActionVerify {
                 actionId: actionId,
                 groupId: groupId,
                 verifierId: verifierId,
-                startIndex: startIndex
+                startIndex: startIndex,
+                expectedRound: expectedRound
             }),
             originScores
         );
@@ -849,6 +852,9 @@ library GroupActionVerify {
         }
 
         uint256 round = GroupActionRoundAxis.currentVerifyRound(protocol.phaseAddress);
+        if (round != submission.expectedRound) {
+            revert IGroupActionVerifyErrors.RoundNotCurrent(submission.expectedRound, round);
+        }
         bool groupVerified;
         {
             _checkElectedVerifier(self, submission.tokenAddress, round, submission.actionId, submission.verifierId);

@@ -57,7 +57,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         uint256[] memory scores = new uint256[](chain.length + 2);
         for (uint256 i; i < scores.length; ++i) scores[i] = i >= 2 && i <= chain.length ? 50 : 100;
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), actionId, VERIFIER_ID, GROUP_ID, 0, scores);
+        executor.submitOriginScores(address(token), actionId, VERIFIER_ID, GROUP_ID, 0, scores, 2);
 
         require(executor.providerTraceDepth(address(token), actionId) == chain.length, "action depth stored");
         for (uint256 layer; layer < chain.length; ++layer) {
@@ -112,7 +112,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         for (uint256 start; start < DISTINCT_PROVIDER_ACTOR_COUNT; start += scores.length) {
             vm.prank(VERIFIER);
             executor.submitOriginScores{gas: VERIFICATION_RETRY_GAS_LIMIT}(
-                address(token), actionId, VERIFIER_ID, GROUP_ID, start, scores
+                address(token), actionId, VERIFIER_ID, GROUP_ID, start, scores, 2
             );
         }
         require(executor.verifiedMemberCount(address(token), CREATION_PHASE, actionId, GROUP_ID) == DISTINCT_PROVIDER_ACTOR_COUNT);
@@ -174,9 +174,9 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _atPhase(4);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
 
-        _submitScores(_ids(100));
+        _submitScores(_ids(100), 2);
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _pair(50, 0));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _pair(50, 0), 2);
 
         _assertProviderScores(7500e18, 7500e18, 17500e18);
 
@@ -240,10 +240,10 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
         uint256[] memory scores = new uint256[](3);
         scores[2] = 100;
-        _submitScores(scores);
+        _submitScores(scores, 2);
         _withdraw(VERIFIER_ID, 24e18);
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 3, _ids(100));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 3, _ids(100), 2);
         require(_indirectReward(2, VERIFIER_ID) == PROPOSAL_REWARD, "both batches use the same closed-round cap");
         require(_indirectReward(2, GROUP_ID) == 0, "the owner has no remainder at the indirect layer");
 
@@ -252,7 +252,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         scores = new uint256[](4);
         scores[2] = 100;
         scores[3] = 100;
-        _submitScores(scores);
+        _submitScores(scores, 3);
         uint256 upstreamReward = PROPOSAL_REWARD * 2 / 25;
         require(_indirectReward(3, VERIFIER_ID) == upstreamReward, "new own amount applies in the next round");
         require(_indirectReward(3, GROUP_ID) == PROPOSAL_REWARD - upstreamReward, "new shortfall accrues to owner");
@@ -289,11 +289,11 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _setProposalReward(address(token), CREATION_PHASE, untracedAction, untracedReward);
         _setProposalReward(address(token), CREATION_PHASE, ACTION_ID, PROPOSAL_REWARD);
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), untracedAction, VERIFIER_ID, GROUP_ID, 0, _ids(100));
+        executor.submitOriginScores(address(token), untracedAction, VERIFIER_ID, GROUP_ID, 0, _ids(100), 2);
         uint256[] memory scores = new uint256[](3);
         scores[0] = 100;
         scores[1] = 100;
-        _submitScores(scores);
+        _submitScores(scores, 2);
         _atPhase(5);
 
         _assertUntracedActionRewards(untracedAction, untracedReward);
@@ -411,7 +411,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
         uint256[] memory scores = new uint256[](4);
         for (uint256 i; i < scores.length; ++i) scores[i] = 100;
-        _submitScores(scores);
+        _submitScores(scores, 2);
 
         require(_indirectReward(2, MEMBER1_ID) == 0, "reciprocal funding does not create an edge back to the actor");
         require(_indirectReward(2, PROVIDER_ID) == 0, "provider remains in the first layer only");
@@ -436,10 +436,10 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
 
         _atPhase(4);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
-        _submitScores(_pair(0, 50));
+        _submitScores(_pair(0, 50), 2);
         require(_indirectReward(2, VERIFIER_ID) == 0, "upstream layer has not been scored yet");
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 2, _ids(100));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 2, _ids(100), 2);
 
         require(_indirectReward(2, VERIFIER_ID) == PROPOSAL_REWARD / 2, "the second hop is credited");
         (uint256[] memory actionIds, uint256 total) = executor.actionIdsWithProviderRewardByGroupIdByProviderId(
@@ -462,9 +462,9 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
 
         _atPhase(4);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
-        _submitScores(_pair(0, 100));
+        _submitScores(_pair(0, 100), 2);
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, PROVIDER_ID, 0, _ids(100));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, PROVIDER_ID, 0, _ids(100), 2);
 
         uint256 ownGroupAttribution =
             executor.totalProviderGeneratedActionRewardByGroupIdByLayer(address(token), 2, PROVIDER_ID, PROVIDER_ID, 0);
@@ -493,7 +493,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
 
         (, uint256 count) = executor.groupIdsWithProviderRewardByProviderId(address(token), 2, PROVIDER_ID, 0, 0, false);
         require(count == 0, "members must first be verified");
-        _submitScores(_ids(100));
+        _submitScores(_ids(100), 2);
         (, count) = executor.groupIdsWithProviderRewardByProviderId(address(token), 2, PROVIDER_ID, 0, 0, false);
         require(count == 1, "first positive score adds group");
         (, count) = executor.actionIdsWithProviderRewardByGroupIdByProviderId(
@@ -501,7 +501,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         );
         require(count == 1, "first positive score adds action");
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _pair(50, 0));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _pair(50, 0), 2);
 
         (uint256[] memory groupIds, uint256 total) =
             executor.groupIdsWithProviderRewardByProviderId(address(token), 2, PROVIDER_ID, 0, 1, true);
@@ -526,10 +526,10 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         _atPhase(4);
         _setProposalReward(address(token), 2, ACTION_ID, PROPOSAL_REWARD);
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, _ids(100));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 0, _ids(100), 2);
         _assertProviderScores(0, 0, 0);
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _pair(20, 0));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _pair(20, 0), 2);
         _assertProviderScores(2000e18, 2000e18, 13500e18);
         (uint256 ownerScore, uint256 groupScore) =
             executor.providerScoreAtLayer(address(token), 2, ACTION_ID, GROUP_ID, GROUP_ID, 0);

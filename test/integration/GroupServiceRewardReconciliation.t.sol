@@ -297,11 +297,11 @@ contract GroupServiceRewardReconciliationTest is ExecutorCoreIntegrationFixture,
             submittedMemberCount: scores.length
         });
         vm.prank(member2);
-        group.submitOriginScores(address(token), sourceA, PROVIDER_ID, OWNER_ID, 0, scores);
+        group.submitOriginScores(address(token), sourceA, PROVIDER_ID, OWNER_ID, 0, scores, round);
         vm.prank(member2);
-        group.submitOriginScores(address(token), sourceA, PROVIDER_ID, PROVIDER_ID, 0, _single(100));
+        group.submitOriginScores(address(token), sourceA, PROVIDER_ID, PROVIDER_ID, 0, _single(100), round);
         vm.prank(member1);
-        group.submitOriginScores(address(token), sourceB, OWNER_ID, OWNER_ID, 0, _single(100));
+        group.submitOriginScores(address(token), sourceB, OWNER_ID, OWNER_ID, 0, _single(100), round);
     }
 
     function _assertSourceLayer(uint256 expectedProvider, uint256 expectedOwner) private view {

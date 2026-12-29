@@ -64,9 +64,9 @@ contract GroupActionDeactivationTest is GroupActionExecutorTestBase {
         ProviderQuotaInfo memory quota = groupJoin.providerQuota(address(joinToken), GROUP_ID, GROUP_ID, MEMBER1_ID);
         require(quota.usedAmount == 2e18 && quota.boundActionId == ACTION_ID, "grant retained");
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.GroupVerificationNotRequired.selector, GROUP_ID, 2));
-        _submitScores(_ids(100));
+        _submitScores(_ids(100), 2);
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_B_ID, 0, _ids(100));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_B_ID, 0, _ids(100), 2);
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "other group completes action");
         require(!executor.isGroupVerified(address(token), 2, ACTION_ID, GROUP_ID), "excluded group");
         require(executor.isGroupVerified(address(token), 2, ACTION_ID, GROUP_B_ID), "verified group");
@@ -93,7 +93,7 @@ contract GroupActionDeactivationTest is GroupActionExecutorTestBase {
         _assertRoster(3, GROUP_ID);
         _atPhase(5);
         _assertExempt();
-        _submitScores(_ids(100));
+        _submitScores(_ids(100), 3);
         require(executor.isRoundVerified(address(token), 3, ACTION_ID), "carried participation scores again");
         require(executor.verifierStakeWithdrawalStatus(address(token), ACTION_ID, VERIFIER_ID).failedRounds.length == 0, "no penalty");
     }
@@ -107,7 +107,7 @@ contract GroupActionDeactivationTest is GroupActionExecutorTestBase {
         _deactivateGroup(GROUP_ID);
         _assertRoster(2, GROUP_ID);
         _assertRoster(3, 0);
-        _submitScores(_ids(100));
+        _submitScores(_ids(100), 2);
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "previous round remains eligible");
         _atPhase(5);
         _fundExecutor(PROPOSAL_REWARD);
@@ -223,8 +223,8 @@ contract GroupActionDeactivationTest is GroupActionExecutorTestBase {
         _atPhase(4);
         _assertRoster(2, GROUP_ID);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.OriginScoresEmpty.selector));
-        _submitScores(new uint256[](0));
-        _submitScores(_ids(100));
+        _submitScores(new uint256[](0), 2);
+        _submitScores(_ids(100), 2);
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "listed members still require scores");
         require(executor.generatedActionRewardByGroupId(address(token), 2, ACTION_ID, GROUP_ID) == PROPOSAL_REWARD);
     }
@@ -260,15 +260,15 @@ contract GroupActionDeactivationTest is GroupActionExecutorTestBase {
         _exitWithFailedNotification();
         _atPhase(4);
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_B_ID, 0, _ids(100));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_B_ID, 0, _ids(100), 2);
         require(!executor.isRoundVerified(address(token), 2, ACTION_ID), "empty group still pending");
         require(executor.totalGeneratedActionReward(address(token), 2) == 0);
 
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.ScoreCountExceeded.selector, 0, 1, 0));
-        _submitScores(_ids(0));
+        _submitScores(_ids(0), 2);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.StartIndexMismatch.selector, 0, 1));
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, new uint256[](0));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, new uint256[](0), 2);
 
         vm.expectEmit(true, true, true, true, address(executor));
         emit IGroupActionVerifyEvents.OriginScoresSubmitted({
@@ -284,11 +284,11 @@ contract GroupActionDeactivationTest is GroupActionExecutorTestBase {
             groupVerified: true,
             submittedMemberCount: 0
         });
-        _submitScores(new uint256[](0));
+        _submitScores(new uint256[](0), 2);
         require(executor.verifiedMemberCount(address(token), 2, ACTION_ID, GROUP_ID) == 0);
         require(executor.isRoundVerified(address(token), 2, ACTION_ID), "empty group completed the round");
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.GroupVerificationAlreadyComplete.selector, GROUP_ID, 2));
-        _submitScores(new uint256[](0));
+        _submitScores(new uint256[](0), 2);
         require(executor.totalGeneratedActionReward(address(token), 2) == PROPOSAL_REWARD);
         require(executor.generatedActionRewardByGroupId(address(token), 2, ACTION_ID, GROUP_ID) == 0);
         require(executor.generatedActionRewardByGroupId(address(token), 2, ACTION_ID, GROUP_B_ID) == PROPOSAL_REWARD);
@@ -302,12 +302,12 @@ contract GroupActionDeactivationTest is GroupActionExecutorTestBase {
         _exitWithFailedNotification();
         _atPhase(4);
         require(!executor.isGroupVerified(address(token), 2, ACTION_ID, GROUP_ID), "empty group pending");
-        _submitScores(new uint256[](0));
+        _submitScores(new uint256[](0), 2);
         require(executor.isGroupVerified(address(token), 2, ACTION_ID, GROUP_ID), "empty group confirmed");
         require(!executor.isGroupVerified(address(token), 2, ACTION_ID, GROUP_B_ID), "other group pending");
         require(!executor.isGroupVerified(address(token), 3, ACTION_ID, GROUP_ID), "confirmation is per round");
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.GroupVerificationAlreadyComplete.selector, GROUP_ID, 2));
-        _submitScores(new uint256[](0));
+        _submitScores(new uint256[](0), 2);
         require(!executor.isRoundVerified(address(token), 2, ACTION_ID), "B still pending");
         for (uint256 round = 2; round <= 3; ++round) {
             (uint256[] memory ids, uint256 count) = executor.verificationGroupIdsByActionId(address(token), round, ACTION_ID, 0, 2, false);
@@ -320,11 +320,26 @@ contract GroupActionDeactivationTest is GroupActionExecutorTestBase {
         _join(MEMBER2_ID, 1e18, 0);
         _atPhase(4);
         _exit(MEMBER2_ID);
-        _submitScores(_ids(0));
+        _submitScores(_ids(0), 2);
         require(!executor.isGroupVerified(address(token), 2, ACTION_ID, GROUP_ID), "only one member scored");
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _ids(0));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_ID, 1, _ids(0), 2);
         require(executor.isGroupVerified(address(token), 2, ACTION_ID, GROUP_ID), "all zero scores submitted");
+    }
+
+    function testEmptyGroupConfirmationIsBoundToItsVerificationRound() external {
+        _castVotesForAt(VERIFIER_ID, 100e18, 3);
+        _exitWithFailedNotification();
+        _atPhase(4);
+        uint256[] memory empty = new uint256[](0);
+        _submitScores(empty, 2);
+
+        _atPhase(5);
+        vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.RoundNotCurrent.selector, 2, 3));
+        _submitScores(empty, 2);
+        require(!executor.isGroupVerified(address(token), 3, ACTION_ID, GROUP_ID), "new confirmation required");
+        _submitScores(empty, 3);
+        require(executor.isRoundVerified(address(token), 3, ACTION_ID), "current empty group confirmed");
     }
 
     function testOnlyEmptyGroupRequiresSubmissionAndHasNoContribution() external {
@@ -334,8 +349,8 @@ contract GroupActionDeactivationTest is GroupActionExecutorTestBase {
         require(status == VerifierElectionStatus.Pending);
         vm.expectRevert(abi.encodeWithSelector(IGroupActionVerifyErrors.GroupVerificationNotRequired.selector, GROUP_B_ID, 2));
         vm.prank(VERIFIER);
-        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_B_ID, 0, new uint256[](0));
-        _submitScores(new uint256[](0));
+        executor.submitOriginScores(address(token), ACTION_ID, VERIFIER_ID, GROUP_B_ID, 0, new uint256[](0), 2);
+        _submitScores(new uint256[](0), 2);
         _atPhase(5);
         (,, status) = executor.verifierElectionByRound(address(token), 2, ACTION_ID);
         require(status == VerifierElectionStatus.Completed && executor.isRoundVerified(address(token), 2, ACTION_ID));
