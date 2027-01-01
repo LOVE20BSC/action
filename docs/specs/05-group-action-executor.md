@@ -103,6 +103,6 @@
 
 同一行动按链群、层级和身份汇总贡献得分，再计算 `floor(已登记行动激励 × 该身份该层贡献得分 / 行动总分)`，供[链群服务](06-group-service-executor.md)分配激励。跨行动统计时逐项取整后相加。铸造窗口开放后，任何人可分批准备统计，结果须与一次算完相同。
 
-分层贡献列表只列出本群实际追溯到的层级。更深层可指定下标查询。
+分层贡献列表只返回实际追溯到的层级。超出追溯深度的各层贡献均归链群主，可按层查询。
 
 [行动接口](../../src/interfaces/IGroupActionExecutor.sol) · [链群参与](07-group-join.md) · [验证](../../src/interfaces/IGroupActionVerify.sol) · [共同规则](01-executor-base.md) · [取消条件](01-executor-base.md#取消无法分配的提案激励) · [规格目录](README.md)
