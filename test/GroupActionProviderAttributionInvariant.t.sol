@@ -3,7 +3,6 @@ pragma solidity =0.8.37;
 
 import {GroupJoin} from "../src/GroupJoin.sol";
 import {GroupActionExecutor} from "../src/GroupActionExecutor.sol";
-import {MAX_PROVIDER_LAYERS} from "../src/ProviderIncentives.sol";
 import {GroupActionExecutorTestBase, GroupActionExecutorVm} from "./GroupActionExecutorTestBase.sol";
 import {MockGroupActionPhase} from "./mocks/GroupActionMocks.sol";
 
@@ -146,7 +145,7 @@ contract GroupActionProviderAttributionInvariantTest is GroupActionExecutorTestB
         for (uint256 r = CREATION_PHASE; r <= lastClosed; ++r) {
             GroupActionProviderVerificationHandler.RoundScore memory expected = _handler.expectedScore(r);
             require(executor.totalActionFinalScore(address(token), r, ACTION_ID) == expected.weighted, "weighted actor scores match");
-            for (uint256 layer; layer < MAX_PROVIDER_LAYERS; ++layer) {
+            for (uint256 layer; layer < 3; ++layer) {
                 (uint256 direct,) = executor.providerScoreAtLayer(address(token), r, ACTION_ID, GROUP_ID, PROVIDER_ID, layer);
                 (uint256 owner, uint256 total) = executor.providerScoreAtLayer(address(token), r, ACTION_ID, GROUP_ID, GROUP_ID, layer);
                 require(direct == (layer == 0 ? expected.direct : 0), "closed round's provider score");

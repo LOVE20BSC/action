@@ -4,7 +4,6 @@ pragma solidity =0.8.37;
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
 import {IGroupServiceExecutorErrors} from "../src/interfaces/IGroupServiceExecutor.sol";
 import {GroupServiceStorage} from "../src/GroupServiceStorage.sol";
-import {MAX_PROVIDER_LAYERS} from "../src/ProviderIncentives.sol";
 import {MockGroupServiceToken} from "./mocks/GroupServiceMocks.sol";
 import {GroupServiceTestBase} from "./GroupServiceTestBase.sol";
 
@@ -213,8 +212,7 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
         require(stored.length == 2 && stored[0] == ratios[0] && stored[1] == ratios[1], "full budget allocated");
     }
 
-    function testProviderRatioArraySupportsZeroAndTheLayerLimit() external {
-        require(executor.MAX_PROVIDER_LAYERS() == MAX_PROVIDER_LAYERS, "shared layer limit");
+    function testProviderRatiosSupportEmptyAndDeepConfigurations() external {
         uint256[] memory emptyRatios = new uint256[](0);
         vm.prank(address(submit));
         executor.onProposalCreated(
@@ -222,30 +220,21 @@ contract GroupServiceConstructorTest is GroupServiceTestBase {
         );
         require(executor.providerIncentiveRatios(address(token), SERVICE_ACTION_ID).length == 0, "empty configuration");
 
-        uint256[] memory ratios = new uint256[](MAX_PROVIDER_LAYERS);
-        uint256 ratio = PRECISION / MAX_PROVIDER_LAYERS;
+        uint256[] memory ratios = new uint256[](12);
+        uint256 ratio = PRECISION / ratios.length;
         for (uint256 i = 0; i < ratios.length; ++i) ratios[i] = ratio;
         vm.prank(address(submit));
         executor.onProposalCreated(
             address(token), SERVICE_ACTION_ID + 1, _serviceTargetData(address(token), 0, PRECISION / 2, ratios)
         );
         uint256[] memory storedRatios = executor.providerIncentiveRatios(address(token), SERVICE_ACTION_ID + 1);
-        require(storedRatios.length == MAX_PROVIDER_LAYERS, "maximum configuration stored");
+        require(storedRatios.length == ratios.length, "all ratios stored");
         for (uint256 i = 0; i < storedRatios.length; ++i) {
             require(storedRatios[i] == ratio, "ratio stored by layer");
         }
     }
 
-    function testProviderRatioArrayRejectsMoreThanTheLayerLimitAndCombinedBudgetOverflow() external {
-        uint256[] memory tooManyRatios = new uint256[](MAX_PROVIDER_LAYERS + 1);
-        _expectCreateRevert(
-            address(token),
-            _serviceTargetData(address(token), 0, PRECISION / 2, tooManyRatios),
-            abi.encodeWithSelector(
-                IGroupServiceExecutorErrors.TooManyProviderIncentiveRatios.selector, tooManyRatios.length, MAX_PROVIDER_LAYERS
-            )
-        );
-
+    function testProviderRatioArrayRejectsCombinedBudgetOverflow() external {
         uint256[] memory ratios = new uint256[](3);
         ratios[0] = PRECISION / 2;
         ratios[1] = PRECISION / 3;

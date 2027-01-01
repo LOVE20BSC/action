@@ -156,6 +156,7 @@ interface IGroupActionVerifyErrors {
 }
 
 interface IGroupActionVerify is IGroupActionVerifyEvents, IGroupActionVerifyErrors {
+    /// @dev Layer 0 is the direct Provider. Each subsequent index is one hop farther upstream.
     function providerScoreAtLayer(
         address tokenAddress,
         uint256 round,

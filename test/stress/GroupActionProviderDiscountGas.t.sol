@@ -4,9 +4,9 @@ pragma solidity =0.8.37;
 import {Vm} from "@forge-std/Vm.sol";
 import {GroupActionExecutorTestBase} from "../GroupActionExecutorTestBase.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
-import {MAX_PROVIDER_LAYERS} from "../../src/ProviderIncentives.sol";
 
 contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
+    uint256 private constant BENCHMARK_LAYERS = 7;
     uint256 private constant MEASURED_ACTION = ACTION_ID + 1;
     uint256 private constant ACTOR_COUNT = 100;
     uint256 private constant FIRST_ACTOR = 101;
@@ -82,7 +82,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
 
     function testDistinctRosterSettlesTheWholeRoundWithinTheBudget() external {
         uint256 round = _prepareBenchmark(false);
-        uint256 totalRows = ACTOR_COUNT + ACTOR_COUNT * MAX_PROVIDER_LAYERS;
+        uint256 totalRows = ACTOR_COUNT + ACTOR_COUNT * BENCHMARK_LAYERS;
         uint256 maxGas;
         uint256 totalGas;
         uint256 submissions;
@@ -128,7 +128,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
 
     // Set up the separate transactions in one Forge call to keep the setup cost out of the benchmark.
     function prepareProviderRoster(bool shared) external {
-        _createActionWith(MEASURED_ACTION, _targetDataWithTraceDepth(MAX_PROVIDER_LAYERS));
+        _createActionWith(MEASURED_ACTION, _targetDataWithTraceDepth(BENCHMARK_LAYERS));
         _fundVerifierStakeFor(VERIFIER);
         vm.prank(VERIFIER);
         executor.joinVerifierCandidate(address(token), MEASURED_ACTION, VERIFIER_ID, "benchmark verifier");
@@ -153,7 +153,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
             _joinBenchmarkOwn(MEASURED_ACTION, actorId, ACTOR_AMOUNT);
         }
         for (uint256 chain; chain < chainCount; ++chain) {
-            for (uint256 layer; layer < MAX_PROVIDER_LAYERS; ++layer) {
+            for (uint256 layer; layer < BENCHMARK_LAYERS; ++layer) {
                 _joinBenchmarkOwn(MEASURED_ACTION, _providerId(chain, layer), PROVIDER_OWN);
             }
         }
@@ -165,10 +165,10 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
     }
 
     function _establishChain(uint256 chain) private {
-        for (uint256 layer = MAX_PROVIDER_LAYERS; layer != 0; --layer) {
+        for (uint256 layer = BENCHMARK_LAYERS; layer != 0; --layer) {
             uint256 providerId = _providerId(chain, layer - 1);
             memberNFT.setOwner(providerId, GROUP_OWNER);
-            if (layer == MAX_PROVIDER_LAYERS) {
+            if (layer == BENCHMARK_LAYERS) {
                 _joinBenchmarkOwn(ACTION_ID, providerId, PROVIDER_OWN);
             } else {
                 uint256 upstreamId = _providerId(chain, layer);
@@ -190,7 +190,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
     }
 
     function _providerId(uint256 chain, uint256 layer) private view returns (uint256) {
-        return FIRST_PROVIDER + (chain * MAX_PROVIDER_LAYERS + layer) * providerStride;
+        return FIRST_PROVIDER + (chain * BENCHMARK_LAYERS + layer) * providerStride;
     }
 
     function _coolExecutor() private {
@@ -204,7 +204,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
     }
 
     function _checkDiscountedFirstWrites(uint256 round, bool shared) private {
-        uint256 providers = shared ? MAX_PROVIDER_LAYERS : ACTOR_COUNT * MAX_PROVIDER_LAYERS;
+        uint256 providers = shared ? BENCHMARK_LAYERS : ACTOR_COUNT * BENCHMARK_LAYERS;
         uint256 expectedScore = ACTOR_COUNT * ACTOR_AMOUNT * ORIGIN_SCORE;
         require(executor.verifiedMemberCount(address(token), round, MEASURED_ACTION, GROUP_ID) == ACTOR_COUNT);
         require(executor.totalActionFinalScore(address(token), round, MEASURED_ACTION) == expectedScore);
@@ -225,7 +225,7 @@ contract GroupActionProviderDiscountGasTest is GroupActionExecutorTestBase {
 
     function _assertLayerScores(uint256 round, bool shared) private view {
         uint256 share = (shared ? ACTOR_COUNT : 1) * PROVIDER_OWN * ORIGIN_SCORE;
-        for (uint256 layer; layer < MAX_PROVIDER_LAYERS; ++layer) {
+        for (uint256 layer; layer < BENCHMARK_LAYERS; ++layer) {
             (uint256 score, uint256 groupScore) = executor.providerScoreAtLayer(address(token), round, MEASURED_ACTION, GROUP_ID, GROUP_ID, layer);
             require(score == ACTOR_COUNT * ORIGIN_SCORE && groupScore == 2 * score, "owner receives the other half on every layer");
             (score,) = executor.providerScoreAtLayer(address(token), round, MEASURED_ACTION, GROUP_ID, _providerId(0, layer), layer);

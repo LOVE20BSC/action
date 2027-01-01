@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {MAX_PROVIDER_LAYERS} from "./ProviderIncentives.sol";
 import {GroupActionStorage} from "./GroupActionStorage.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
 import {ProposalReward} from "./ProposalReward.sol";
@@ -43,8 +42,7 @@ library GroupActionRewards {
     ) external view returns (uint256 score, uint256 groupFinalScore) {
         if (self.generatedActionReward[tokenAddress][actionId][round] == 0) return (0, 0);
         groupFinalScore = self.finalScoreByGroupId[tokenAddress][actionId][round][groupId];
-        uint256 traceDepth = self.providerTraceDepthByActionId[tokenAddress][actionId];
-        score = _providerScore(self, tokenAddress, round, actionId, groupId, providerId, traceDepth, layer);
+        score = _providerScore(self, ProviderRewardScope(tokenAddress, round, groupId, providerId), actionId, layer);
     }
 
     function providerGeneratedActionRewardsByGroupId(
@@ -56,9 +54,10 @@ library GroupActionRewards {
         uint256 providerId
     ) external view returns (uint256 traceDepth, uint256[] memory rewardsByLayer) {
         traceDepth = self.providerTraceDepthByActionId[tokenAddress][actionId];
-        rewardsByLayer = new uint256[](MAX_PROVIDER_LAYERS);
+        uint256 depth = self.providerScoresByGroupId[tokenAddress][actionId][round][groupId].depth;
         ProviderRewardScope memory scope = ProviderRewardScope(tokenAddress, round, groupId, providerId);
-        _addProviderRewards(self, scope, actionId, _allLayers(), rewardsByLayer, false);
+        rewardsByLayer = new uint256[](depth);
+        _addProviderRewards(self, scope, actionId, _allLayers(depth), rewardsByLayer);
     }
 
     function providerGeneratedActionRewardByGroupIdByLayer(
@@ -70,9 +69,7 @@ library GroupActionRewards {
         uint256 providerId,
         uint256 layer
     ) internal view returns (uint256 attributedRewardAmount) {
-        uint256 traceDepth = self.providerTraceDepthByActionId[tokenAddress][actionId];
-        uint256 score = _providerScore(self, tokenAddress, round, actionId, groupId, providerId, traceDepth, layer);
-        return self.generatedActionRewardFromScore(tokenAddress, round, actionId, score);
+        return _providerRewardAtLayer(self, ProviderRewardScope(tokenAddress, round, groupId, providerId), actionId, layer);
     }
 
     function providerGeneratedActionRewardsByGroupIdByLayers(
@@ -85,11 +82,8 @@ library GroupActionRewards {
         uint256[] calldata layers
     ) internal view returns (uint256[] memory rewardAmounts) {
         rewardAmounts = new uint256[](layers.length);
-        for (uint256 i = 0; i < layers.length; ++i) {
-            rewardAmounts[i] = providerGeneratedActionRewardByGroupIdByLayer(
-                self, tokenAddress, round, actionId, groupId, providerId, layers[i]
-            );
-        }
+        ProviderRewardScope memory scope = ProviderRewardScope(tokenAddress, round, groupId, providerId);
+        _addProviderRewards(self, scope, actionId, layers, rewardAmounts);
     }
 
     function providerIdsWithPositiveScoreByActionIdByGroupId(
@@ -157,7 +151,8 @@ library GroupActionRewards {
         uint256 groupId,
         uint256 providerId
     ) external view returns (uint256[] memory rewardsByLayer) {
-        return _totalProviderRewards(self, ProviderRewardScope(tokenAddress, round, groupId, providerId), _allLayers());
+        uint256 depth = self.groupActionRewardStats[tokenAddress][round][groupId].depth;
+        return _totalProviderRewards(self, ProviderRewardScope(tokenAddress, round, groupId, providerId), _allLayers(depth));
     }
 
     function totalProviderGeneratedActionRewardsByGroupIdByLayers(
@@ -178,7 +173,6 @@ library GroupActionRewards {
         uint256 providerId,
         uint256 layer
     ) external view returns (uint256 attributedRewardAmount) {
-        if (layer >= MAX_PROVIDER_LAYERS) return 0;
         ProviderRewardScope memory scope = ProviderRewardScope(tokenAddress, round, providerId, providerId);
         attributedRewardAmount = _totalProviderRewardAtLayer(self, scope, layer);
         uint256[] storage externalGroupIds = self.providerGroupIdsByProviderId[tokenAddress][round][providerId];
@@ -196,7 +190,6 @@ library GroupActionRewards {
         uint256 providerId,
         uint256 layer
     ) external view returns (uint256 attributedRewardAmount) {
-        if (layer >= MAX_PROVIDER_LAYERS) return 0;
         return _totalProviderRewardAtLayer(self, ProviderRewardScope(tokenAddress, round, groupId, providerId), layer);
     }
 
@@ -212,13 +205,21 @@ library GroupActionRewards {
         (uint256[] storage actionIds, uint256 start) = _providerRewardActions(self, scope, stats.processedActionCount);
         if (start != 0) {
             for (uint256 i = 0; i < layers.length; ++i) {
-                uint256 layer = layers[i];
-                if (layer < MAX_PROVIDER_LAYERS) rewardAmounts[i] = stats.rewardsByLayer[layer];
+                rewardAmounts[i] = _preparedReward(stats, scope, layers[i]);
             }
         }
         for (uint256 i = start; i < actionIds.length; ++i) {
-            _addProviderRewards(self, scope, actionIds[i], layers, rewardAmounts, false);
+            _addProviderRewards(self, scope, actionIds[i], layers, rewardAmounts);
         }
+    }
+
+    function _preparedReward(
+        GroupActionStorage.ProviderActionRewardStats storage stats,
+        ProviderRewardScope memory scope,
+        uint256 layer
+    ) private view returns (uint256) {
+        uint256 amount = stats.amountByLayer[layer];
+        return scope.groupId == scope.providerId ? stats.ownerBaseline - amount : amount;
     }
 
     function prepareGeneratedGroupActionRewardStats(
@@ -250,20 +251,22 @@ library GroupActionRewards {
         if (processedActionCount == start) return (start, totalActionCount);
 
         uint256 groupReward = 0;
-        uint256 groupStart = groupStats.processedActionCount;
-        uint256[] memory layers = _allLayers();
-        uint256[] memory rewardsByLayer = new uint256[](MAX_PROVIDER_LAYERS);
+        uint256 ownerBaseline = 0;
+        uint256[] memory amounts = new uint256[](groupStats.depth);
         for (uint256 i = start; i < processedActionCount; ++i) {
-            groupReward += _addProviderRewards(self, scope, actionIds[i], layers, rewardsByLayer, i >= groupStart);
+            uint256 reward = _prepareAction(self, scope, actionIds[i], amounts);
+            if (i >= groupStats.processedActionCount) groupReward += reward;
+            if (scope.groupId == scope.providerId) ownerBaseline += reward;
         }
         // Load-bearing: the group cursor is the furthest Provider cursor in the same action list.
-        if (processedActionCount > groupStart) {
+        if (processedActionCount > groupStats.processedActionCount) {
             groupStats.processedActionCount = processedActionCount;
             groupStats.rewardAmount += groupReward;
         }
         providerStats.processedActionCount = processedActionCount;
-        for (uint256 layer = 0; layer < MAX_PROVIDER_LAYERS; ++layer) {
-            if (rewardsByLayer[layer] != 0) providerStats.rewardsByLayer[layer] += rewardsByLayer[layer];
+        if (ownerBaseline != 0) providerStats.ownerBaseline += ownerBaseline;
+        for (uint256 layer = 0; layer < amounts.length; ++layer) {
+            if (amounts[layer] != 0) providerStats.amountByLayer[layer] += amounts[layer];
         }
         emit IGroupActionExecutorEvents.GroupActionRewardStatsPrepared({
             tokenAddress: scope.tokenAddress,
@@ -273,6 +276,31 @@ library GroupActionRewards {
             processedActionCount: processedActionCount,
             totalActionCount: totalActionCount
         });
+    }
+
+    function _prepareAction(
+        GroupActionStorage.Layout storage self,
+        ProviderRewardScope memory scope,
+        uint256 actionId,
+        uint256[] memory amounts
+    ) private view returns (uint256 groupReward) {
+        uint256 reward = self.generatedActionReward[scope.tokenAddress][actionId][scope.round];
+        if (reward == 0) return 0;
+        uint256 total = self.totalActionFinalScore[scope.tokenAddress][actionId][scope.round];
+        uint256 groupScore = self.finalScoreByGroupId[scope.tokenAddress][actionId][scope.round][scope.groupId];
+        groupReward = Math.mulDiv(reward, groupScore, total);
+        GroupActionStorage.ProviderScores storage scores =
+            self.providerScoresByGroupId[scope.tokenAddress][actionId][scope.round][scope.groupId];
+        uint256 depth = scores.depth;
+        for (uint256 layer = 0; layer < depth; ++layer) {
+            if (scope.providerId == scope.groupId) {
+                // Subtract after rounding each action. Implicit layers need no entry.
+                uint256 ownerScore = groupScore - scores.externalScoreByLayer[layer];
+                amounts[layer] += groupReward - Math.mulDiv(reward, ownerScore, total);
+            } else {
+                amounts[layer] += Math.mulDiv(reward, scores.scoreByProviderIdAtLayer[layer][scope.providerId], total);
+            }
+        }
     }
 
     function _providerRewardActions(
@@ -298,7 +326,7 @@ library GroupActionRewards {
         GroupActionStorage.ProviderActionRewardStats storage stats =
             self.groupActionRewardStats[scope.tokenAddress][scope.round][scope.groupId].byProviderId[scope.providerId];
         (uint256[] storage actionIds, uint256 start) = _providerRewardActions(self, scope, stats.processedActionCount);
-        if (start != 0) attributedRewardAmount = stats.rewardsByLayer[layer];
+        if (start != 0) attributedRewardAmount = _preparedReward(stats, scope, layer);
         for (uint256 i = start; i < actionIds.length; ++i) {
             attributedRewardAmount += _providerRewardAtLayer(self, scope, actionIds[i], layer);
         }
@@ -309,20 +337,14 @@ library GroupActionRewards {
         ProviderRewardScope memory scope,
         uint256 actionId,
         uint256[] memory layers,
-        uint256[] memory rewardAmounts,
-        bool includeGroupReward
-    ) private view returns (uint256 groupReward) {
+        uint256[] memory rewardAmounts
+    ) private view {
         uint256 actionReward = self.generatedActionReward[scope.tokenAddress][actionId][scope.round];
-        if (actionReward == 0) return 0;
+        if (actionReward == 0) return;
         uint256 totalScore = self.totalActionFinalScore[scope.tokenAddress][actionId][scope.round];
-        uint256 traceDepth = self.providerTraceDepthByActionId[scope.tokenAddress][actionId];
         for (uint256 i = 0; i < layers.length; ++i) {
-            uint256 score = _providerScore(self, scope, actionId, traceDepth, layers[i]);
+            uint256 score = _providerScore(self, scope, actionId, layers[i]);
             if (score != 0) rewardAmounts[i] += Math.mulDiv(actionReward, score, totalScore);
-        }
-        if (includeGroupReward) {
-            uint256 groupScore = self.finalScoreByGroupId[scope.tokenAddress][actionId][scope.round][scope.groupId];
-            groupReward = Math.mulDiv(actionReward, groupScore, totalScore);
         }
     }
 
@@ -332,44 +354,27 @@ library GroupActionRewards {
         uint256 actionId,
         uint256 layer
     ) private view returns (uint256) {
-        return providerGeneratedActionRewardByGroupIdByLayer(
-            self, scope.tokenAddress, scope.round, actionId, scope.groupId, scope.providerId, layer
-        );
+        uint256 score = _providerScore(self, scope, actionId, layer);
+        return self.generatedActionRewardFromScore(scope.tokenAddress, scope.round, actionId, score);
     }
 
     function _providerScore(
         GroupActionStorage.Layout storage self,
         ProviderRewardScope memory scope,
         uint256 actionId,
-        uint256 traceDepth,
         uint256 layer
     ) private view returns (uint256) {
-        return _providerScore(
-            self, scope.tokenAddress, scope.round, actionId, scope.groupId, scope.providerId, traceDepth, layer
-        );
-    }
-
-    function _providerScore(
-        GroupActionStorage.Layout storage self,
-        address tokenAddress,
-        uint256 round,
-        uint256 actionId,
-        uint256 groupId,
-        uint256 providerId,
-        uint256 traceDepth,
-        uint256 layer
-    ) private view returns (uint256) {
-        if (layer >= MAX_PROVIDER_LAYERS) return 0;
-        if (layer >= traceDepth) {
-            return providerId == groupId ? self.finalScoreByGroupId[tokenAddress][actionId][round][groupId] : 0;
-        }
         GroupActionStorage.ProviderScores storage scores =
-            self.providerScoresByGroupId[tokenAddress][actionId][round][groupId];
-        return scores.scoreByProviderIdAtLayer[layer][providerId];
+            self.providerScoresByGroupId[scope.tokenAddress][actionId][scope.round][scope.groupId];
+        if (scope.providerId == scope.groupId) {
+            uint256 groupScore = self.finalScoreByGroupId[scope.tokenAddress][actionId][scope.round][scope.groupId];
+            return groupScore - scores.externalScoreByLayer[layer];
+        }
+        return scores.scoreByProviderIdAtLayer[layer][scope.providerId];
     }
 
-    function _allLayers() private pure returns (uint256[] memory layers) {
-        layers = new uint256[](MAX_PROVIDER_LAYERS);
+    function _allLayers(uint256 depth) private pure returns (uint256[] memory layers) {
+        layers = new uint256[](depth);
         for (uint256 layer = 0; layer < layers.length; ++layer) layers[layer] = layer;
     }
 

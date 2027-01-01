@@ -2,7 +2,6 @@
 pragma solidity =0.8.37;
 
 import {GroupServiceTestBase, TestServiceRewardDetails} from "./GroupServiceTestBase.sol";
-import {MAX_PROVIDER_LAYERS} from "../src/ProviderIncentives.sol";
 import {MemberRewardStatus} from "../src/interfaces/IMemberRewardExecutor.sol";
 import {IGroupServiceExecutorErrors, MemberRewardSummary} from "../src/interfaces/IGroupServiceExecutor.sol";
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
@@ -118,7 +117,7 @@ contract GroupServiceProviderIncentivesTest is GroupServiceTestBase {
     }
 
     function testAllProviderIncentiveLayersUseTheSameClaimInterface() external {
-        uint256[] memory ratios = new uint256[](MAX_PROVIDER_LAYERS);
+        uint256[] memory ratios = new uint256[](9);
         for (uint256 i; i < ratios.length; ++i) ratios[i] = PRECISION / 10;
 
         _atPhase(CREATION_PHASE);
@@ -166,7 +165,7 @@ contract GroupServiceProviderIncentivesTest is GroupServiceTestBase {
     }
 
     function testServiceLayersBeyondSourceActionDepthReturnToGroupOwner() external {
-        uint256[] memory ratios = new uint256[](MAX_PROVIDER_LAYERS);
+        uint256[] memory ratios = new uint256[](9);
         for (uint256 i; i < ratios.length; ++i) ratios[i] = PRECISION / 10;
 
         _atPhase(CREATION_PHASE);
@@ -217,10 +216,10 @@ contract GroupServiceProviderIncentivesTest is GroupServiceTestBase {
     }
 
     function testSettledServiceReadsOnlyFundedLayersForProviderPayments() external {
-        uint256[] memory ratios = new uint256[](MAX_PROVIDER_LAYERS);
+        uint256[] memory ratios = new uint256[](9);
         ratios[0] = PRECISION / 5;
         ratios[1] = 1;
-        ratios[MAX_PROVIDER_LAYERS - 1] = PRECISION / 10;
+        ratios[ratios.length - 1] = PRECISION / 10;
         _atPhase(CREATION_PHASE);
         vm.prank(address(submit));
         executor.onProposalCreated(
@@ -236,7 +235,7 @@ contract GroupServiceProviderIncentivesTest is GroupServiceTestBase {
         vm.expectCall(
             address(groupAction),
             abi.encodeCall(IGroupActionExecutor.totalProviderGeneratedActionRewardsByGroupIdByLayers,
-                (address(token), SERVICE_ROUND, GROUP_ID, GROUP_ID, _ids(0, MAX_PROVIDER_LAYERS - 1))),
+                (address(token), SERVICE_ROUND, GROUP_ID, GROUP_ID, _ids(0, ratios.length - 1))),
             1
         );
         vm.prank(GROUP_OWNER);
@@ -246,7 +245,7 @@ contract GroupServiceProviderIncentivesTest is GroupServiceTestBase {
             address(groupAction),
             abi.encodeCall(
                 IGroupActionExecutor.providerGeneratedActionRewardsByGroupIdByLayers,
-                (address(token), SERVICE_ROUND, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID, _ids(0, MAX_PROVIDER_LAYERS - 1))
+                (address(token), SERVICE_ROUND, GROUP_ACTION_ID, GROUP_ID, MEMBER1_ID, _ids(0, ratios.length - 1))
             ),
             1
         );

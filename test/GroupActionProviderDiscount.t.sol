@@ -2,7 +2,6 @@
 pragma solidity =0.8.37;
 
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
-import {MAX_PROVIDER_LAYERS} from "../src/ProviderIncentives.sol";
 import {Vm} from "@forge-std/Vm.sol";
 
 contract GroupActionProviderDiscountTest is GroupActionExecutorTestBase {
@@ -53,7 +52,7 @@ contract GroupActionProviderDiscountTest is GroupActionExecutorTestBase {
     }
 
     function testZeroOwnCapOmitsIndexesButDoesNotStopTheUpstreamProvider() external {
-        _openDiscountAction(MAX_PROVIDER_LAYERS);
+        _openDiscountAction(type(uint256).max);
         _selfFund(GROUP_ID, VERIFIER_ID, 2e18);
         _sponsor(VERIFIER_ID, PROVIDER_ID, 1e18);
         _sponsor(PROVIDER_ID, MEMBER1_ID, 5e18);
@@ -69,8 +68,13 @@ contract GroupActionProviderDiscountTest is GroupActionExecutorTestBase {
         _assertLayer(CREATION_PHASE, VERIFIER_ID, 1, 8e18, 8);
         _assertLayer(CREATION_PHASE, GROUP_ID, 0, 20e18, 20);
         _assertLayer(CREATION_PHASE, GROUP_ID, 1, 15e18, 15);
-        _assertLayer(CREATION_PHASE, GROUP_ID, MAX_PROVIDER_LAYERS - 1, 23e18, 23);
-        _assertLayer(CREATION_PHASE, GROUP_ID, MAX_PROVIDER_LAYERS, 0, 0);
+        _assertLayer(CREATION_PHASE, GROUP_ID, 2, 23e18, 23);
+        _assertLayer(CREATION_PHASE, GROUP_ID, type(uint256).max, 23e18, 23);
+        (uint256 depth, uint256[] memory rewards) = executor.providerGeneratedActionRewardsByGroupId(
+            address(token), CREATION_PHASE, SCORED_ACTION_ID, GROUP_ID, VERIFIER_ID
+        );
+        require(depth == type(uint256).max && rewards.length == 3, "only the real path is materialized");
+        require(rewards[0] == 3 && rewards[1] == 8 && rewards[2] == 0);
         _assertReverseIndex(CREATION_PHASE, PROVIDER_ID, 0);
         _assertReverseIndex(CREATION_PHASE, GROUP_ID, 0);
         _assertReverseIndex(CREATION_PHASE, VERIFIER_ID, 1);
@@ -85,7 +89,7 @@ contract GroupActionProviderDiscountTest is GroupActionExecutorTestBase {
         _openVerification(CREATION_PHASE, 24);
         _verify(GROUP_ID, 0, _pair(0, 4));
 
-        for (uint256 layer; layer < MAX_PROVIDER_LAYERS; ++layer) {
+        for (uint256 layer; layer < 3; ++layer) {
             _assertLayer(CREATION_PHASE, GROUP_ID, layer, 12e18, 24);
             _assertLayer(CREATION_PHASE, PROVIDER_ID, layer, 0, 0);
         }
@@ -95,13 +99,12 @@ contract GroupActionProviderDiscountTest is GroupActionExecutorTestBase {
     }
 
     function testSelfFundedAndOwnerScoresKeepTheirFullWeightAtEveryLayer() external {
-        _openDiscountAction(MAX_PROVIDER_LAYERS);
+        _openDiscountAction(type(uint256).max);
         _selfFund(GROUP_ID, GROUP_ID, 1e18);
         _selfFund(GROUP_ID, MEMBER1_ID, 3e18);
         _openVerification(CREATION_PHASE, 17);
         _verify(GROUP_ID, 0, _pair(5, 4));
-
-        for (uint256 layer; layer < MAX_PROVIDER_LAYERS; ++layer) {
+        for (uint256 layer; layer < 3; ++layer) {
             _assertLayer(CREATION_PHASE, GROUP_ID, layer, 17e18, 17);
         }
         require(_positiveCount(CREATION_PHASE) == 1);
@@ -190,12 +193,11 @@ contract GroupActionProviderDiscountTest is GroupActionExecutorTestBase {
         uint8 actorInput,
         uint8 providerInput,
         uint8 scoreInput,
-        uint8 depthInput
+        uint256 traceDepth
     ) external {
         uint256 actorAmount = (uint256(actorInput) + 1) * 1e18;
         uint256 providerOwn = uint256(providerInput) * 1e18;
         uint256 origin = scoreInput % 101;
-        uint256 traceDepth = depthInput % (MAX_PROVIDER_LAYERS + 1);
         _openDiscountAction(traceDepth);
         _sponsor(GROUP_ID, PROVIDER_ID, 1e18);
         if (providerOwn != 0) _selfFund(GROUP_ID, PROVIDER_ID, providerOwn);
@@ -311,7 +313,7 @@ contract GroupActionProviderDiscountTest is GroupActionExecutorTestBase {
         for (uint256 i; i < ids.length; ++i) {
             for (uint256 j; j < i; ++j) require(ids[i] != ids[j], "provider indexed once across layers");
         }
-        for (uint256 layer; layer < MAX_PROVIDER_LAYERS; ++layer) {
+        for (uint256 layer; layer < 3; ++layer) {
             uint256 sum;
             for (uint256 i; i < ids.length; ++i) {
                 (uint256 score, uint256 groupScore) = executor.providerScoreAtLayer(address(token), round, SCORED_ACTION_ID, groupId, ids[i], layer);

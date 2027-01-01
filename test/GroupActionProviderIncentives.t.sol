@@ -3,17 +3,17 @@ pragma solidity =0.8.37;
 
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
 import {IGroupActionExecutorEvents} from "../src/interfaces/IGroupActionExecutor.sol";
-import {MAX_PROVIDER_LAYERS} from "../src/ProviderIncentives.sol";
 import {IGroupJoinErrors} from "../src/interfaces/IGroupJoin.sol";
 import {MockGroupActionToken} from "./mocks/GroupActionExecutorMocks.sol";
 
 contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
+    uint256 private constant CHAIN_LENGTH = 9;
     uint256 private constant DISTINCT_PROVIDER_ACTOR_COUNT = 20;
     uint256 private constant VERIFICATION_RETRY_GAS_LIMIT = 2_000_000;
 
-    function testSevenProviderLayersFollowTheJoinSnapshot() external {
+    function testDeepProviderLayersFollowTheJoinSnapshot() external {
         uint256 actionId = ACTION_ID + 2;
-        uint256[MAX_PROVIDER_LAYERS] memory chain;
+        uint256[CHAIN_LENGTH] memory chain;
         chain[0] = PROVIDER_ID;
         chain[1] = VERIFIER_ID;
         _fundJoinTokenFor(PROVIDER, 2e18);
@@ -73,9 +73,9 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
                 "all layers and their configured depth are queryable together"
             );
         }
-        (uint256 unsupportedScore,) =
+        (uint256 fallbackScore,) =
             executor.providerScoreAtLayer(address(token), 2, actionId, GROUP_ID, GROUP_ID, chain.length);
-        require(unsupportedScore == 0, "layers beyond the protocol cap have no score");
+        require(fallbackScore == scores.length * 100e18, "deeper layers fall back to the owner");
     }
 
     function _joinWithProvider(uint256 actionId, uint256 memberId, uint256 amount, uint256 providerId) private {
@@ -94,7 +94,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
 
     function testDistinctExitedProvidersHaveZeroCapAndNoPositiveIndexes() external {
         uint256 actionId = ACTION_ID + 1;
-        _createActionWith(actionId, _targetDataWithTraceDepth(MAX_PROVIDER_LAYERS));
+        _createActionWith(actionId, _targetDataWithTraceDepth(CHAIN_LENGTH));
         vote.setVotesNumByProposalId(address(token), CREATION_PHASE, actionId, 1000e18);
         vm.prank(VERIFIER);
         executor.joinVerifierCandidate(address(token), actionId, VERIFIER_ID, "verifier");
@@ -122,7 +122,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
     function _joinDistinctProviderActors(uint256 actionId) private {
         for (uint256 i; i < DISTINCT_PROVIDER_ACTOR_COUNT; ++i) {
             uint256 actorId = _distinctProviderActorId(i);
-            uint256 providerId = actorId + MAX_PROVIDER_LAYERS;
+            uint256 providerId = actorId + CHAIN_LENGTH;
             for (uint256 id = actorId; id <= providerId; ++id) {
                 address owner = address(uint160(0x2000 + id));
                 memberNFT.setOwner(id, owner);
@@ -145,7 +145,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
             address(token), CREATION_PHASE, actionId, GROUP_ID, 0, 1, false
         );
         require(providerCount == 1 && providers[0] == GROUP_ID, "only the owner is indexed");
-        for (uint256 layer; layer < MAX_PROVIDER_LAYERS; ++layer) {
+        for (uint256 layer; layer < CHAIN_LENGTH; ++layer) {
             require(
                 executor.providerGeneratedActionRewardByGroupIdByLayer(
                     address(token), CREATION_PHASE, actionId, GROUP_ID, GROUP_ID, layer
@@ -165,7 +165,7 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
     }
 
     function _distinctProviderActorId(uint256 index) private pure returns (uint256) {
-        return 100 + index * (MAX_PROVIDER_LAYERS + 1);
+        return 100 + index * (CHAIN_LENGTH + 1);
     }
 
     function testPositiveProviderScoreRegistersGroupAndActionIndexes() external {
@@ -200,9 +200,9 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         uint256 groupReward = executor.totalGeneratedActionRewardByGroupId(address(token), 2, GROUP_ID);
         uint256[] memory ownerRewards =
             executor.totalProviderGeneratedActionRewardsByGroupId(address(token), 2, GROUP_ID, GROUP_ID);
-        require(groupReward == PROPOSAL_REWARD && ownerRewards.length == MAX_PROVIDER_LAYERS, "bounded totals");
+        require(groupReward == PROPOSAL_REWARD && ownerRewards.length == 2, "both upstream layers");
         require(ownerRewards[0] == PROPOSAL_REWARD * 4 / 7, "owner attribution is tracked separately");
-        require(ownerRewards[1] == groupReward && ownerRewards[2] == groupReward, "unused layers accrue to owner");
+        require(ownerRewards[1] == groupReward, "unused layers accrue to owner");
     }
 
     function _assertOwnerAndExternalProviderPages() private view {
@@ -323,20 +323,16 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         (uint256 depth, uint256[] memory rewards) = executor.providerGeneratedActionRewardsByGroupId(
             address(token), CREATION_PHASE, actionId, GROUP_ID, GROUP_ID
         );
-        require(depth == 0 && rewards.length == MAX_PROVIDER_LAYERS, "array includes untraced layers");
-        for (uint256 layer; layer < rewards.length; ++layer) {
-            uint256 amount = executor.providerGeneratedActionRewardByGroupIdByLayer(
-                address(token), CREATION_PHASE, actionId, GROUP_ID, GROUP_ID, layer
-            );
-            require(rewards[layer] == expected && amount == expected, "untraced layer belongs to the owner");
-        }
-        uint256 lastLayer = MAX_PROVIDER_LAYERS - 1;
+        require(depth == 0 && rewards.length == 0, "no traced providers");
+        require(executor.providerGeneratedActionRewardByGroupIdByLayer(
+            address(token), CREATION_PHASE, actionId, GROUP_ID, MEMBER1_ID, 0
+        ) == 0, "participation alone gives no Provider contribution");
         uint256[] memory selected = executor.providerGeneratedActionRewardsByGroupIdByLayers(
             address(token), CREATION_PHASE, actionId, GROUP_ID, GROUP_ID, _selectedLayers()
         );
         require(
-            selected.length == 4 && selected[0] == rewards[lastLayer] && selected[1] == rewards[0]
-                && selected[2] == 0 && selected[3] == rewards[lastLayer],
+            selected.length == 4 && selected[0] == expected && selected[1] == expected
+                && selected[2] == expected && selected[3] == expected,
             "selected action rewards follow requested positions"
         );
         (uint256[] memory providerIds, uint256 count) = executor.providerIdsWithPositiveScoreByActionIdByGroupId(
@@ -350,13 +346,17 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         require(executor.totalGeneratedActionRewardByGroupId(address(token), CREATION_PHASE, GROUP_ID) == groupReward);
         _assertProviderRewardStats(GROUP_ID, PROPOSAL_REWARD * 2 / 5 + untracedReward, groupReward);
         _assertProviderRewardStats(PROVIDER_ID, PROPOSAL_REWARD * 3 / 5, 0);
+        _assertProviderRewardStats(MEMBER1_ID, 0, 0);
     }
 
     function _assertProviderRewardStats(uint256 providerId, uint256 direct, uint256 upstream) private view {
         uint256[] memory rewards = executor.totalProviderGeneratedActionRewardsByGroupId(
             address(token), CREATION_PHASE, GROUP_ID, providerId
         );
-        require(rewards.length == MAX_PROVIDER_LAYERS, "one total per protocol layer");
+        require(rewards.length == 2, "one total per reached layer");
+        require(executor.totalProviderGeneratedActionRewardByGroupIdByLayer(
+            address(token), CREATION_PHASE, GROUP_ID, providerId, type(uint256).max
+        ) == upstream, "implicit layers use the same fallback before and after preparation");
         for (uint256 layer; layer < rewards.length; ++layer) {
             uint256 amount = executor.totalProviderGeneratedActionRewardByGroupIdByLayer(
                 address(token), CREATION_PHASE, GROUP_ID, providerId, layer
@@ -368,16 +368,16 @@ contract GroupActionProviderIncentivesTest is GroupActionExecutorTestBase {
         );
         require(
             selected.length == 4 && selected[0] == upstream && selected[1] == direct
-                && selected[2] == 0 && selected[3] == upstream,
+                && selected[2] == upstream && selected[3] == upstream,
             "selected round totals follow requested positions"
         );
     }
 
     function _selectedLayers() private pure returns (uint256[] memory layers) {
         layers = new uint256[](4);
-        layers[0] = MAX_PROVIDER_LAYERS - 1;
+        layers[0] = type(uint256).max;
         layers[1] = 0;
-        layers[2] = MAX_PROVIDER_LAYERS;
+        layers[2] = 1;
         layers[3] = layers[0];
     }
 

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {MAX_PROVIDER_LAYERS} from "./ProviderIncentives.sol";
 import {IGroupJoin} from "./interfaces/IGroupJoin.sol";
 import {RoundHistoryString} from "@libs/RoundHistoryString.sol";
 import {RoundHistoryUint256} from "@libs/RoundHistoryUint256.sol";
@@ -34,7 +33,10 @@ library GroupActionStorage {
     }
 
     struct ProviderScores {
-        // layer => provider id => score, including the group owner's fallback score.
+        // Longest path actually reached, independent of the proposed upper bound.
+        uint256 depth;
+        // Owner score at each layer is the group score minus external attribution.
+        mapping(uint256 => uint256) externalScoreByLayer;
         mapping(uint256 => mapping(uint256 => uint256)) scoreByProviderIdAtLayer;
         // One positive-score entry per Provider across all configured layers.
         mapping(uint256 => bool) providerRecorded;
@@ -42,10 +44,14 @@ library GroupActionStorage {
 
     struct ProviderActionRewardStats {
         uint256 processedActionCount;
-        uint256[MAX_PROVIDER_LAYERS] rewardsByLayer;
+        // The owner receives the full group reward at all implicit layers.
+        uint256 ownerBaseline;
+        // External reward, or the reduction from ownerBaseline for the owner.
+        mapping(uint256 => uint256) amountByLayer;
     }
 
     struct GroupActionRewardStats {
+        uint256 depth;
         uint256 processedActionCount;
         uint256 rewardAmount;
         mapping(uint256 => ProviderActionRewardStats) byProviderId;

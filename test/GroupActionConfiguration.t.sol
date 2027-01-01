@@ -4,7 +4,6 @@ pragma solidity =0.8.37;
 import {IGroupJoinErrors} from "../src/interfaces/IGroupJoin.sol";
 
 import {IActionExecutorErrors} from "../src/interfaces/IActionExecutor.sol";
-import {MAX_PROVIDER_LAYERS} from "../src/ProviderIncentives.sol";
 import {GroupActionCreationParams, IGroupActionExecutorErrors} from "../src/interfaces/IGroupActionExecutor.sol";
 import {IGroupManagerErrors} from "../src/interfaces/IGroupManager.sol";
 import {GroupActionExecutorTestBase} from "./GroupActionExecutorTestBase.sol";
@@ -266,26 +265,30 @@ contract GroupActionConfigurationTest is GroupActionExecutorTestBase {
         executor.onProposalCreated(address(token), 24, abi.encode(params));
     }
 
-    function testProviderTraceDepthSupportsZeroThroughTheLayerLimit() external {
+    function testProviderTraceDepthAcceptsTheFullUint256Range() external {
         require(executor.providerTraceDepth(address(token), ACTION_ID) == 2, "fixture trace depth");
-        require(executor.MAX_PROVIDER_LAYERS() == MAX_PROVIDER_LAYERS, "shared layer limit");
-        _createActionWith(ACTION_2, _targetDataWithTraceDepth(MAX_PROVIDER_LAYERS));
-        require(executor.providerTraceDepth(address(token), ACTION_2) == MAX_PROVIDER_LAYERS, "layer limit is accepted");
+        _createActionWith(ACTION_2, _targetDataWithTraceDepth(type(uint256).max));
+        require(executor.providerTraceDepth(address(token), ACTION_2) == type(uint256).max);
         _createActionWith(ACTION_2 + 1, _targetDataWithTraceDepth(0));
         require(executor.providerTraceDepth(address(token), ACTION_2 + 1) == 0, "zero layers are supported");
         (uint256 depth, uint256[] memory rewards) =
             executor.providerGeneratedActionRewardsByGroupId(address(token), CREATION_PHASE, ACTION_2 + 1, GROUP_ID, GROUP_ID);
-        require(depth == 0 && rewards.length == MAX_PROVIDER_LAYERS, "reward array spans the protocol layer range");
-        for (uint256 layer; layer < rewards.length; ++layer) {
-            require(rewards[layer] == 0, "action without generated reward has zero attribution at every layer");
-        }
-        vm.prank(address(submit));
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                IGroupActionExecutorErrors.ProviderTraceDepthExceeded.selector, MAX_PROVIDER_LAYERS + 1, MAX_PROVIDER_LAYERS
-            )
+        require(depth == 0 && rewards.length == 0);
+        (depth, rewards) = executor.providerGeneratedActionRewardsByGroupId(
+            address(token), CREATION_PHASE, ACTION_2, GROUP_ID, GROUP_ID
         );
-        executor.onProposalCreated(address(token), ACTION_2 + 2, _targetDataWithTraceDepth(MAX_PROVIDER_LAYERS + 1));
+        require(depth == type(uint256).max && rewards.length == 0);
+    }
+
+    function testFutureRoundProviderRewardIsZeroForSingleAndBatchQueries() external view {
+        uint256 round = executor.currentJoinRound() + 1;
+        uint256[] memory rewards = executor.providerGeneratedActionRewardsByGroupIdByLayers(
+            address(token), round, ACTION_ID, GROUP_ID, MEMBER1_ID, _ids(0)
+        );
+        uint256 reward = executor.providerGeneratedActionRewardByGroupIdByLayer(
+            address(token), round, ACTION_ID, GROUP_ID, MEMBER1_ID, 0
+        );
+        require(reward == 0 && rewards.length == 1 && rewards[0] == reward);
     }
 
     function testOnProposalCreatedReverts() external {

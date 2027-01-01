@@ -4,7 +4,6 @@ pragma solidity =0.8.37;
 import {ExecutorCoreIntegrationFixture} from "../integration/ExecutorCoreIntegration.t.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
-import {MAX_PROVIDER_LAYERS} from "../../src/ProviderIncentives.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {GroupServiceCreationParams} from "../../src/interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
@@ -13,7 +12,7 @@ contract GroupActionTenThousandMembershipsTest is ExecutorCoreIntegrationFixture
     uint256 private constant OWNER_ID = 1;
     uint256 private constant VERIFIER_ID = 2;
     uint256 private constant FIRST_PROVIDER_ID = 3;
-    uint256 private constant LAYERS = MAX_PROVIDER_LAYERS;
+    uint256 private constant LAYERS = 7;
     uint256 private constant FIRST_SPONSORED_ID = FIRST_PROVIDER_ID + LAYERS;
     uint256 private constant SPONSORED_COUNT = 8_000;
     uint256 private constant PARTNER_ID = FIRST_SPONSORED_ID + SPONSORED_COUNT;

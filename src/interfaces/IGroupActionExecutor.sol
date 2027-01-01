@@ -14,6 +14,7 @@ struct GroupActionCreationParams {
     uint256 maxJoinAmountRatio;
     uint256 verifierStakeAmount;
     uint256 verifierPunishmentRatio;
+    // Number of upstream hops. Zero disables tracing.
     uint256 providerTraceDepth;
     string[] verificationKeys;
     string[] verificationDescriptions;
@@ -47,10 +48,6 @@ interface IGroupActionExecutorErrors {
     error ZeroMinJoinAmount();
     error InvalidMaxJoinAmountRatio(uint256 value);
     error InvalidVerifierPunishmentRatio(uint256 value);
-    error ProviderTraceDepthExceeded(
-        uint256 traceDepth,
-        uint256 maxTraceDepth
-    );
     error InvalidGroupActionCreationData(uint256 length);
     error InvalidVoteDataLength(
         uint256 length,
@@ -90,8 +87,6 @@ interface IGroupActionExecutor is
 
     function verifierPunishmentRatio(address tokenAddress, uint256 actionId) external view returns (uint256);
 
-    function MAX_PROVIDER_LAYERS() external view returns (uint256);
-
     function providerTraceDepth(address tokenAddress, uint256 actionId) external view returns (uint256);
 
     function currentVerifyRound() external view returns (uint256);
@@ -109,6 +104,8 @@ interface IGroupActionExecutor is
         uint256 actionId
     ) external view returns (uint256);
 
+    /// @dev Index 0 is the direct Provider. The array covers only the paths reached in this group.
+    /// Use explicit layers for owner fallback beyond the returned array.
     function providerGeneratedActionRewardsByGroupId(
         address tokenAddress,
         uint256 round,
@@ -146,6 +143,7 @@ interface IGroupActionExecutor is
         uint256 groupId
     ) external view returns (uint256 rewardAmount);
 
+    /// @dev Uses the same zero-based Provider indices across all actions in this group.
     function totalProviderGeneratedActionRewardsByGroupId(
         address tokenAddress,
         uint256 round,

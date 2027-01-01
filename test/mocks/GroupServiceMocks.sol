@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {MAX_PROVIDER_LAYERS} from "../../src/ProviderIncentives.sol";
 import {RoundHistoryUint256} from "@libs/RoundHistoryUint256.sol";
 import {Uint256Set} from "@libs/Uint256Set.sol";
 import {Pagination} from "@libs/Pagination.sol";
@@ -315,7 +314,6 @@ contract MockGroupServiceGroupActionExecutor {
     ) external view returns (uint256 score, uint256 groupFinalScore) {
         uint256 depth = _providerTraceDepthByActionId[tokenAddress][actionId];
         groupFinalScore = _verifiedAction[tokenAddress][actionId][round].scoreByGroupId[groupId];
-        if (layer >= MAX_PROVIDER_LAYERS) return (0, groupFinalScore);
         if (layer >= depth) return (providerId == groupId ? groupFinalScore : 0, groupFinalScore);
         MarketScores storage scores = _markets[tokenAddress][actionId][round][groupId];
         score = providerId == groupId
@@ -335,7 +333,6 @@ contract MockGroupServiceGroupActionExecutor {
         if (action.reward == 0 || action.totalScore == 0) return 0;
         MarketScores storage scores = _markets[tokenAddress][actionId][round][groupId];
         uint256 groupScore = action.scoreByGroupId[groupId];
-        if (layer >= MAX_PROVIDER_LAYERS) return 0;
         if (layer >= _providerTraceDepthByActionId[tokenAddress][actionId]) {
             return providerId == groupId ? Math.mulDiv(action.reward, groupScore, action.totalScore) : 0;
         }

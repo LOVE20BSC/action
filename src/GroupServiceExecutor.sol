@@ -2,7 +2,6 @@
 pragma solidity =0.8.37;
 
 import {GroupServiceStorage} from "./GroupServiceStorage.sol";
-import {MAX_PROVIDER_LAYERS as PROVIDER_LAYER_LIMIT} from "./ProviderIncentives.sol";
 import {GroupServicePartners} from "./GroupServicePartners.sol";
 import {GroupServiceMemberRewards} from "./GroupServiceMemberRewards.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
@@ -27,7 +26,6 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
     uint256 public constant PRECISION = GroupServiceStorage.PRECISION;
     uint256 public constant MAX_PARTNERS_PER_ACTION = GroupServiceStorage.MAX_PARTNERS_PER_ACTION;
     uint256 public constant MAX_PARTNER_ACTIONS_PER_TOKEN_GROUP = GroupServiceStorage.MAX_PARTNER_ACTIONS_PER_TOKEN_GROUP;
-    uint256 public constant MAX_PROVIDER_LAYERS = PROVIDER_LAYER_LIMIT;
 
     uint256 private constant CREATION_DATA_MIN_BYTES = 192;
 
@@ -564,9 +562,6 @@ contract GroupServiceExecutor is IGroupServiceExecutor, ExecutorBase {
 
     // forge-lint: disable-next-item(require-revert-in-loop)
     function _checkProviderIncentiveRatios(uint256[] memory ratios) private pure {
-        if (ratios.length > MAX_PROVIDER_LAYERS) {
-            revert TooManyProviderIncentiveRatios(ratios.length, MAX_PROVIDER_LAYERS);
-        }
         uint256 totalRatio = 0;
         for (uint256 layer = 0; layer < ratios.length; ++layer) {
             uint256 ratio = ratios[layer];

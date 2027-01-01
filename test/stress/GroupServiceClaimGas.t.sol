@@ -4,7 +4,6 @@ pragma solidity =0.8.37;
 import {ExecutorCoreIntegrationFixture} from "../integration/ExecutorCoreIntegration.t.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
-import {MAX_PROVIDER_LAYERS} from "../../src/ProviderIncentives.sol";
 import {GroupActionCreationParams, IGroupActionExecutor, IGroupActionExecutorEvents} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {GroupServiceCreationParams} from "../../src/interfaces/IGroupServiceExecutor.sol";
 import {IActionExecutorErrors} from "../../src/interfaces/IActionExecutor.sol";
@@ -14,6 +13,7 @@ import {LOVE20Token} from "@core/LOVE20Token.sol";
 import {ExecutorMode, ProposalBody} from "@core/interfaces/ISubmit.sol";
 
 contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
+    uint256 private constant BENCHMARK_LAYERS = 7;
     uint256 private constant MEMBER_ID = 1;
     uint256 private constant PROVIDER_ID = 2;
     uint256 private constant COMPARISON_ACTION_COUNT = 10;
@@ -119,7 +119,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         uint256[] memory proposers = _createProposers(3);
 
         uint256[] memory sourceActionIds =
-            _createAndVoteOnActions(proposers, proposers.length, true, MAX_PROVIDER_LAYERS);
+            _createAndVoteOnActions(proposers, proposers.length, true, BENCHMARK_LAYERS);
         uint256 round = phase.currentPhase();
         uint256[] memory ratios = new uint256[](1);
         ratios[0] = 0.2e18;
@@ -167,7 +167,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
     function testOwnerCanPrepareRewardStatsWhenDirectClaimExceedsGasBudget() external {
         vm.pauseGasMetering();
         uint256[] memory proposers = _createProposers(SUBMIT_ROUND_LIMIT);
-        uint256[] memory sourceActionIds = _createAndVoteOnActions(proposers, SUBMIT_ROUND_LIMIT, true, MAX_PROVIDER_LAYERS);
+        uint256[] memory sourceActionIds = _createAndVoteOnActions(proposers, SUBMIT_ROUND_LIMIT, true, BENCHMARK_LAYERS);
         uint256 round = phase.currentPhase();
         (uint256 singleLayerServiceId, uint256 allLayersServiceId) = _createLayerComparisonServices();
         _finishServiceRound(sourceActionIds, proposers, true);
@@ -192,7 +192,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
     function testOwnerClaimGasForOneAndAllProviderLayersAcrossTenActions() external {
         vm.pauseGasMetering();
         uint256[] memory proposers = _createProposers(COMPARISON_ACTION_COUNT);
-        uint256[] memory sourceActionIds = _createAndVoteOnActions(proposers, proposers.length, true, MAX_PROVIDER_LAYERS);
+        uint256[] memory sourceActionIds = _createAndVoteOnActions(proposers, proposers.length, true, BENCHMARK_LAYERS);
         uint256 round = phase.currentPhase();
         (uint256 singleLayerServiceId, uint256 allLayersServiceId) = _createLayerComparisonServices();
         _finishServiceRound(sourceActionIds, new uint256[](0), true);
@@ -217,7 +217,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         uint256[] memory singleLayer = new uint256[](1);
         singleLayer[0] = 0.1e18;
         singleLayerServiceId = _createServiceAction(MEMBER_ID, singleLayer);
-        uint256[] memory allLayers = new uint256[](MAX_PROVIDER_LAYERS);
+        uint256[] memory allLayers = new uint256[](BENCHMARK_LAYERS);
         for (uint256 layer; layer < allLayers.length; ++layer) allLayers[layer] = singleLayer[0];
         allLayersServiceId = _createServiceAction(PROVIDER_ID, allLayers);
     }
@@ -474,7 +474,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
     }
 
     function _verifyActions(uint256[] memory sourceActionIds, uint256 groupId, bool withProvider) private {
-        uint256[] memory scores = new uint256[](withProvider ? MAX_PROVIDER_LAYERS + 2 : 1);
+        uint256[] memory scores = new uint256[](withProvider ? BENCHMARK_LAYERS + 2 : 1);
         scores[0] = 100;
         if (withProvider) scores[scores.length - 1] = 100;
         uint256 round = group.currentVerifyRound();
@@ -486,7 +486,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
     }
 
     function _joinProviderActors(uint256[] memory sourceActionIds) private {
-        uint256[MAX_PROVIDER_LAYERS] memory providers;
+        uint256[BENCHMARK_LAYERS] memory providers;
         providers[0] = PROVIDER_ID;
         vm.prank(member1);
         sourceToken.transfer(member2, 2 * sourceActionIds.length);
@@ -496,7 +496,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         sourceToken.approve(address(groupJoin), type(uint256).max);
         vm.stopPrank();
         vm.startPrank(member1);
-        for (uint256 layer = 1; layer < MAX_PROVIDER_LAYERS; ++layer) {
+        for (uint256 layer = 1; layer < BENCHMARK_LAYERS; ++layer) {
             (providers[layer],) = memberNFT.mint(string.concat("UpstreamProvider", vm.toString(layer)));
         }
         vm.stopPrank();
@@ -514,7 +514,7 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         // The first action establishes the whole path. Later actions reuse it with self-funded participation.
         for (uint256 i = 1; i < sourceActionIds.length; ++i) {
             uint256 sourceActionId = sourceActionIds[i];
-            for (uint256 layer = MAX_PROVIDER_LAYERS; layer != 0; --layer) {
+            for (uint256 layer = BENCHMARK_LAYERS; layer != 0; --layer) {
                 vm.prank(layer == 1 ? member2 : member1);
                 groupJoin.join(address(sourceToken), sourceActionId, MEMBER_ID, providers[layer - 1], 1, 0, new string[](0));
             }
@@ -523,13 +523,13 @@ contract GroupServiceClaimGasTest is ExecutorCoreIntegrationFixture {
         }
     }
 
-    function _joinFirstProviderChain(uint256 sourceActionId, uint256[MAX_PROVIDER_LAYERS] memory providers) private {
+    function _joinFirstProviderChain(uint256 sourceActionId, uint256[BENCHMARK_LAYERS] memory providers) private {
         vm.prank(member1);
-        groupJoin.join(address(sourceToken), sourceActionId, MEMBER_ID, providers[MAX_PROVIDER_LAYERS - 1], 1, 0, new string[](0));
+        groupJoin.join(address(sourceToken), sourceActionId, MEMBER_ID, providers[BENCHMARK_LAYERS - 1], 1, 0, new string[](0));
         uint256[] memory memberIds = new uint256[](1);
         uint256[] memory amounts = new uint256[](1);
         amounts[0] = 1;
-        for (uint256 layer = MAX_PROVIDER_LAYERS - 1; layer != 0; --layer) {
+        for (uint256 layer = BENCHMARK_LAYERS - 1; layer != 0; --layer) {
             memberIds[0] = providers[layer - 1];
             vm.prank(member1);
             groupJoin.addProviderQuotas(address(sourceToken), MEMBER_ID, providers[layer], memberIds, amounts);

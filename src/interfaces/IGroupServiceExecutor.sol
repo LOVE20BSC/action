@@ -15,6 +15,7 @@ struct GroupServiceCreationParams {
     address actionTokenAddress;
     uint256 govRatioMultiplier;
     uint256 publicVerifierRatio;
+    // Index 0 is the direct Provider, followed by successive upstream Providers.
     uint256[] providerIncentiveRatios;
 }
 
@@ -75,10 +76,6 @@ interface IGroupServiceExecutorEvents {
 interface IGroupServiceExecutorErrors {
     error ZeroActionTokenAddress();
     error InvalidRatioForPublicVerifier(uint256 value);
-    error TooManyProviderIncentiveRatios(
-        uint256 count,
-        uint256 maxCount
-    );
     error ProviderIncentiveRatioExceeded(
         uint256 layer,
         uint256 ratio,
@@ -143,7 +140,6 @@ interface IGroupServiceExecutor is
     function GROUP_ACTION_EXECUTOR_ADDRESS() external view returns (address);
     function GROUP_MANAGER_ADDRESS() external view returns (address);
     function LAUNCH_ADDRESS() external view returns (address);
-    function MAX_PROVIDER_LAYERS() external view returns (uint256);
     function currentVerifyRound() external view returns (uint256);
 
     function govRatioMultiplier(

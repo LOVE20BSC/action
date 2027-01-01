@@ -4,7 +4,6 @@ pragma solidity =0.8.37;
 import {ExecutorCoreIntegrationFixture} from "./ExecutorCoreIntegration.t.sol";
 import {GroupActionExecutor} from "../../src/GroupActionExecutor.sol";
 import {GroupServiceExecutor} from "../../src/GroupServiceExecutor.sol";
-import {MAX_PROVIDER_LAYERS} from "../../src/ProviderIncentives.sol";
 import {GroupActionCreationParams} from "../../src/interfaces/IGroupActionExecutor.sol";
 import {GroupServiceCreationParams} from "../../src/interfaces/IGroupServiceExecutor.sol";
 import {MemberRewardStatus} from "../../src/interfaces/IMemberRewardExecutor.sol";
@@ -259,7 +258,7 @@ contract GroupServiceOwnerSettlementTest is ExecutorCoreIntegrationFixture {
         uint256[] memory ownerRewards =
             group.totalProviderGeneratedActionRewardsByGroupId(address(token), round, OWNER_ID, OWNER_ID);
         require(groupReward == expectedWeight, "only this group's verified shares counted once");
-        require(ownerRewards.length == MAX_PROVIDER_LAYERS && ownerRewards[0] == expectedWeight, "owner layer total");
+        require(ownerRewards.length == 0, "owner participation has no upstream path");
         uint256 ownerProviderReward =
             group.totalProviderGeneratedActionRewardByGroupIdByLayer(address(token), round, OWNER_ID, OWNER_ID, 0);
         require(ownerProviderReward == expectedWeight, "all scores attributed to owner");

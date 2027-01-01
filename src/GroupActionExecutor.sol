@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.37;
 
-import {MAX_PROVIDER_LAYERS as PROVIDER_LAYER_LIMIT} from "./ProviderIncentives.sol";
 import {GroupActionStorage} from "./GroupActionStorage.sol";
 import {ActionRoundAxis} from "./ActionRoundAxis.sol";
 import {GroupActionRoundAxis} from "./GroupActionRoundAxis.sol";
@@ -23,8 +22,6 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
-    uint256 public constant MAX_PROVIDER_LAYERS = PROVIDER_LAYER_LIMIT;
-
     GroupActionStorage.Layout internal _layout;
     address public immutable override GROUP_MANAGER_ADDRESS;
     address public immutable GROUP_MEMBER_RELATION_ADDRESS;
@@ -339,9 +336,6 @@ contract GroupActionExecutor is IGroupActionExecutor, ExecutorBase {
     // GroupActionCreated below records the full configuration after registration succeeds.
     // forge-lint: disable-next-item(missing-events-access-control)
     function _createAction(address tokenAddress, uint256 actionId, GroupActionCreationParams memory params) private {
-        if (params.providerTraceDepth > MAX_PROVIDER_LAYERS) {
-            revert ProviderTraceDepthExceeded(params.providerTraceDepth, MAX_PROVIDER_LAYERS);
-        }
         if (params.maxJoinAmountRatio > GroupActionStorage.PRECISION) {
             revert InvalidMaxJoinAmountRatio(params.maxJoinAmountRatio);
         }
